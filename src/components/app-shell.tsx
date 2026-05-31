@@ -40,7 +40,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
       </aside>
-      <main className="main-area">{children}</main>
+      <main className="main-area">
+        <div className="main-area-container">{children}</div>
+      </main>
     </div>
   );
 }

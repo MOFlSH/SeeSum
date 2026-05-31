@@ -31,6 +31,10 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
     daily: assets.reduce((sum, asset) => sum + dailyCost(asset), 0)
   }), [assets]);
 
+  const activeCount = useMemo(() => assets.filter(a => a.status === "ACTIVE").length, [assets]);
+  const retiredCount = useMemo(() => assets.filter(a => a.status === "RETIRED").length, [assets]);
+  const soldCount = useMemo(() => assets.filter(a => a.status === "SOLD").length, [assets]);
+
   async function patchAsset(asset: Asset, action: string) {
     await fetch(`/api/assets/${asset.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ action }) });
     load();
@@ -53,10 +57,48 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
         {!deleted && <button className="btn" onClick={() => { setEditing(null); setOpen(true); }}><Icon name="add" size="card" />新增{subscription ? "订阅" : "资产"}</button>}
       </div>
 
-      <div className="grid cols-3" style={{ marginBottom: 16 }}>
-        <div className="card metric-card"><div className="metric-label">记录数量</div><div className="metric-value">{assets.length}</div></div>
-        <div className="card metric-card"><div className="metric-label">金额合计</div><div className="metric-value">{currency(summary.amount)}</div></div>
-        <div className="card metric-card"><div className="metric-label">日均成本</div><div className="metric-value">{currency(summary.daily)}</div></div>
+      <div className="overview-bar-card">
+        <div className="overview-bar-main">
+          <div className="overview-bar-main-stat">
+            <span className="overview-bar-label">金额合计</span>
+            <strong className="overview-bar-number">{currency(summary.amount)}</strong>
+          </div>
+          <div className="overview-bar-secondary">
+            <div className="overview-bar-stat-item">
+              <span className="overview-bar-label">日均成本</span>
+              <strong className="overview-bar-value">{currency(summary.daily)}</strong>
+            </div>
+            <div className="overview-bar-stat-item">
+              <span className="overview-bar-label">记录数量</span>
+              <strong className="overview-bar-value">{assets.length} <span className="overview-bar-unit">件</span></strong>
+            </div>
+          </div>
+        </div>
+        {!deleted && (
+          <div className="overview-bar-status">
+            <div 
+              className={`overview-bar-status-item ${filters.status === "ACTIVE" ? "active" : ""}`}
+              onClick={() => setFilters({ ...filters, status: filters.status === "ACTIVE" ? "" : "ACTIVE" })}
+            >
+              <span className="overview-bar-dot active"></span>
+              <span className="overview-bar-status-text">服役中 {activeCount}</span>
+            </div>
+            <div 
+              className={`overview-bar-status-item ${filters.status === "RETIRED" ? "active" : ""}`}
+              onClick={() => setFilters({ ...filters, status: filters.status === "RETIRED" ? "" : "RETIRED" })}
+            >
+              <span className="overview-bar-dot retired"></span>
+              <span className="overview-bar-status-text">已退役 {retiredCount}</span>
+            </div>
+            <div 
+              className={`overview-bar-status-item ${filters.status === "SOLD" ? "active" : ""}`}
+              onClick={() => setFilters({ ...filters, status: filters.status === "SOLD" ? "" : "SOLD" })}
+            >
+              <span className="overview-bar-dot sold"></span>
+              <span className="overview-bar-status-text">已卖出 {soldCount}</span>
+            </div>
+          </div>
+        )}
       </div>
 
       {!deleted && (
@@ -77,7 +119,22 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
             <option value="">全部标签</option>
             {meta.tags.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
           </select>
-          <button className="btn soft" onClick={() => setView(view === "card" ? "list" : "card")}><Icon name={view === "card" ? "list-check" : "layout-grid"} size="card" />{view === "card" ? "列表" : "卡片"}</button>
+          <div className="segmented-control">
+            <button 
+              className={`segmented-btn ${view === "card" ? "active" : ""}`} 
+              onClick={() => setView("card")}
+            >
+              <Icon name="layout-grid" size={14} />
+              <span>卡片</span>
+            </button>
+            <button 
+              className={`segmented-btn ${view === "list" ? "active" : ""}`} 
+              onClick={() => setView("list")}
+            >
+              <Icon name="list-check" size={14} />
+              <span>列表</span>
+            </button>
+          </div>
         </div>
       )}
 
@@ -85,34 +142,56 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
         <div className="asset-grid">
           {assets.map((asset) => (
             <article className="card asset-card" key={asset.id}>
-              <Link href={`/assets/${asset.id}`}>
-                <AssetCover src={asset.coverImage} name={asset.name} categoryName={asset.category?.name} />
-              </Link>
-              <div>
-                <div className="button-row" style={{ justifyContent: "space-between" }}>
-                  <Link href={`/assets/${asset.id}`}><h3>{asset.name}</h3></Link>
-                  <span className={`pill ${asset.status === "ACTIVE" ? "green" : ""}`}>{statusLabel[asset.status]}</span>
+              <div className="asset-card-cover-wrapper">
+                <Link href={`/assets/${asset.id}`}>
+                  <AssetCover src={asset.coverImage} name={asset.name} categoryName={asset.category?.name} />
+                </Link>
+                <div className="asset-card-actions">
+                  {deleted ? (
+                    <>
+                      <button className="action-circle-btn" onClick={(e) => { e.preventDefault(); e.stopPropagation(); patchAsset(asset, "restore"); }} title="恢复">
+                        <Icon name="refresh" size={15} />
+                      </button>
+                      <button className="action-circle-btn delete" onClick={(e) => { e.preventDefault(); e.stopPropagation(); deleteForever(asset); }} title="永久删除">
+                        <Icon name="delete-bin-6" size={15} />
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button className="action-circle-btn" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setEditing(asset); setOpen(true); }} title="编辑">
+                        <Icon name="pencil" size={15} />
+                      </button>
+                      <button className="action-circle-btn delete" onClick={(e) => { e.preventDefault(); e.stopPropagation(); patchAsset(asset, "trash"); }} title="移至回收站">
+                        <Icon name="delete-bin-6" size={15} />
+                      </button>
+                    </>
+                  )}
                 </div>
-                <p>{asset.category?.name ?? "未分类"} · {asset.location?.name ?? "未设置位置"}</p>
               </div>
-              <div className="button-row">
-                <span className="pill">{currency(asset.price)}</span>
-                <span className="pill">{currency(dailyCost(asset))}/日</span>
-              </div>
-              <div className="button-row">
-                {asset.tags.slice(0, 3).map((item) => <span className="pill" key={item.tag.id}>{item.tag.name}</span>)}
-              </div>
-              <div className="button-row">
-                {deleted ? (
-                  <>
-                    <button className="btn secondary" onClick={() => patchAsset(asset, "restore")}><Icon name="refresh" size="card" />恢复</button>
-                    <button className="btn danger" onClick={() => deleteForever(asset)}><Icon name="delete-bin-6" size="card" />永久删除</button>
-                  </>
-                ) : (
-                  <>
-                    <button className="btn secondary" onClick={() => { setEditing(asset); setOpen(true); }}><Icon name="pencil" size="card" />编辑</button>
-                    <button className="btn secondary" onClick={() => patchAsset(asset, "trash")}><Icon name="delete-bin-6" size="card" />删除</button>
-                  </>
+              <div className="asset-card-content">
+                <div className="asset-card-header">
+                  <Link href={`/assets/${asset.id}`} style={{ flex: 1, minWidth: 0 }}>
+                    <h3 className="asset-card-title">{asset.name}</h3>
+                  </Link>
+                  <span className={`status-badge ${asset.status.toLowerCase()}`}>
+                    {statusLabel[asset.status]}
+                  </span>
+                </div>
+                <div className="asset-card-meta">
+                  {asset.category?.name ?? "未分类"} · {asset.location?.name ?? "未设置位置"}
+                </div>
+                <div className="asset-card-price-row">
+                  <span className="asset-card-price">{currency(asset.price)}</span>
+                  <span className="asset-card-daily-cost">日均 {currency(dailyCost(asset))}</span>
+                </div>
+                {asset.tags.length > 0 && (
+                  <div className="asset-card-tags">
+                    {asset.tags.slice(0, 2).map((item) => (
+                      <span className="asset-card-tag" key={item.tag.id}>
+                        #{item.tag.name}
+                      </span>
+                    ))}
+                  </div>
                 )}
               </div>
             </article>
