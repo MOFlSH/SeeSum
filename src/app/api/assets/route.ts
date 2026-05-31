@@ -30,6 +30,9 @@ export async function GET(request: Request) {
   const status = searchParams.get("status") ?? "";
   const categoryId = searchParams.get("categoryId") ?? "";
   const tagId = searchParams.get("tagId") ?? "";
+  const billingCycle = searchParams.get("billingCycle") ?? "";
+  const autoRenew = searchParams.get("autoRenew") ?? "";
+  
   const assets = await prisma.asset.findMany({
     where: {
       deletedAt: deleted ? { not: null } : null,
@@ -37,7 +40,9 @@ export async function GET(request: Request) {
       status: status ? (status as never) : undefined,
       categoryId: categoryId || undefined,
       name: search ? { contains: search } : undefined,
-      tags: tagId ? { some: { tagId } } : undefined
+      tags: tagId ? { some: { tagId } } : undefined,
+      billingCycle: billingCycle ? (billingCycle as never) : undefined,
+      autoRenew: autoRenew === "true" ? true : autoRenew === "false" ? false : undefined
     },
     include: assetInclude(),
     orderBy: { updatedAt: "desc" }

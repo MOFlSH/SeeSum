@@ -74,6 +74,9 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   if (body.action === "trash") {
     return NextResponse.json(await prisma.asset.update({ where: { id }, data: { deletedAt: new Date() } }));
   }
+  if (body.action === "status") {
+    return NextResponse.json(await prisma.asset.update({ where: { id }, data: { status: body.status } }));
+  }
   if (body.action === "restore") {
     return NextResponse.json(await prisma.asset.update({ where: { id }, data: { deletedAt: null } }));
   }
