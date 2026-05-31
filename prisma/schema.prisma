@@ -1,0 +1,161 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+enum AssetStatus {
+  ACTIVE
+  RETIRED
+  SOLD
+  LOST
+}
+
+enum BillingCycle {
+  MONTHLY
+  QUARTERLY
+  HALF_YEARLY
+  YEARLY
+  ONE_TIME
+  CUSTOM
+}
+
+enum ReminderType {
+  SUBSCRIPTION_RENEWAL
+  WARRANTY_EXPIRY
+  MAINTENANCE
+  CUSTOM
+}
+
+enum ReminderStatus {
+  OPEN
+  DONE
+  IGNORED
+}
+
+model Asset {
+  id                 String              @id @default(cuid())
+  assetCode          String              @unique
+  name               String
+  description        String?
+  status             AssetStatus         @default(ACTIVE)
+  price              Float               @default(0)
+  purchaseDate       DateTime?
+  purchaseChannel    String?
+  orderNumber        String?
+  serialNumber       String?
+  warrantyExpireDate DateTime?
+  coverImage         String?
+  notes              String?
+  soldDate           DateTime?
+  soldPrice          Float?
+  retiredDate        DateTime?
+  lostDate           DateTime?
+  isSubscription     Boolean             @default(false)
+  billingCycle       BillingCycle?
+  nextRenewalDate    DateTime?
+  autoRenew          Boolean             @default(false)
+  deletedAt          DateTime?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  categoryId         String?
+  locationId         String?
+  category           Category?           @relation(fields: [categoryId], references: [id])
+  location           Location?           @relation(fields: [locationId], references: [id])
+  tags               AssetTag[]
+  maintenanceRecords MaintenanceRecord[]
+  addOns             AddOn[]
+  attachments        Attachment[]
+  reminders          Reminder[]
+}
+
+model Category {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  icon      String?
+  color     String   @default("#1c3a13")
+  sort      Int      @default(0)
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  assets    Asset[]
+}
+
+model Tag {
+  id        String     @id @default(cuid())
+  name      String     @unique
+  color     String     @default("#d3fa99")
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  assets    AssetTag[]
+}
+
+model AssetTag {
+  assetId String
+  tagId   String
+  asset   Asset  @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  tag     Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([assetId, tagId])
+}
+
+model Location {
+  id        String     @id @default(cuid())
+  name      String
+  parentId  String?
+  parent    Location?  @relation("LocationTree", fields: [parentId], references: [id])
+  children  Location[] @relation("LocationTree")
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  assets    Asset[]
+}
+
+model MaintenanceRecord {
+  id          String   @id @default(cuid())
+  assetId     String
+  date        DateTime
+  type        String
+  cost        Float    @default(0)
+  description String?
+  attachment  String?
+  createdAt   DateTime @default(now())
+  asset       Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+}
+
+model AddOn {
+  id          String    @id @default(cuid())
+  assetId     String
+  name        String
+  amount      Float     @default(0)
+  purchaseDate DateTime?
+  description String?
+  attachment  String?
+  included    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  asset       Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
+}
+
+model Attachment {
+  id        String   @id @default(cuid())
+  fileName  String
+  filePath  String
+  fileType  String
+  fileSize  Int
+  assetId   String
+  createdAt DateTime @default(now())
+  asset     Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+}
+
+model Reminder {
+  id        String         @id @default(cuid())
+  title     String
+  type      ReminderType
+  date      DateTime
+  status    ReminderStatus @default(OPEN)
+  assetId   String?
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  asset     Asset?         @relation(fields: [assetId], references: [id], onDelete: SetNull)
+}

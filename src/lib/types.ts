@@ -1,0 +1,42 @@
+export type Category = { id: string; name: string; icon?: string | null; color: string; sort: number; enabled: boolean };
+export type Tag = { id: string; name: string; color: string };
+export type Location = { id: string; name: string; parentId?: string | null; parent?: Location | null; assets?: Asset[] };
+
+export type Asset = {
+  id: string;
+  assetCode: string;
+  name: string;
+  description?: string | null;
+  status: "ACTIVE" | "RETIRED" | "SOLD" | "LOST";
+  price: number;
+  purchaseDate?: string | null;
+  purchaseChannel?: string | null;
+  orderNumber?: string | null;
+  serialNumber?: string | null;
+  warrantyExpireDate?: string | null;
+  coverImage?: string | null;
+  notes?: string | null;
+  soldDate?: string | null;
+  soldPrice?: number | null;
+  retiredDate?: string | null;
+  lostDate?: string | null;
+  isSubscription: boolean;
+  billingCycle?: string | null;
+  nextRenewalDate?: string | null;
+  autoRenew: boolean;
+  deletedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  category?: Category | null;
+  location?: Location | null;
+  tags: { tag: Tag }[];
+  maintenanceRecords: MaintenanceRecord[];
+  addOns: AddOn[];
+  attachments: Attachment[];
+  reminders: Reminder[];
+};
+
+export type MaintenanceRecord = { id: string; date: string; type: string; cost: number; description?: string | null; attachment?: string | null };
+export type AddOn = { id: string; name: string; amount: number; purchaseDate?: string | null; description?: string | null; attachment?: string | null; included: boolean };
+export type Attachment = { id: string; fileName: string; filePath: string; fileType: string; fileSize: number; createdAt: string };
+export type Reminder = { id: string; title: string; type: string; date: string; status: string; asset?: Asset | null };

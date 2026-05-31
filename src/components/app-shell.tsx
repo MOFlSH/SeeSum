@@ -1,0 +1,46 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Icon } from "@/components/icon";
+
+const nav = [
+  { href: "/", label: "资产总览", icon: "home-5" },
+  { href: "/assets", label: "所有资产", icon: "box-3" },
+  { href: "/subscriptions", label: "订阅服务", icon: "repeat-2" },
+  { href: "/reminders", label: "提醒中心", icon: "notification-3" },
+  { href: "/insights", label: "趋势分析", icon: "line-chart" },
+  { href: "/locations", label: "位置管理", icon: "map-pin-2" },
+  { href: "/taxonomy", label: "分类与标签", icon: "price-tag-3" },
+  { href: "/trash", label: "回收站", icon: "delete-bin-6" },
+  { href: "/settings", label: "设置", icon: "settings-4" }
+];
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <Link className="brand" href="/">
+          <span className="brand-mark"><Icon name="sparkling" size={18} fill /></span>
+          <span>
+            <span className="brand-title">悉数</span>
+            <span className="brand-subtitle">SeeSum</span>
+          </span>
+        </Link>
+        <nav className="nav-list">
+          {nav.map((item) => {
+            const active = pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href));
+            return (
+              <Link className={`nav-item ${active ? "active" : ""}`} href={item.href} key={item.href}>
+                <Icon name={item.icon} size="nav" />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+      </aside>
+      <main className="main-area">{children}</main>
+    </div>
+  );
+}

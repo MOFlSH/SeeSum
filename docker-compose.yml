@@ -1,0 +1,11 @@
+services:
+  seesum:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: "file:./data/seesum.db"
+    volumes:
+      - ./data:/app/data
+      - ./uploads:/app/uploads
+    command: sh -c "node prisma/init-db.cjs && npx tsx prisma/seed.ts && node server.js"
