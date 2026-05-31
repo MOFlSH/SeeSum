@@ -28,6 +28,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
   const { id } = await context.params;
   const body = await request.json();
   await prisma.assetTag.deleteMany({ where: { assetId: id } });
+  await prisma.reminder.deleteMany({ where: { assetId: id, type: "SUBSCRIPTION_RENEWAL" } });
   const asset = await prisma.asset.update({
     where: { id },
     data: {
@@ -52,7 +53,15 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
       billingCycle: body.billingCycle || null,
       nextRenewalDate: parseDate(body.nextRenewalDate),
       autoRenew: Boolean(body.autoRenew),
-      tags: { create: (body.tagIds ?? []).map((tagId: string) => ({ tagId })) }
+      tags: { create: (body.tagIds ?? []).map((tagId: string) => ({ tagId })) },
+      reminders: body.renewalReminderDate ? {
+        create: [{
+          title: `${body.name} 续费提醒`,
+          type: "SUBSCRIPTION_RENEWAL",
+          date: parseDate(body.renewalReminderDate) ?? new Date(),
+          status: "OPEN"
+        }]
+      } : undefined
     },
     include: include()
   });

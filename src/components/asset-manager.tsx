@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { AssetForm } from "@/components/asset-form";
+import { AssetDrawer } from "@/components/asset-drawer";
+import { SubscriptionDrawer } from "@/components/subscription-drawer";
 import { AssetCover } from "@/components/asset-cover";
 import { Icon } from "@/components/icon";
 import { currency, dailyCost, dateText, statusLabel } from "@/lib/format";
@@ -224,7 +225,13 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
         </div>
       )}
       {assets.length === 0 && <div className="card empty">还没有记录。</div>}
-      {open && <AssetForm asset={editing} meta={meta} subscription={subscription} onClose={() => setOpen(false)} onSaved={() => { setOpen(false); load(); }} />}
+      {open && (
+        subscription ? (
+          <SubscriptionDrawer asset={editing} meta={meta} onClose={() => setOpen(false)} onSaved={() => { setOpen(false); load(); }} />
+        ) : (
+          <AssetDrawer asset={editing} meta={meta} onClose={() => setOpen(false)} onSaved={() => { setOpen(false); load(); }} />
+        )
+      )}
     </>
   );
 }

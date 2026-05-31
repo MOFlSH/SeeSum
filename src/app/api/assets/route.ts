@@ -72,6 +72,14 @@ export async function POST(request: Request) {
       nextRenewalDate: parseDate(body.nextRenewalDate),
       autoRenew: Boolean(body.autoRenew),
       tags: { create: (body.tagIds ?? []).map((tagId: string) => ({ tagId })) },
+      reminders: body.renewalReminderDate ? {
+        create: [{
+          title: `${body.name} 续费提醒`,
+          type: "SUBSCRIPTION_RENEWAL",
+          date: parseDate(body.renewalReminderDate) ?? new Date(),
+          status: "OPEN"
+        }]
+      } : undefined,
       maintenanceRecords: { create: (body.maintenanceRecords ?? []).map((item: any) => ({ date: parseDate(item.date) ?? new Date(), type: item.type, cost: Number(item.cost ?? 0), description: item.description || null })) },
       addOns: { create: (body.addOns ?? []).map((item: any) => ({ name: item.name, amount: Number(item.amount ?? 0), purchaseDate: parseDate(item.purchaseDate), description: item.description || null, included: item.included !== false })) }
     },
