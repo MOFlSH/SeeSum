@@ -4,7 +4,11 @@ import { prisma } from "@/lib/prisma";
 export default async function InsightsPage() {
   const assets = await prisma.asset.findMany({
     where: { deletedAt: null, isSubscription: false },
-    include: { category: true, addOns: true, maintenanceRecords: true }
+    include: {
+      category: true,
+      addOns: { select: { amount: true, includeInCost: true } },
+      maintenanceRecords: { select: { cost: true, includeInCost: true } }
+    }
   });
 
   return (
@@ -20,8 +24,8 @@ export default async function InsightsPage() {
         retiredDate: asset.retiredDate?.toISOString() ?? null,
         lostDate: asset.lostDate?.toISOString() ?? null,
         category: asset.category ? { name: asset.category.name, color: asset.category.color } : null,
-        addOnCost: asset.addOns.reduce((sum, item) => sum + item.amount, 0),
-        maintenanceCost: asset.maintenanceRecords.reduce((sum, item) => sum + item.cost, 0)
+        addOnCost: asset.addOns.filter((item) => item.includeInCost).reduce((sum, item) => sum + item.amount, 0),
+        maintenanceCost: asset.maintenanceRecords.filter((item) => item.includeInCost).reduce((sum, item) => sum + item.cost, 0)
       }))}
     />
   );

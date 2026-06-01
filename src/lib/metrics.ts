@@ -4,12 +4,12 @@ import { dailyCost } from "@/lib/format";
 export async function getDashboard() {
   const assets = await prisma.asset.findMany({
     where: { deletedAt: null },
-    include: { category: true, location: true, tags: { include: { tag: true } }, addOns: true, maintenanceRecords: true }
+    include: { category: true }
   });
   const reminders = await prisma.reminder.findMany({
     where: { status: "OPEN" },
     orderBy: { date: "asc" },
-    include: { asset: true },
+    include: { asset: { select: { id: true, name: true } } },
     take: 8
   });
   const subscriptions = assets.filter((asset) => asset.isSubscription);

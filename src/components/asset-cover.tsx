@@ -12,12 +12,12 @@ type AssetCoverProps = {
 
 export function AssetCover({ src, name, categoryName, size = "card" }: AssetCoverProps) {
   return (
-    <div className={`asset-cover asset-cover-${size}`}>
+    <div className={`asset-cover asset-cover-${size} ${src ? "asset-cover-sticker" : "asset-cover-clean"}`}>
       {src ? (
-        <img src={src} alt={name} />
+        <img src={src} alt={name} className="sticker-image" />
       ) : (
-        <div className="asset-cover-fallback">
-          <Icon name={categoryIcon(categoryName)} size={size === "thumb" ? 22 : size === "large" ? 42 : 34} />
+        <div className="asset-cover-fallback-clean">
+          <Icon name={categoryIcon(categoryName)} size={size === "thumb" ? 24 : size === "large" ? 56 : 30} />
         </div>
       )}
     </div>

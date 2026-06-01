@@ -1,5 +1,8 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
+import { DatePicker, isoDate } from "@/components/date-picker";
+import { targetDailyCostFromGoal } from "@/lib/daily-cost-analysis";
 import type { Asset, Category, Location, Tag } from "@/lib/types";
 
 type Props = {
@@ -7,13 +10,39 @@ type Props = {
   meta: { categories: Category[]; tags: Tag[]; locations: Location[] };
   onClose: () => void;
   onSaved: () => void;
+  focusTargetGoal?: boolean;
 };
 
-function isoDate(value?: string | null) {
-  return value ? new Date(value).toISOString().slice(0, 10) : "";
-}
+export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = false }: Props) {
+  const initialTargetType = asset?.targetType ?? (asset?.targetDailyCost ? "DAILY_COST" : "");
+  const initialTargetUnit = asset?.targetUnit ?? "DAY";
+  const initialTargetValue = asset?.targetValue ?? (initialTargetType === "DAILY_COST" && asset?.targetDailyCost ? Number(asset.targetDailyCost) : "");
+  const [targetType, setTargetType] = useState<string>(initialTargetType);
+  const [targetUnit, setTargetUnit] = useState<string>(initialTargetUnit);
+  const [targetValue, setTargetValue] = useState<string | number>(initialTargetValue);
+  const targetGoalRef = useRef<HTMLDivElement>(null);
 
-export function AssetForm({ asset, meta, onClose, onSaved }: Props) {
+  const handleTargetTypeChange = (newType: string) => {
+    setTargetType(newType);
+    if (newType === "DAILY_COST") {
+      setTargetUnit("DAY");
+      setTargetValue("");
+    } else if (newType === "DAYS") {
+      setTargetUnit("YEAR");
+      setTargetValue("");
+    } else {
+      setTargetUnit("DAY");
+      setTargetValue("");
+    }
+  };
+
+  useEffect(() => {
+    if (!focusTargetGoal) return;
+    window.setTimeout(() => {
+      targetGoalRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    }, 120);
+  }, [focusTargetGoal]);
+
   async function submit(formData: FormData) {
     const payload = Object.fromEntries(formData.entries()) as Record<string, string>;
     const tagIds = formData.getAll("tagIds").map(String);
@@ -22,7 +51,16 @@ export function AssetForm({ asset, meta, onClose, onSaved }: Props) {
       tagIds,
       isSubscription: false,
       price: Number(payload.price ?? 0),
-      soldPrice: payload.soldPrice ? Number(payload.soldPrice) : null
+      soldPrice: payload.soldPrice ? Number(payload.soldPrice) : null,
+      targetType: payload.targetType || null,
+      targetValue: payload.targetType && payload.targetValue ? Number(payload.targetValue) : null,
+      targetUnit: payload.targetType ? payload.targetUnit : null,
+      targetDailyCost: targetDailyCostFromGoal({
+        targetType: payload.targetType,
+        targetValue: payload.targetValue,
+        targetUnit: payload.targetUnit,
+        totalCost: Number(payload.price ?? 0)
+      })
     };
     
     await fetch(asset ? `/api/assets/${asset.id}` : "/api/assets", {
@@ -65,10 +103,7 @@ export function AssetForm({ asset, meta, onClose, onSaved }: Props) {
         <label>购买价格</label>
         <input className="input" name="price" type="number" step="0.01" defaultValue={asset?.price ?? 0} />
       </div>
-      <div className="field">
-        <label>购买日期</label>
-        <input className="input" name="purchaseDate" type="date" defaultValue={isoDate(asset?.purchaseDate)} />
-      </div>
+      <DatePicker label="购买日期" name="purchaseDate" defaultValue={isoDate(asset?.purchaseDate)} />
       <div className="field">
         <label>购买渠道</label>
         <input className="input" name="purchaseChannel" defaultValue={asset?.purchaseChannel ?? ""} placeholder="例如 线上电商、线下门店" />
@@ -81,10 +116,7 @@ export function AssetForm({ asset, meta, onClose, onSaved }: Props) {
         <label>序列号</label>
         <input className="input" name="serialNumber" defaultValue={asset?.serialNumber ?? ""} />
       </div>
-      <div className="field">
-        <label>保修到期</label>
-        <input className="input" name="warrantyExpireDate" type="date" defaultValue={isoDate(asset?.warrantyExpireDate)} />
-      </div>
+      <DatePicker label="保修到期" name="warrantyExpireDate" defaultValue={isoDate(asset?.warrantyExpireDate)} />
       <div className="field">
         <label>存放位置</label>
         <select className="select" name="locationId" defaultValue={asset?.location?.id ?? ""}>
@@ -94,22 +126,13 @@ export function AssetForm({ asset, meta, onClose, onSaved }: Props) {
           ))}
         </select>
       </div>
-      <div className="field">
-        <label>退役日期</label>
-        <input className="input" name="retiredDate" type="date" defaultValue={isoDate(asset?.retiredDate)} />
-      </div>
-      <div className="field">
-        <label>卖出日期</label>
-        <input className="input" name="soldDate" type="date" defaultValue={isoDate(asset?.soldDate)} />
-      </div>
+      <DatePicker label="退役日期" name="retiredDate" defaultValue={isoDate(asset?.retiredDate)} />
+      <DatePicker label="卖出日期" name="soldDate" defaultValue={isoDate(asset?.soldDate)} />
       <div className="field">
         <label>卖出价格</label>
         <input className="input" name="soldPrice" type="number" step="0.01" defaultValue={asset?.soldPrice ?? ""} />
       </div>
-      <div className="field">
-        <label>丢失日期</label>
-        <input className="input" name="lostDate" type="date" defaultValue={isoDate(asset?.lostDate)} />
-      </div>
+      <DatePicker label="丢失日期" name="lostDate" defaultValue={isoDate(asset?.lostDate)} />
       
       <input type="hidden" name="coverImage" defaultValue={asset?.coverImage ?? ""} />
       
@@ -125,6 +148,72 @@ export function AssetForm({ asset, meta, onClose, onSaved }: Props) {
         </div>
       </div>
       
+      <div className={`field target-goal-anchor ${focusTargetGoal ? "highlight" : ""}`} ref={targetGoalRef}>
+        <label>使用成本目标</label>
+        <select
+          className="select"
+          name="targetType"
+          value={targetType}
+          onChange={(e) => handleTargetTypeChange(e.target.value)}
+        >
+          <option value="">不设定目标</option>
+          <option value="DAILY_COST">目标持有成本（金额）</option>
+          <option value="DAYS">目标使用寿命（期限）</option>
+        </select>
+      </div>
+
+      <div className="field">
+        {targetType ? (
+          <>
+            <label>
+              {targetType === "DAILY_COST" ? "目标持有成本" : "目标使用寿命"}
+            </label>
+            <div style={{ display: "flex", gap: "8px" }}>
+              <input
+                className="input"
+                name="targetValue"
+                type="number"
+                step={targetType === "DAILY_COST" ? "0.01" : "1"}
+                min={targetType === "DAILY_COST" ? "0.01" : "1"}
+                required
+                value={targetValue}
+                onChange={(e) => setTargetValue(e.target.value)}
+                placeholder={targetType === "DAILY_COST" ? "例如 10" : "例如 365"}
+                style={{ flex: 1 }}
+              />
+              <select
+                className="select"
+                name="targetUnit"
+                value={targetUnit}
+                onChange={(e) => setTargetUnit(e.target.value)}
+                style={{ width: "90px", flexShrink: 0 }}
+              >
+                {targetType === "DAILY_COST" ? (
+                  <>
+                    <option value="HOUR">元/小时</option>
+                    <option value="DAY">元/天</option>
+                    <option value="MONTH">元/月</option>
+                    <option value="YEAR">元/年</option>
+                  </>
+                ) : (
+                  <>
+                    <option value="HOUR">小时</option>
+                    <option value="DAY">天</option>
+                    <option value="MONTH">月</option>
+                    <option value="YEAR">年</option>
+                  </>
+                )}
+              </select>
+            </div>
+          </>
+        ) : (
+          <>
+            <label style={{ opacity: 0.5 }}>目标值</label>
+            <input className="input" disabled placeholder="选择目标类型后输入" />
+          </>
+        )}
+      </div>
+
       <div className="field full">
         <label>备注</label>
         <textarea className="textarea" name="notes" defaultValue={asset?.notes ?? ""} placeholder="其他需要记录的信息..." />

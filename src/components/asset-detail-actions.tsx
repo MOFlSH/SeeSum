@@ -1,13 +1,41 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { AssetDrawer } from "@/components/asset-drawer";
+import { AssetRecordDrawer } from "@/components/asset-record-drawer";
+import { SubscriptionDrawer } from "@/components/subscription-drawer";
 import { Icon } from "@/components/icon";
+import type { Asset, Category, Location, Tag } from "@/lib/types";
 
-export function AssetDetailActions({ assetId, uploadOnly = false }: { assetId: string; uploadOnly?: boolean }) {
+type Props = {
+  assetId: string;
+  asset?: Asset | null;
+  meta?: { categories: Category[]; tags: Tag[]; locations: Location[] };
+  uploadOnly?: boolean;
+};
+
+export function AssetDetailActions({ assetId, asset, meta, uploadOnly = false }: Props) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [recordDrawer, setRecordDrawer] = useState<"maintenance" | "addon" | null>(null);
+  const [openMenu, setOpenMenu] = useState<"add" | "more" | null>(null);
+  const [urlDrawerOpen, setUrlDrawerOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [coverUrl, setCoverUrl] = useState("");
+  const [urlError, setUrlError] = useState("");
+  const [toast, setToast] = useState("");
+
+  useEffect(() => {
+    function closeOnOutside(event: MouseEvent) {
+      if (!actionsRef.current?.contains(event.target as Node)) setOpenMenu(null);
+    }
+    document.addEventListener("mousedown", closeOnOutside);
+    return () => document.removeEventListener("mousedown", closeOnOutside);
+  }, []);
 
   async function upload(file: File) {
     setBusy(true);
@@ -23,55 +51,171 @@ export function AssetDetailActions({ assetId, uploadOnly = false }: { assetId: s
     router.refresh();
   }
 
-  async function uploadFromUrl() {
-    const url = prompt("输入图片 URL");
-    if (!url) return;
+  async function uploadFromUrl(url: string) {
+    const nextUrl = url.trim();
+    if (!nextUrl) {
+      setUrlError("请输入图片 URL。");
+      return;
+    }
+    if (!/^https?:\/\//i.test(nextUrl)) {
+      setUrlError("URL 需要以 http:// 或 https:// 开头。");
+      return;
+    }
     setBusy(true);
+    setUrlError("");
     const data = new FormData();
     data.append("assetId", assetId);
-    data.append("url", url);
+    data.append("url", nextUrl);
     const res = await fetch("/api/upload", { method: "POST", body: data });
     const attachment = await res.json();
     if (res.ok && attachment.thumbnailPath) {
       await fetch(`/api/assets/${assetId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "cover", coverImage: attachment.thumbnailPath }) });
+      setUrlDrawerOpen(false);
+      setCoverUrl("");
+      showToast("URL 封面已更新");
+      router.refresh();
     } else if (!res.ok) {
-      alert(attachment.error ?? "无法从 URL 上传封面");
+      setUrlError(attachment.error ?? "无法从 URL 上传封面。");
     }
     setBusy(false);
-    router.refresh();
   }
 
-  async function quick(action: "maintenance" | "addon") {
-    const name = prompt(action === "maintenance" ? "维护说明" : "附加项名称");
-    if (!name) return;
-    const cost = Number(prompt("费用金额", "0") ?? 0);
+  function showToast(message: string) {
+    setToast(message);
+    window.setTimeout(() => setToast(""), 1800);
+  }
+
+  async function trashAsset() {
+    if (!asset) return;
+    setBusy(true);
     await fetch(`/api/assets/${assetId}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(action === "maintenance" ? { action, type: "其它", cost, description: name, date: new Date().toISOString() } : { action, name, amount: cost, purchaseDate: new Date().toISOString(), included: true })
+      body: JSON.stringify({ action: "trash" })
     });
+    setBusy(false);
+    setDeleteOpen(false);
+    setOpenMenu(null);
+    router.push("/assets");
     router.refresh();
   }
 
+  const uploadButton = (
+    <button className="asset-action-menu-item" disabled={busy} onClick={() => { setOpenMenu(null); inputRef.current?.click(); }} type="button">
+      <Icon name="upload-cloud-2" size="card" />{busy ? "上传中" : "上传附件"}
+    </button>
+  );
+
   return (
-    <div
-      className="button-row"
-      onDragOver={(event) => event.preventDefault()}
-      onDrop={(event) => {
-        event.preventDefault();
-        const file = event.dataTransfer.files[0];
-        if (file) upload(file);
-      }}
-    >
-      <input ref={inputRef} hidden type="file" onChange={(event) => event.target.files?.[0] && upload(event.target.files[0])} />
-      <button className="btn secondary" disabled={busy} onClick={() => inputRef.current?.click()} type="button"><Icon name="upload-cloud-2" size="card" />{busy ? "上传中" : "上传附件"}</button>
-      <button className="btn secondary" disabled={busy} onClick={uploadFromUrl} type="button"><Icon name="link" size="card" />URL 封面</button>
-      {!uploadOnly && (
-        <>
-          <button className="btn secondary" onClick={() => quick("maintenance")} type="button"><Icon name="add" size="card" />维护记录</button>
-          <button className="btn secondary" onClick={() => quick("addon")} type="button"><Icon name="image" size="card" />附加项</button>
-        </>
+    <>
+      <div
+        className="asset-detail-actions"
+        ref={actionsRef}
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault();
+          const file = event.dataTransfer.files[0];
+          if (file) upload(file);
+        }}
+      >
+        <input ref={inputRef} hidden type="file" onChange={(event) => event.target.files?.[0] && upload(event.target.files[0])} />
+        {uploadOnly ? (
+          <button className="btn secondary" disabled={busy} onClick={() => inputRef.current?.click()} type="button"><Icon name="upload-cloud-2" size="card" />{busy ? "上传中" : "上传附件"}</button>
+        ) : (
+          <>
+            <button className="btn" disabled={!asset || !meta} onClick={() => setEditing(true)} type="button">
+              <Icon name="pencil" size="card" />编辑资产
+            </button>
+            <div className="asset-action-menu">
+              <button className="btn secondary" onClick={() => setOpenMenu(openMenu === "add" ? null : "add")} type="button"><Icon name="add" size="card" />添加记录</button>
+              {openMenu === "add" && <div className="asset-action-menu-panel">
+                <button className="asset-action-menu-item" onClick={() => { setOpenMenu(null); setRecordDrawer("maintenance"); }} type="button"><Icon name="tools" size="card" />添加维护记录</button>
+                <button className="asset-action-menu-item" onClick={() => { setOpenMenu(null); setRecordDrawer("addon"); }} type="button"><Icon name="price-tag-3" size="card" />添加附加项</button>
+                {uploadButton}
+                <button className="asset-action-menu-item" disabled={busy} onClick={() => { setOpenMenu(null); setUrlDrawerOpen(true); }} type="button"><Icon name="links" size="card" />设置 URL 封面</button>
+              </div>}
+            </div>
+            <button className="btn secondary danger-ghost" disabled={busy} onClick={() => setDeleteOpen(true)} type="button"><Icon name="delete-bin-6" size="card" />删除资产</button>
+          </>
+        )}
+      </div>
+      {editing && asset && meta && (
+        asset.isSubscription ? (
+          <SubscriptionDrawer asset={asset} meta={meta} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); router.refresh(); }} />
+        ) : (
+          <AssetDrawer asset={asset} meta={meta} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); router.refresh(); }} />
+        )
       )}
-    </div>
+      {recordDrawer && asset && (
+        <AssetRecordDrawer assetId={assetId} assetName={asset.name} mode={recordDrawer} onClose={() => setRecordDrawer(null)} onSaved={showToast} />
+      )}
+      {urlDrawerOpen && (
+        <div className="record-drawer-backdrop">
+          <aside className="record-drawer-panel url-cover-drawer">
+            <header className="record-drawer-head">
+              <div>
+                <h2>设置 URL 封面</h2>
+                <p>{asset ? `为 ${asset.name} 设置一张网络图片封面` : "设置一张网络图片封面"}</p>
+              </div>
+              <button className="record-icon-btn" onClick={() => setUrlDrawerOpen(false)} type="button" aria-label="关闭">
+                <Icon name="close" size="card" />
+              </button>
+            </header>
+            <form
+              className="url-cover-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                uploadFromUrl(coverUrl);
+              }}
+            >
+              <div className="url-cover-field">
+                <label>图片 URL</label>
+                <div className="url-cover-input">
+                  <Icon name="links" size="card" />
+                  <input
+                    autoFocus
+                    placeholder="https://example.com/cover.jpg"
+                    value={coverUrl}
+                    onChange={(event) => {
+                      setCoverUrl(event.target.value);
+                      if (urlError) setUrlError("");
+                    }}
+                  />
+                </div>
+                {urlError && <span className="record-error">{urlError}</span>}
+              </div>
+              <div className="url-cover-hint">
+                <Icon name="image" size="card" />
+                <div>
+                  <strong>建议使用清晰的 JPG、PNG 或 WebP 图片</strong>
+                  <span>保存后会下载图片并更新资产封面，原有附件逻辑保持不变。</span>
+                </div>
+              </div>
+            </form>
+            <footer className="record-drawer-footer">
+              <button className="btn secondary" onClick={() => setUrlDrawerOpen(false)} type="button">取消</button>
+              <button className="btn" disabled={busy} onClick={() => uploadFromUrl(coverUrl)} type="button">{busy ? "保存中" : "保存封面"}</button>
+            </footer>
+          </aside>
+        </div>
+      )}
+      {deleteOpen && asset && (
+        <div className="confirm-dialog-backdrop" onMouseDown={() => setDeleteOpen(false)}>
+          <section className="confirm-dialog" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="confirm-dialog-icon"><Icon name="delete-bin-6" size={22} /></div>
+            <div className="confirm-dialog-copy">
+              <span className="eyebrow">Move to Trash</span>
+              <h2>删除资产？</h2>
+              <p>「{asset.name}」会移至回收站，稍后仍可恢复。相关记录和附件不会立即永久删除。</p>
+            </div>
+            <div className="confirm-dialog-actions">
+              <button className="btn secondary" onClick={() => setDeleteOpen(false)} type="button">取消</button>
+              <button className="btn danger" disabled={busy} onClick={trashAsset} type="button">{busy ? "处理中" : "移至回收站"}</button>
+            </div>
+          </section>
+        </div>
+      )}
+      {toast && <div className="asset-toast">{toast}</div>}
+    </>
   );
 }

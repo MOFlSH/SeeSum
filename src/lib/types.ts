@@ -24,6 +24,10 @@ export type Asset = {
   billingCycle?: string | null;
   nextRenewalDate?: string | null;
   autoRenew: boolean;
+  targetType?: string | null;
+  targetValue?: number | null;
+  targetUnit?: string | null;
+  targetDailyCost?: number | string | null;
   deletedAt?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -36,7 +40,32 @@ export type Asset = {
   reminders: Reminder[];
 };
 
-export type MaintenanceRecord = { id: string; date: string; type: string; cost: number; description?: string | null; attachment?: string | null };
-export type AddOn = { id: string; name: string; amount: number; purchaseDate?: string | null; description?: string | null; attachment?: string | null; included: boolean };
+export type MaintenanceRecord = {
+  id: string;
+  date: string;
+  type: string;
+  cost: number;
+  includeInCost: boolean;
+  provider?: string | null;
+  description?: string | null;
+  attachment?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+};
+export type AddOn = {
+  id: string;
+  name: string;
+  type?: string | null;
+  amount: number;
+  purchaseDate?: string | null;
+  purchaseChannel?: string | null;
+  orderNumber?: string | null;
+  includeInCost: boolean;
+  description?: string | null;
+  attachment?: string | null;
+  included: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+};
 export type Attachment = { id: string; fileName: string; filePath: string; fileType: string; fileSize: number; createdAt: string };
 export type Reminder = { id: string; title: string; type: string; date: string; status: string; asset?: Asset | null };

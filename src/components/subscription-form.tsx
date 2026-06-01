@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { DatePicker, isoDate } from "@/components/date-picker";
 import type { Asset, Category, Location, Tag } from "@/lib/types";
 
 type Props = {
@@ -9,10 +10,6 @@ type Props = {
   onClose: () => void;
   onSaved: () => void;
 };
-
-function isoDate(value?: string | null) {
-  return value ? new Date(value).toISOString().slice(0, 10) : "";
-}
 
 export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
   const [billingCycle, setBillingCycle] = useState<string>(asset?.billingCycle ?? "MONTHLY");
@@ -152,15 +149,9 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
             <label>付款方式</label>
             <input className="input" name="orderNumber" defaultValue={asset?.orderNumber ?? ""} placeholder="例如 微信支付、支付宝、信用卡" />
           </div>
-          <div className="field">
-            <label>{isBuyout ? "购买日期" : "本期开始日期"}</label>
-            <input className="input" name="purchaseDate" type="date" defaultValue={isoDate(asset?.purchaseDate)} />
-          </div>
+          <DatePicker label={isBuyout ? "购买日期" : "本期开始日期"} name="purchaseDate" defaultValue={isoDate(asset?.purchaseDate)} />
           {!isBuyout && (
-            <div className="field">
-              <label>下次续费日期</label>
-              <input className="input" name="nextRenewalDate" type="date" defaultValue={isoDate(asset?.nextRenewalDate)} />
-            </div>
+            <DatePicker label="下次续费日期" name="nextRenewalDate" defaultValue={isoDate(asset?.nextRenewalDate)} />
           )}
           {!isBuyout && (
             <div className="field full button-row" style={{ marginTop: 4 }}>

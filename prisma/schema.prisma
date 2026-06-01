@@ -57,6 +57,10 @@ model Asset {
   billingCycle       BillingCycle?
   nextRenewalDate    DateTime?
   autoRenew          Boolean             @default(false)
+  targetType         String?
+  targetValue        Float?
+  targetUnit         String?
+  targetDailyCost    Decimal?
   deletedAt          DateTime?
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
@@ -69,6 +73,12 @@ model Asset {
   addOns             AddOn[]
   attachments        Attachment[]
   reminders          Reminder[]
+
+  @@index([deletedAt])
+  @@index([isSubscription, deletedAt])
+  @@index([status])
+  @@index([categoryId])
+  @@index([updatedAt])
 }
 
 model Category {
@@ -99,6 +109,7 @@ model AssetTag {
   tag     Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
 
   @@id([assetId, tagId])
+  @@index([tagId])
 }
 
 model Location {
@@ -113,28 +124,40 @@ model Location {
 }
 
 model MaintenanceRecord {
-  id          String   @id @default(cuid())
-  assetId     String
-  date        DateTime
-  type        String
-  cost        Float    @default(0)
-  description String?
-  attachment  String?
-  createdAt   DateTime @default(now())
-  asset       Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  id            String   @id @default(cuid())
+  assetId       String
+  date          DateTime
+  type          String
+  cost          Float    @default(0)
+  includeInCost Boolean  @default(true)
+  provider      String?
+  description   String?
+  attachment    String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime? @updatedAt
+  asset         Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([assetId, date])
 }
 
 model AddOn {
-  id          String    @id @default(cuid())
-  assetId     String
-  name        String
-  amount      Float     @default(0)
-  purchaseDate DateTime?
-  description String?
-  attachment  String?
-  included    Boolean   @default(true)
-  createdAt   DateTime  @default(now())
-  asset       Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  id              String    @id @default(cuid())
+  assetId         String
+  name            String
+  type            String?
+  amount          Float     @default(0)
+  purchaseDate    DateTime?
+  purchaseChannel String?
+  orderNumber     String?
+  includeInCost   Boolean   @default(true)
+  description     String?
+  attachment      String?
+  included        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime? @updatedAt
+  asset           Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([assetId, createdAt])
 }
 
 model Attachment {
@@ -146,6 +169,8 @@ model Attachment {
   assetId   String
   createdAt DateTime @default(now())
   asset     Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([assetId, createdAt])
 }
 
 model Reminder {
@@ -158,4 +183,7 @@ model Reminder {
   createdAt DateTime       @default(now())
   updatedAt DateTime       @updatedAt
   asset     Asset?         @relation(fields: [assetId], references: [id], onDelete: SetNull)
+
+  @@index([status, date])
+  @@index([assetId])
 }

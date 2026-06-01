@@ -1,8 +1,15 @@
 import { NextResponse } from "next/server";
+import { targetDailyCostFromGoal } from "@/lib/daily-cost-analysis";
 import { prisma } from "@/lib/prisma";
 
 function parseDate(value?: string | null) {
   return value ? new Date(value) : null;
+}
+
+function includeInCost(item: any) {
+  if (typeof item.includeInCost === "boolean") return item.includeInCost;
+  if (typeof item.included === "boolean") return item.included;
+  return Number(item.cost ?? item.amount ?? 0) > 0;
 }
 
 async function nextAssetCode() {
@@ -15,9 +22,6 @@ function assetInclude() {
     category: true,
     location: { include: { parent: true } },
     tags: { include: { tag: true } },
-    maintenanceRecords: { orderBy: { date: "desc" as const } },
-    addOns: { orderBy: { createdAt: "desc" as const } },
-    attachments: { orderBy: { createdAt: "desc" as const } },
     reminders: { orderBy: { date: "asc" as const } }
   };
 }
@@ -52,13 +56,21 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const body = await request.json();
+  const price = Number(body.price ?? 0);
+  const targetDailyCost = targetDailyCostFromGoal({
+    targetType: body.targetType,
+    targetValue: body.targetValue,
+    targetUnit: body.targetUnit,
+    targetDailyCost: body.targetDailyCost,
+    totalCost: price
+  });
   const asset = await prisma.asset.create({
     data: {
       assetCode: await nextAssetCode(),
       name: body.name,
       description: body.description || null,
       status: body.status ?? "ACTIVE",
-      price: Number(body.price ?? 0),
+      price,
       purchaseDate: parseDate(body.purchaseDate),
       purchaseChannel: body.purchaseChannel || null,
       orderNumber: body.orderNumber || null,
@@ -76,6 +88,10 @@ export async function POST(request: Request) {
       billingCycle: body.billingCycle || null,
       nextRenewalDate: parseDate(body.nextRenewalDate),
       autoRenew: Boolean(body.autoRenew),
+      targetType: body.targetType || null,
+      targetValue: body.targetValue ? Number(body.targetValue) : null,
+      targetUnit: body.targetUnit || null,
+      targetDailyCost,
       tags: { create: (body.tagIds ?? []).map((tagId: string) => ({ tagId })) },
       reminders: body.renewalReminderDate ? {
         create: [{
@@ -85,8 +101,11 @@ export async function POST(request: Request) {
           status: "OPEN"
         }]
       } : undefined,
-      maintenanceRecords: { create: (body.maintenanceRecords ?? []).map((item: any) => ({ date: parseDate(item.date) ?? new Date(), type: item.type, cost: Number(item.cost ?? 0), description: item.description || null })) },
-      addOns: { create: (body.addOns ?? []).map((item: any) => ({ name: item.name, amount: Number(item.amount ?? 0), purchaseDate: parseDate(item.purchaseDate), description: item.description || null, included: item.included !== false })) }
+      maintenanceRecords: { create: (body.maintenanceRecords ?? []).map((item: any) => ({ date: parseDate(item.date) ?? new Date(), type: item.type, cost: Number(item.cost ?? 0), includeInCost: includeInCost(item), provider: item.provider || null, description: item.description || null })) },
+      addOns: { create: (body.addOns ?? []).map((item: any) => {
+        const counted = includeInCost(item);
+        return { name: item.name, type: item.type || null, amount: Number(item.amount ?? 0), purchaseDate: parseDate(item.purchaseDate), purchaseChannel: item.purchaseChannel || null, orderNumber: item.orderNumber || null, includeInCost: counted, description: item.description || null, included: counted };
+      }) }
     },
     include: assetInclude()
   });

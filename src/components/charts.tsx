@@ -2,7 +2,7 @@
 
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
-const colors = ["#7fa36f", "#a6bd8a", "#c2d1a5", "#8fa889", "#c8c48f", "#dbe7c6"];
+const colors = ["#6f8f62", "#91aa82", "#b5c6a2", "#7f9678", "#c4c19a", "#dbe7c6"];
 const tooltipStyle = {
   border: "1px solid rgba(28, 58, 19, 0.08)",
   borderRadius: 16,
@@ -23,15 +23,15 @@ export function ValueTrend({ data }: { data: { name: string; value: number }[] }
       <AreaChart data={data} margin={{ top: 8, right: 12, left: 18, bottom: 0 }}>
         <defs>
           <linearGradient id="valueTrendWash" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="#bdd79f" stopOpacity={0.46} />
-            <stop offset="100%" stopColor="#bdd79f" stopOpacity={0.04} />
+            <stop offset="0%" stopColor="#8fa889" stopOpacity={0.34} />
+            <stop offset="100%" stopColor="#8fa889" stopOpacity={0.04} />
           </linearGradient>
         </defs>
         <CartesianGrid stroke="rgba(28, 58, 19, 0.07)" strokeDasharray="4 8" vertical={false} />
         <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fill: "#8a927f", fontSize: 12 }} />
         <YAxis tickLine={false} axisLine={false} tick={{ fill: "#8a927f", fontSize: 12 }} tickFormatter={(value) => compactNumber(Number(value))} width={64} />
         <Tooltip contentStyle={tooltipStyle} />
-        <Area type="monotone" dataKey="value" stroke="#83ad6d" strokeWidth={3} fill="url(#valueTrendWash)" />
+        <Area type="monotone" dataKey="value" stroke="#6f8f62" strokeWidth={3} fill="url(#valueTrendWash)" />
       </AreaChart>
     </ResponsiveContainer>
   );
@@ -43,15 +43,15 @@ export function SoftAreaChart({ data, dataKey = "value", height = 280 }: { data:
       <AreaChart data={data} margin={{ top: 12, right: 12, left: 18, bottom: 0 }}>
         <defs>
           <linearGradient id={`softArea-${dataKey}`} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="#9edc4a" stopOpacity={0.44} />
-            <stop offset="100%" stopColor="#9edc4a" stopOpacity={0.03} />
+            <stop offset="0%" stopColor="#7fa36f" stopOpacity={0.3} />
+            <stop offset="100%" stopColor="#7fa36f" stopOpacity={0.03} />
           </linearGradient>
         </defs>
         <CartesianGrid stroke="rgba(31, 59, 25, 0.07)" strokeDasharray="5 9" vertical={false} />
         <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fill: "#9ea594", fontSize: 12 }} />
         <YAxis tickLine={false} axisLine={false} tick={{ fill: "#9ea594", fontSize: 12 }} tickFormatter={(value) => compactNumber(Number(value))} width={64} />
         <Tooltip contentStyle={tooltipStyle} />
-        <Area type="monotone" dataKey={dataKey} stroke="#9edc4a" strokeWidth={4} fill={`url(#softArea-${dataKey})`} />
+        <Area type="monotone" dataKey={dataKey} stroke="#6f8f62" strokeWidth={3} fill={`url(#softArea-${dataKey})`} />
       </AreaChart>
     </ResponsiveContainer>
   );
@@ -65,7 +65,7 @@ export function SoftBarChart({ data, dataKey = "value", height = 260 }: { data: 
         <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fill: "#9ea594", fontSize: 12 }} />
         <YAxis tickLine={false} axisLine={false} tick={{ fill: "#9ea594", fontSize: 12 }} tickFormatter={(value) => compactNumber(Number(value))} width={64} />
         <Tooltip contentStyle={tooltipStyle} />
-        <Bar dataKey={dataKey} fill="#9edc4a" radius={[12, 12, 0, 0]} />
+        <Bar dataKey={dataKey} fill="#7fa36f" radius={[12, 12, 0, 0]} />
       </BarChart>
     </ResponsiveContainer>
   );
@@ -77,8 +77,8 @@ export function StackedStatusChart({ data }: { data: Record<string, string | num
       <AreaChart data={data} margin={{ top: 16, right: 12, left: 18, bottom: 0 }}>
         <defs>
           <linearGradient id="activeStatus" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="#9edc4a" stopOpacity={0.54} />
-            <stop offset="100%" stopColor="#9edc4a" stopOpacity={0.1} />
+            <stop offset="0%" stopColor="#7fa36f" stopOpacity={0.36} />
+            <stop offset="100%" stopColor="#7fa36f" stopOpacity={0.08} />
           </linearGradient>
           <linearGradient id="retiredStatus" x1="0" x2="0" y1="0" y2="1">
             <stop offset="0%" stopColor="#f0c94b" stopOpacity={0.42} />
@@ -94,7 +94,7 @@ export function StackedStatusChart({ data }: { data: Record<string, string | num
         <YAxis tickLine={false} axisLine={false} tick={{ fill: "#9ea594", fontSize: 12 }} tickFormatter={(value) => compactNumber(Number(value))} width={64} />
         <Tooltip contentStyle={tooltipStyle} />
         <Legend iconType="circle" wrapperStyle={{ color: "#737a6d", fontSize: 12 }} />
-        <Area type="monotone" dataKey="active" name="服役中" stackId="status" stroke="#9edc4a" strokeWidth={3} fill="url(#activeStatus)" />
+        <Area type="monotone" dataKey="active" name="服役中" stackId="status" stroke="#6f8f62" strokeWidth={3} fill="url(#activeStatus)" />
         <Area type="monotone" dataKey="retired" name="已退役" stackId="status" stroke="#f0c94b" strokeWidth={3} fill="url(#retiredStatus)" />
         <Area type="monotone" dataKey="sold" name="已卖出" stackId="status" stroke="#a8aaa6" strokeWidth={3} fill="url(#soldStatus)" />
       </AreaChart>

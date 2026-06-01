@@ -55,8 +55,8 @@ async function main() {
         serialNumber: "C02SEESUM001",
         warrantyExpireDate: new Date("2026-11-18"),
         tags: { create: [{ tagId: productivity.id }, { tagId: precious.id }] },
-        maintenanceRecords: { create: [{ date: new Date("2026-05-20"), type: "清洁", cost: 0, description: "键盘与屏幕清洁" }] },
-        addOns: { create: [{ name: "保护套", amount: 199, purchaseDate: new Date("2025-11-20"), included: true }] }
+        maintenanceRecords: { create: [{ date: new Date("2026-05-20"), type: "清洁", cost: 0, includeInCost: false, description: "键盘与屏幕清洁" }] },
+        addOns: { create: [{ name: "保护套", type: "保护", amount: 199, purchaseDate: new Date("2025-11-20"), includeInCost: true, included: true }] }
       }
     });
 

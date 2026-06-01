@@ -106,7 +106,7 @@ export function InsightsClient({ assets }: { assets: InsightAsset[] }) {
     const categoryDistribution = Object.values(
       shownAssets.reduce<Record<string, { name: string; value: number; count: number; color: string }>>((acc, asset) => {
         const name = asset.category?.name ?? "未分类";
-        acc[name] ??= { name, value: 0, count: 0, color: asset.category?.color ?? "#9edc4a" };
+        acc[name] ??= { name, value: 0, count: 0, color: asset.category?.color ?? "#7fa36f" };
         acc[name].value += asset.price;
         acc[name].count += 1;
         return acc;

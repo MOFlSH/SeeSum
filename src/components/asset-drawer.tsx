@@ -9,9 +9,10 @@ type Props = {
   meta: { categories: Category[]; tags: Tag[]; locations: Location[] };
   onClose: () => void;
   onSaved: () => void;
+  focusTargetGoal?: boolean;
 };
 
-export function AssetDrawer({ asset, meta, onClose, onSaved }: Props) {
+export function AssetDrawer({ asset, meta, onClose, onSaved, focusTargetGoal = false }: Props) {
   return (
     <div className="drawer">
       <div className="drawer-panel">
@@ -24,7 +25,7 @@ export function AssetDrawer({ asset, meta, onClose, onSaved }: Props) {
             <Icon name="close" size="card" />关闭
           </button>
         </div>
-        <AssetForm asset={asset} meta={meta} onClose={onClose} onSaved={onSaved} />
+        <AssetForm asset={asset} meta={meta} onClose={onClose} onSaved={onSaved} focusTargetGoal={focusTargetGoal} />
       </div>
     </div>
   );
