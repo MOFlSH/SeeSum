@@ -14,7 +14,7 @@ type Props = {
 
 export function AssetDrawer({ asset, meta, onClose, onSaved, focusTargetGoal = false }: Props) {
   return (
-    <div className="drawer">
+    <div className="drawer" role="dialog" aria-modal="true" aria-label={asset ? "修改资产" : "录入资产"}>
       <div className="drawer-panel">
         <div className="page-head">
           <div>

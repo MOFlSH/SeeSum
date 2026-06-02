@@ -1,8 +1,9 @@
 "use client";
 
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { currency } from "@/lib/format";
 
-const colors = ["#6f8f62", "#91aa82", "#b5c6a2", "#7f9678", "#c4c19a", "#dbe7c6"];
+const colors = ["#5b7053", "#bd7a5c", "#5c868d", "#b89047", "#6e728c", "#877f62"];
 const tooltipStyle = {
   border: "1px solid rgba(28, 58, 19, 0.08)",
   borderRadius: 16,
@@ -30,7 +31,7 @@ export function ValueTrend({ data }: { data: { name: string; value: number }[] }
         <CartesianGrid stroke="rgba(28, 58, 19, 0.07)" strokeDasharray="4 8" vertical={false} />
         <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fill: "#8a927f", fontSize: 12 }} />
         <YAxis tickLine={false} axisLine={false} tick={{ fill: "#8a927f", fontSize: 12 }} tickFormatter={(value) => compactNumber(Number(value))} width={64} />
-        <Tooltip contentStyle={tooltipStyle} />
+        <Tooltip contentStyle={tooltipStyle} formatter={(value: number) => [currency(value)]} />
         <Area type="monotone" dataKey="value" stroke="#6f8f62" strokeWidth={3} fill="url(#valueTrendWash)" />
       </AreaChart>
     </ResponsiveContainer>
@@ -109,7 +110,8 @@ export function CategoryPie({ data }: { data: { name: string; value: number }[] 
         <Pie data={data} dataKey="value" nameKey="name" innerRadius={62} outerRadius={92} paddingAngle={4}>
           {data.map((_, index) => <Cell key={index} fill={colors[index % colors.length]} />)}
         </Pie>
-        <Tooltip contentStyle={tooltipStyle} />
+        <Tooltip contentStyle={tooltipStyle} formatter={(value: number) => [currency(value)]} />
+        <Legend verticalAlign="middle" align="right" layout="vertical" iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, color: "#6f7669", paddingLeft: 12 }} />
       </PieChart>
     </ResponsiveContainer>
   );

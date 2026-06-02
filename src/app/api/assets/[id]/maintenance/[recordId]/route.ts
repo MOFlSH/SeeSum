@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
+import { resolveIncludeInCost } from "@/lib/cost-utils";
+import { parseDate } from "@/lib/date";
 import { prisma } from "@/lib/prisma";
-
-function parseDate(value?: string | null) {
-  return value ? new Date(value) : null;
-}
 
 export async function PUT(request: Request, context: { params: Promise<{ id: string; recordId: string }> }) {
   const { id, recordId } = await context.params;
@@ -15,7 +13,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
       type: body.type,
       date: parseDate(body.date) ?? new Date(),
       cost,
-      includeInCost: cost > 0 ? body.includeInCost !== false : Boolean(body.includeInCost),
+      includeInCost: resolveIncludeInCost({ ...body, cost }),
       provider: body.provider || null,
       description: body.description || null,
       attachment: body.attachment || null

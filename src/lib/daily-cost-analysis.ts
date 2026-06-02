@@ -1,3 +1,4 @@
+import { endDateForStatus, inclusiveDays } from "@/lib/date";
 import { dateText } from "@/lib/format";
 
 const DAY = 86400000;
@@ -31,19 +32,7 @@ export type DailyCostPoint = {
 };
 
 export function analysisEndDate(input: AnalysisEndDateInput) {
-  if (input.status === "SOLD" && input.soldDate) return new Date(input.soldDate);
-  if (input.status === "RETIRED" && input.retiredDate) return new Date(input.retiredDate);
-  if (input.status === "LOST" && input.lostDate) return new Date(input.lostDate);
-  return new Date();
-}
-
-export function inclusiveDays(start?: Date | string | null, end: Date = new Date()) {
-  if (!start) return 0;
-  const from = new Date(start);
-  from.setHours(0, 0, 0, 0);
-  const to = new Date(end);
-  to.setHours(0, 0, 0, 0);
-  return Math.max(1, Math.floor((to.getTime() - from.getTime()) / DAY) + 1);
+  return endDateForStatus(input);
 }
 
 function numeric(value?: number | string | null) {

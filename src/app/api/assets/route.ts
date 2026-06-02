@@ -1,27 +1,27 @@
 import { NextResponse } from "next/server";
+import { randomUUID } from "node:crypto";
+import { resolveIncludeInCost, syncAddOnIncludeFlags } from "@/lib/cost-utils";
+import { parseDate } from "@/lib/date";
 import { targetDailyCostFromGoal } from "@/lib/daily-cost-analysis";
+import { descendantLocationIds } from "@/lib/locations";
 import { prisma } from "@/lib/prisma";
 
-function parseDate(value?: string | null) {
-  return value ? new Date(value) : null;
-}
-
-function includeInCost(item: any) {
-  if (typeof item.includeInCost === "boolean") return item.includeInCost;
-  if (typeof item.included === "boolean") return item.included;
-  return Number(item.cost ?? item.amount ?? 0) > 0;
-}
-
 async function nextAssetCode() {
-  const count = await prisma.asset.count();
-  return `SS-${new Date().getFullYear()}-${String(count + 1).padStart(4, "0")}`;
+  return `SS-${new Date().getFullYear()}-${randomUUID().slice(0, 8).toUpperCase()}`;
 }
 
-function assetInclude() {
-  return {
+function assetListInclude(includeReminders = false) {
+  const base = {
     category: true,
     location: { include: { parent: true } },
-    tags: { include: { tag: true } },
+    tags: { include: { tag: true } }
+  };
+  return includeReminders ? { ...base, reminders: { orderBy: { date: "asc" as const } } } : base;
+}
+
+function assetDetailInclude() {
+  return {
+    ...assetListInclude(),
     reminders: { orderBy: { date: "asc" as const } }
   };
 }
@@ -34,8 +34,15 @@ export async function GET(request: Request) {
   const status = searchParams.get("status") ?? "";
   const categoryId = searchParams.get("categoryId") ?? "";
   const tagId = searchParams.get("tagId") ?? "";
+  const locationId = searchParams.get("locationId") ?? "";
+  const includeLocationChildren = searchParams.get("includeLocationChildren") !== "false";
   const billingCycle = searchParams.get("billingCycle") ?? "";
   const autoRenew = searchParams.get("autoRenew") ?? "";
+  const locationIds = locationId
+    ? includeLocationChildren
+      ? descendantLocationIds(await prisma.location.findMany({ where: { isArchived: false } }), locationId)
+      : [locationId]
+    : [];
   
   const assets = await prisma.asset.findMany({
     where: {
@@ -43,12 +50,13 @@ export async function GET(request: Request) {
       isSubscription: subscription === null ? undefined : subscription === "true",
       status: status ? (status as never) : undefined,
       categoryId: categoryId || undefined,
+      locationId: locationIds.length > 0 ? { in: locationIds } : undefined,
       name: search ? { contains: search } : undefined,
       tags: tagId ? { some: { tagId } } : undefined,
       billingCycle: billingCycle ? (billingCycle as never) : undefined,
       autoRenew: autoRenew === "true" ? true : autoRenew === "false" ? false : undefined
     },
-    include: assetInclude(),
+    include: assetListInclude(subscription === "true"),
     orderBy: { updatedAt: "desc" }
   });
   return NextResponse.json(assets);
@@ -101,13 +109,13 @@ export async function POST(request: Request) {
           status: "OPEN"
         }]
       } : undefined,
-      maintenanceRecords: { create: (body.maintenanceRecords ?? []).map((item: any) => ({ date: parseDate(item.date) ?? new Date(), type: item.type, cost: Number(item.cost ?? 0), includeInCost: includeInCost(item), provider: item.provider || null, description: item.description || null })) },
+      maintenanceRecords: { create: (body.maintenanceRecords ?? []).map((item: any) => ({ date: parseDate(item.date) ?? new Date(), type: item.type, cost: Number(item.cost ?? 0), includeInCost: resolveIncludeInCost(item), provider: item.provider || null, description: item.description || null })) },
       addOns: { create: (body.addOns ?? []).map((item: any) => {
-        const counted = includeInCost(item);
-        return { name: item.name, type: item.type || null, amount: Number(item.amount ?? 0), purchaseDate: parseDate(item.purchaseDate), purchaseChannel: item.purchaseChannel || null, orderNumber: item.orderNumber || null, includeInCost: counted, description: item.description || null, included: counted };
+        const counted = resolveIncludeInCost(item);
+        return { name: item.name, type: item.type || null, amount: Number(item.amount ?? 0), purchaseDate: parseDate(item.purchaseDate), purchaseChannel: item.purchaseChannel || null, orderNumber: item.orderNumber || null, ...syncAddOnIncludeFlags(counted), description: item.description || null };
       }) }
     },
-    include: assetInclude()
+    include: assetDetailInclude()
   });
   return NextResponse.json(asset);
 }

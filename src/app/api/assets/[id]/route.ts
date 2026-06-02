@@ -1,18 +1,10 @@
 import { NextResponse } from "next/server";
+import { resolveIncludeInCost, syncAddOnIncludeFlags } from "@/lib/cost-utils";
+import { parseDate } from "@/lib/date";
 import { targetDailyCostFromGoal } from "@/lib/daily-cost-analysis";
 import { prisma } from "@/lib/prisma";
 
-function parseDate(value?: string | null) {
-  return value ? new Date(value) : null;
-}
-
-function includeInCost(body: any) {
-  if (typeof body.includeInCost === "boolean") return body.includeInCost;
-  if (typeof body.included === "boolean") return body.included;
-  return Number(body.cost ?? body.amount ?? 0) > 0;
-}
-
-function include() {
+function assetDetailInclude() {
   return {
     category: true,
     location: { include: { parent: true } },
@@ -26,7 +18,7 @@ function include() {
 
 export async function GET(_: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
-  const asset = await prisma.asset.findUnique({ where: { id }, include: include() });
+  const asset = await prisma.asset.findUnique({ where: { id }, include: assetDetailInclude() });
   if (!asset) return NextResponse.json({ error: "Asset not found" }, { status: 404 });
   return NextResponse.json(asset);
 }
@@ -42,47 +34,49 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
     targetDailyCost: body.targetDailyCost,
     totalCost: price
   });
-  await prisma.assetTag.deleteMany({ where: { assetId: id } });
-  await prisma.reminder.deleteMany({ where: { assetId: id, type: "SUBSCRIPTION_RENEWAL" } });
-  const asset = await prisma.asset.update({
-    where: { id },
-    data: {
-      name: body.name,
-      description: body.description || null,
-      status: body.status ?? "ACTIVE",
-      price,
-      purchaseDate: parseDate(body.purchaseDate),
-      purchaseChannel: body.purchaseChannel || null,
-      orderNumber: body.orderNumber || null,
-      serialNumber: body.serialNumber || null,
-      warrantyExpireDate: parseDate(body.warrantyExpireDate),
-      locationId: body.locationId || null,
-      categoryId: body.categoryId || null,
-      coverImage: body.coverImage || null,
-      notes: body.notes || null,
-      soldDate: parseDate(body.soldDate),
-      soldPrice: body.soldPrice ? Number(body.soldPrice) : null,
-      retiredDate: parseDate(body.retiredDate),
-      lostDate: parseDate(body.lostDate),
-      isSubscription: Boolean(body.isSubscription),
-      billingCycle: body.billingCycle || null,
-      nextRenewalDate: parseDate(body.nextRenewalDate),
-      autoRenew: Boolean(body.autoRenew),
-      targetType: body.targetType || null,
-      targetValue: body.targetValue ? Number(body.targetValue) : null,
-      targetUnit: body.targetUnit || null,
-      targetDailyCost,
-      tags: { create: (body.tagIds ?? []).map((tagId: string) => ({ tagId })) },
-      reminders: body.renewalReminderDate ? {
-        create: [{
-          title: `${body.name} 续费提醒`,
-          type: "SUBSCRIPTION_RENEWAL",
-          date: parseDate(body.renewalReminderDate) ?? new Date(),
-          status: "OPEN"
-        }]
-      } : undefined
-    },
-    include: include()
+  const asset = await prisma.$transaction(async (tx) => {
+    await tx.assetTag.deleteMany({ where: { assetId: id } });
+    await tx.reminder.deleteMany({ where: { assetId: id, type: "SUBSCRIPTION_RENEWAL" } });
+    return tx.asset.update({
+      where: { id },
+      data: {
+        name: body.name,
+        description: body.description || null,
+        status: body.status ?? "ACTIVE",
+        price,
+        purchaseDate: parseDate(body.purchaseDate),
+        purchaseChannel: body.purchaseChannel || null,
+        orderNumber: body.orderNumber || null,
+        serialNumber: body.serialNumber || null,
+        warrantyExpireDate: parseDate(body.warrantyExpireDate),
+        locationId: body.locationId || null,
+        categoryId: body.categoryId || null,
+        coverImage: body.coverImage || null,
+        notes: body.notes || null,
+        soldDate: parseDate(body.soldDate),
+        soldPrice: body.soldPrice ? Number(body.soldPrice) : null,
+        retiredDate: parseDate(body.retiredDate),
+        lostDate: parseDate(body.lostDate),
+        isSubscription: Boolean(body.isSubscription),
+        billingCycle: body.billingCycle || null,
+        nextRenewalDate: parseDate(body.nextRenewalDate),
+        autoRenew: Boolean(body.autoRenew),
+        targetType: body.targetType || null,
+        targetValue: body.targetValue ? Number(body.targetValue) : null,
+        targetUnit: body.targetUnit || null,
+        targetDailyCost,
+        tags: { create: (body.tagIds ?? []).map((tagId: string) => ({ tagId })) },
+        reminders: body.renewalReminderDate ? {
+          create: [{
+            title: `${body.name} 续费提醒`,
+            type: "SUBSCRIPTION_RENEWAL",
+            date: parseDate(body.renewalReminderDate) ?? new Date(),
+            status: "OPEN"
+          }]
+        } : undefined
+      },
+      include: assetDetailInclude()
+    });
   });
   return NextResponse.json(asset);
 }
@@ -118,7 +112,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         date: parseDate(body.date) ?? new Date(),
         type: body.type,
         cost: Number(body.cost ?? 0),
-        includeInCost: includeInCost(body),
+        includeInCost: resolveIncludeInCost(body),
         provider: body.provider || null,
         description: body.description || null,
         attachment: body.attachment || null
@@ -126,7 +120,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     }));
   }
   if (body.action === "addon") {
-    const counted = includeInCost(body);
+    const counted = resolveIncludeInCost(body);
     return NextResponse.json(await prisma.addOn.create({
       data: {
         assetId: id,
@@ -136,10 +130,9 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         purchaseDate: parseDate(body.purchaseDate),
         purchaseChannel: body.purchaseChannel || null,
         orderNumber: body.orderNumber || null,
-        includeInCost: counted,
+        ...syncAddOnIncludeFlags(counted),
         description: body.description || null,
-        attachment: body.attachment || null,
-        included: counted
+        attachment: body.attachment || null
       }
     }));
   }

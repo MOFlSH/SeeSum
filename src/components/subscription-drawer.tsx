@@ -13,7 +13,7 @@ type Props = {
 
 export function SubscriptionDrawer({ asset, meta, onClose, onSaved }: Props) {
   return (
-    <div className="drawer">
+    <div className="drawer" role="dialog" aria-modal="true" aria-label={asset ? "修改软件服务" : "新增软件服务"}>
       <div className="drawer-panel">
         <div className="page-head">
           <div>

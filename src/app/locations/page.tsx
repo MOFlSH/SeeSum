@@ -1,5 +1,5 @@
-import { MetaManager } from "@/components/meta-manager";
+import { LocationManager } from "@/components/location-manager";
 
 export default function LocationsPage() {
-  return <MetaManager mode="locations" />;
+  return <LocationManager />;
 }

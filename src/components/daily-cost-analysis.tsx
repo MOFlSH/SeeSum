@@ -1,13 +1,15 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { AssetDrawer } from "@/components/asset-drawer";
 import { Icon } from "@/components/icon";
 import { buildDailyCostAnalysis, type DailyCostPoint } from "@/lib/daily-cost-analysis";
 import { currency } from "@/lib/format";
 import type { Asset, Category, Location, Tag } from "@/lib/types";
+
+const AssetDrawer = dynamic(() => import("@/components/asset-drawer").then((mod) => mod.AssetDrawer), { loading: () => null });
 
 type Props = {
   assetId: string;

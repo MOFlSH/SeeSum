@@ -1,12 +1,14 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { AssetDrawer } from "@/components/asset-drawer";
-import { AssetRecordDrawer } from "@/components/asset-record-drawer";
-import { SubscriptionDrawer } from "@/components/subscription-drawer";
 import { Icon } from "@/components/icon";
 import type { Asset, Category, Location, Tag } from "@/lib/types";
+
+const AssetDrawer = dynamic(() => import("@/components/asset-drawer").then((mod) => mod.AssetDrawer), { loading: () => null });
+const AssetRecordDrawer = dynamic(() => import("@/components/asset-record-drawer").then((mod) => mod.AssetRecordDrawer), { loading: () => null });
+const SubscriptionDrawer = dynamic(() => import("@/components/subscription-drawer").then((mod) => mod.SubscriptionDrawer), { loading: () => null });
 
 type Props = {
   assetId: string;
@@ -151,7 +153,7 @@ export function AssetDetailActions({ assetId, asset, meta, uploadOnly = false }:
       )}
       {urlDrawerOpen && (
         <div className="record-drawer-backdrop">
-          <aside className="record-drawer-panel url-cover-drawer">
+          <aside className="record-drawer-panel url-cover-drawer" role="dialog" aria-modal="true" aria-label="设置 URL 封面">
             <header className="record-drawer-head">
               <div>
                 <h2>设置 URL 封面</h2>
@@ -201,7 +203,7 @@ export function AssetDetailActions({ assetId, asset, meta, uploadOnly = false }:
       )}
       {deleteOpen && asset && (
         <div className="confirm-dialog-backdrop" onMouseDown={() => setDeleteOpen(false)}>
-          <section className="confirm-dialog" onMouseDown={(event) => event.stopPropagation()}>
+          <section className="confirm-dialog" onMouseDown={(event) => event.stopPropagation()} role="alertdialog" aria-modal="true" aria-label="确认删除">
             <div className="confirm-dialog-icon"><Icon name="delete-bin-6" size={22} /></div>
             <div className="confirm-dialog-copy">
               <span className="eyebrow">Move to Trash</span>

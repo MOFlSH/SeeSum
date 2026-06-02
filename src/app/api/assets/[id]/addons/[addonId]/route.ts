@@ -1,14 +1,12 @@
 import { NextResponse } from "next/server";
+import { resolveIncludeInCost, syncAddOnIncludeFlags } from "@/lib/cost-utils";
+import { parseDate } from "@/lib/date";
 import { prisma } from "@/lib/prisma";
-
-function parseDate(value?: string | null) {
-  return value ? new Date(value) : null;
-}
 
 export async function PUT(request: Request, context: { params: Promise<{ id: string; addonId: string }> }) {
   const { id, addonId } = await context.params;
   const body = await request.json();
-  const counted = body.includeInCost !== false;
+  const counted = resolveIncludeInCost(body);
   const addOn = await prisma.addOn.update({
     where: { id: addonId, assetId: id },
     data: {
@@ -18,8 +16,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
       purchaseDate: parseDate(body.purchaseDate) ?? new Date(),
       purchaseChannel: body.purchaseChannel || null,
       orderNumber: body.orderNumber || null,
-      includeInCost: counted,
-      included: counted,
+      ...syncAddOnIncludeFlags(counted),
       description: body.description || null,
       attachment: body.attachment || null
     }

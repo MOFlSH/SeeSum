@@ -5,10 +5,13 @@ import { AssetDetailActions } from "@/components/asset-detail-actions";
 import { AssetRecordControls } from "@/components/asset-record-drawer";
 import { DailyCostAnalysisSection } from "@/components/daily-cost-analysis";
 import { Icon } from "@/components/icon";
-import { analysisEndDate, inclusiveDays, targetDailyCostFromGoal } from "@/lib/daily-cost-analysis";
+import { analysisEndDate, targetDailyCostFromGoal } from "@/lib/daily-cost-analysis";
+import { inclusiveDays } from "@/lib/date";
+import { locationFullPath } from "@/lib/locations";
 import { prisma } from "@/lib/prisma";
 import { billingCycleLabel, currency, dateText, statusLabel } from "@/lib/format";
-import type { Asset } from "@/lib/types";
+import { toPlain } from "@/lib/serialize";
+import type { AddOn, Asset, Category, Location, MaintenanceRecord, Tag } from "@/lib/types";
 
 const DAY = 86400000;
 
@@ -53,18 +56,18 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
       }
     }),
     Promise.all([
-      prisma.category.findMany({ orderBy: [{ sort: "asc" }, { name: "asc" }] }),
-      prisma.tag.findMany({ orderBy: { name: "asc" } }),
+      prisma.category.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
+      prisma.tag.findMany({ orderBy: [{ group: "asc" }, { sortOrder: "asc" }, { name: "asc" }] }),
       prisma.location.findMany({ include: { parent: true }, orderBy: { name: "asc" } })
     ])
   ]);
   if (!asset) notFound();
 
   const [categories, tags, locations] = meta;
-  const clientAsset = JSON.parse(JSON.stringify(asset)) as Asset;
-  const clientMeta = JSON.parse(JSON.stringify({ categories, tags, locations }));
-  const maintenanceClientRecords = JSON.parse(JSON.stringify(asset.maintenanceRecords));
-  const addonClientRecords = JSON.parse(JSON.stringify(asset.addOns));
+  const clientAsset = toPlain<Asset>(asset);
+  const clientMeta = toPlain<{ categories: Category[]; tags: Tag[]; locations: Location[] }>({ categories, tags, locations });
+  const maintenanceClientRecords = toPlain<MaintenanceRecord[]>(asset.maintenanceRecords);
+  const addonClientRecords = toPlain<AddOn[]>(asset.addOns);
 
   const isSubscription = asset.isSubscription;
   const addOnTotalCost = asset.addOns.reduce((sum, item) => sum + item.amount, 0);
@@ -89,10 +92,12 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
   const recentAddOns = asset.addOns.slice(0, 3);
   const recentAttachments = asset.attachments.slice(0, 6);
 
+  const assetLocationPath = locationFullPath(clientMeta.locations, asset.locationId) || locationText(asset);
+
   const infoItems = [
     ["当前状态", statusLabel[asset.status] ?? asset.status],
     ["分类", asset.category?.name ?? (isSubscription ? "软件服务" : "-")],
-    ["位置", locationText(asset)],
+    ["位置", assetLocationPath],
     [isSubscription ? "购买 / 开始日期" : "购买日期", safeDate(asset.purchaseDate)],
     [isSubscription ? "服务商 / 渠道" : "购买渠道", asset.purchaseChannel ?? "-"],
     [isSubscription ? "付款方式 / 订单" : "订单号", asset.orderNumber ?? "-"],
@@ -127,7 +132,7 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
       </div>
       {asset.tags.length > 0 && (
         <div className="asset-tag-row">
-          {asset.tags.map((item) => <span className="pill green" key={item.tag.id}>{item.tag.name}</span>)}
+          {asset.tags.map((item) => <Link className="pill green" href={`/assets?tagId=${item.tag.id}`} key={item.tag.id}>{item.tag.name}</Link>)}
         </div>
       )}
     </section>
@@ -285,14 +290,18 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
             <Link className="asset-back-link" href="/assets"><Icon name="arrow-left" size="card" />返回资产</Link>
             <div className="asset-hero-badges">
               <span className="pill green">{statusLabel[asset.status] ?? asset.status}</span>
-              <span className="pill">{asset.category?.name ?? (isSubscription ? "软件服务" : "未分类")}</span>
+              {asset.category ? (
+                <Link className="pill" href={`/assets?categoryId=${asset.category.id}`}>{asset.category.name}</Link>
+              ) : (
+                <span className="pill">{isSubscription ? "软件服务" : "未分类"}</span>
+              )}
               {isSubscription && <span className="pill">{billingCycleLabel[asset.billingCycle ?? ""] ?? "订阅服务"}</span>}
             </div>
             <div className="eyebrow">{asset.assetCode}</div>
             <h1>{asset.name}</h1>
             <p>{asset.description ?? (isSubscription ? "没有关于此软件服务的描述。" : "没有关于此资产的描述。")}</p>
             <div className="asset-hero-meta">
-              <span><Icon name="map-pin" size="tag" />{locationText(asset)}</span>
+              <Link href={asset.locationId ? `/assets?locationId=${asset.locationId}` : "/assets"}><Icon name="map-pin" size="tag" />{assetLocationPath}</Link>
               <span><Icon name="calendar-line" size="tag" />{safeDate(asset.purchaseDate)}</span>
               <span><Icon name="shield-check" size="tag" />{warrantyValue}</span>
             </div>

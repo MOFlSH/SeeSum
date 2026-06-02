@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/icon";
+import { CustomSelect } from "@/components/custom-select";
 import { currency } from "@/lib/format";
 import type { Category, Location, Tag } from "@/lib/types";
 
@@ -32,11 +33,16 @@ export function MetaManager({ mode }: { mode: "taxonomy" | "locations" }) {
         </div>
         <div className="card" style={{ marginBottom: 16 }}>
           <div className="toolbar" style={{ gridTemplateColumns: "1fr 220px auto" }}>
-            <input className="input" placeholder="新位置名称" value={name} onChange={(event) => setName(event.target.value)} />
-            <select className="select" value={parentId} onChange={(event) => setParentId(event.target.value)}>
-              <option value="">无上级位置</option>
-              {meta.locations.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
-            </select>
+            <input className="input" placeholder="新位置名称" value={name} onChange={(event) => setName(event.target.value)} aria-label="新位置名称" />
+            <CustomSelect
+              value={parentId}
+              onChange={setParentId}
+              options={[
+                { value: "", label: "无上级位置" },
+                ...meta.locations.map((item) => ({ value: item.id, label: item.name }))
+              ]}
+              style={{ width: "220px" }}
+            />
             <button className="btn" onClick={() => create("location")}><Icon name="add" size="card" />新增位置</button>
           </div>
         </div>
@@ -59,15 +65,15 @@ export function MetaManager({ mode }: { mode: "taxonomy" | "locations" }) {
         <div className="card">
           <h2>分类</h2>
           <div className="button-row" style={{ marginBottom: 12 }}>
-            <input className="input" placeholder="新增分类" value={name} onChange={(event) => setName(event.target.value)} />
+            <input className="input" placeholder="新增分类" value={name} onChange={(event) => setName(event.target.value)} aria-label="新增分类" />
             <button className="btn" onClick={() => create("category")}><Icon name="add" size="card" />添加</button>
           </div>
-          <div className="list">{meta.categories.map((item) => <div className="list-item" key={item.id}><span><strong>{item.name}</strong><span className="muted" style={{ display: "block" }}>{item.enabled ? "启用" : "停用"}</span></span><span className="pill" style={{ background: item.color, color: "#fcfcf7" }}>{item.icon ?? "Box"}</span></div>)}</div>
+          <div className="list">{meta.categories.map((item) => <div className="list-item" key={item.id}><span><strong>{item.name}</strong><span className="muted" style={{ display: "block" }}>{item.isEnabled ? "启用" : "停用"}</span></span><span className="pill" style={{ background: item.color, color: "#fcfcf7" }}>{item.icon ?? "Box"}</span></div>)}</div>
         </div>
         <div className="card">
           <h2>标签</h2>
           <div className="button-row" style={{ marginBottom: 12 }}>
-            <input className="input" placeholder="新增标签" value={name} onChange={(event) => setName(event.target.value)} />
+            <input className="input" placeholder="新增标签" value={name} onChange={(event) => setName(event.target.value)} aria-label="新增标签" />
             <button className="btn" onClick={() => create("tag")}><Icon name="add" size="card" />添加</button>
           </div>
           <div className="button-row">{meta.tags.map((item) => <span className="pill green" key={item.id}>{item.name}</span>)}</div>

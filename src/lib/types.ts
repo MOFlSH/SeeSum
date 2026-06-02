@@ -1,6 +1,46 @@
-export type Category = { id: string; name: string; icon?: string | null; color: string; sort: number; enabled: boolean };
-export type Tag = { id: string; name: string; color: string };
-export type Location = { id: string; name: string; parentId?: string | null; parent?: Location | null; assets?: Asset[] };
+export type Category = {
+  id: string;
+  name: string;
+  slug?: string | null;
+  icon?: string | null;
+  color: string;
+  description?: string | null;
+  sortOrder: number;
+  isEnabled: boolean;
+  isSystem: boolean;
+  assetCount?: number;
+  totalCost?: number;
+};
+
+export type Tag = {
+  id: string;
+  name: string;
+  color: string;
+  group?: string | null;
+  description?: string | null;
+  sortOrder: number;
+  isSystem: boolean;
+  assetCount?: number;
+};
+export type Location = {
+  id: string;
+  name: string;
+  parentId?: string | null;
+  description?: string | null;
+  icon?: string | null;
+  color?: string | null;
+  sortOrder?: number;
+  isArchived?: boolean;
+  parent?: Location | null;
+  children?: Location[];
+  assets?: Asset[];
+  fullPath?: string;
+  directAssetCount?: number;
+  totalAssetCount?: number;
+  directAssetValue?: number;
+  totalAssetValue?: number;
+  childCount?: number;
+};
 
 export type Asset = {
   id: string;

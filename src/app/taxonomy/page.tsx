@@ -1,5 +1,5 @@
-import { MetaManager } from "@/components/meta-manager";
+import { TaxonomyManager } from "@/components/taxonomy-manager";
 
 export default function TaxonomyPage() {
-  return <MetaManager mode="taxonomy" />;
+  return <TaxonomyManager />;
 }

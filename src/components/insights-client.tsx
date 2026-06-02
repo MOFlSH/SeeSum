@@ -156,16 +156,16 @@ export function InsightsClient({ assets }: { assets: InsightAsset[] }) {
       <div className="insights-hero">
         <div>
           <div className="insights-tabs" role="tablist">
-            <button className={activeTab === "trend" ? "active" : ""} onClick={() => setActiveTab("trend")} type="button">趋势</button>
-            <button className={activeTab === "insight" ? "active" : ""} onClick={() => setActiveTab("insight")} type="button">洞悉</button>
+            <button className={activeTab === "trend" ? "active" : ""} onClick={() => setActiveTab("trend")} type="button" role="tab" aria-selected={activeTab === "trend"}>趋势</button>
+            <button className={activeTab === "insight" ? "active" : ""} onClick={() => setActiveTab("insight")} type="button" role="tab" aria-selected={activeTab === "insight"}>洞悉</button>
           </div>
           <p>{activeTab === "trend" ? "查看资产总值、状态、购入与日均成本变化。" : "发现资产结构、排行、持有时长与保值表现。"}</p>
         </div>
-        <button className="round-action" onClick={() => window.print()} type="button"><Icon name="share-box" size={18} /></button>
+        <button className="round-action" onClick={() => window.print()} type="button" aria-label="打印"><Icon name="share-box" size={18} /></button>
       </div>
 
       <div className="period-tabs" role="tablist">
-        {ranges.map((item) => <button className={item.key === rangeKey ? "active" : ""} onClick={() => setRangeKey(item.key)} type="button" key={item.key}>{item.label}</button>)}
+        {ranges.map((item) => <button className={item.key === rangeKey ? "active" : ""} onClick={() => setRangeKey(item.key)} type="button" key={item.key} role="tab" aria-selected={item.key === rangeKey}>{item.label}</button>)}
       </div>
 
       {activeTab === "trend" ? (

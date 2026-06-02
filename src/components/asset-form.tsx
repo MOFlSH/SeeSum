@@ -1,9 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import { DatePicker, isoDate } from "@/components/date-picker";
+import { LocationTreeSelect } from "@/components/location-tree-select";
+import { CustomSelect } from "@/components/custom-select";
 import { targetDailyCostFromGoal } from "@/lib/daily-cost-analysis";
 import type { Asset, Category, Location, Tag } from "@/lib/types";
+import { Icon } from "@/components/icon";
 
 type Props = {
   asset?: Asset | null;
@@ -20,6 +24,15 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
   const [targetType, setTargetType] = useState<string>(initialTargetType);
   const [targetUnit, setTargetUnit] = useState<string>(initialTargetUnit);
   const [targetValue, setTargetValue] = useState<string | number>(initialTargetValue);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [localTags, setLocalTags] = useState<Tag[]>(meta.tags);
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>(asset?.tags.map((item) => item.tag.id) ?? []);
+  const [quickTagName, setQuickTagName] = useState("");
+  const [quickTagGroup, setQuickTagGroup] = useState("使用场景");
+  const [locationId, setLocationId] = useState(asset?.location?.id ?? "");
+  const [categoryId, setCategoryId] = useState<string>(asset?.category?.id ?? meta.categories.find((c) => c.name !== "软件服务" && c.isEnabled)?.id ?? "");
+  const [status, setStatus] = useState<string>(asset?.status ?? "ACTIVE");
   const targetGoalRef = useRef<HTMLDivElement>(null);
 
   const handleTargetTypeChange = (newType: string) => {
@@ -43,6 +56,43 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
     }, 120);
   }, [focusTargetGoal]);
 
+  useEffect(() => {
+    setLocalTags(meta.tags);
+    setSelectedTagIds(asset?.tags.map((item) => item.tag.id) ?? []);
+    setLocationId(asset?.location?.id ?? "");
+    setCategoryId(asset?.category?.id ?? meta.categories.find((c) => c.name !== "软件服务" && c.isEnabled)?.id ?? "");
+    setStatus(asset?.status ?? "ACTIVE");
+  }, [asset?.id, meta.tags]);
+
+  const tagGroups = localTags.reduce<Record<string, Tag[]>>((groups, tag) => {
+    const group = tag.group || "未分组";
+    groups[group] = [...(groups[group] ?? []), tag];
+    return groups;
+  }, {});
+
+  function toggleTag(tagId: string) {
+    setSelectedTagIds((ids) => ids.includes(tagId) ? ids.filter((id) => id !== tagId) : [...ids, tagId]);
+  }
+
+  async function quickCreateTag() {
+    const name = quickTagName.trim();
+    if (!name) return;
+    const res = await fetch("/api/taxonomy", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind: "tag", name, group: quickTagGroup, color: "#d8eadf" })
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      setError(data?.error ?? "新增标签失败");
+      return;
+    }
+    const tag = await res.json();
+    setLocalTags((items) => [...items, tag]);
+    setSelectedTagIds((ids) => [...ids, tag.id]);
+    setQuickTagName("");
+  }
+
   async function submit(formData: FormData) {
     const payload = Object.fromEntries(formData.entries()) as Record<string, string>;
     const tagIds = formData.getAll("tagIds").map(String);
@@ -63,12 +113,24 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
       })
     };
     
-    await fetch(asset ? `/api/assets/${asset.id}` : "/api/assets", {
-      method: asset ? "PUT" : "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body)
-    });
-    onSaved();
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch(asset ? `/api/assets/${asset.id}` : "/api/assets", {
+        method: asset ? "PUT" : "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new Error(data?.error ?? "保存失败，请重试");
+      }
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "保存失败，请重试");
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -83,21 +145,34 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
       </div>
       <div className="field">
         <label>分类</label>
-        <select className="select" name="categoryId" defaultValue={asset?.category?.id ?? meta.categories.find((c) => c.name !== "软件服务" && c.enabled)?.id ?? ""}>
-          <option value="">未分类</option>
-          {meta.categories.filter((c) => c.name !== "软件服务").map((item) => (
-            <option value={item.id} key={item.id}>{item.name}</option>
-          ))}
-        </select>
+        <CustomSelect
+          name="categoryId"
+          value={categoryId}
+          onChange={setCategoryId}
+          options={[
+            { value: "", label: "未分类" },
+            ...meta.categories.filter((c) => c.name !== "软件服务" && (c.isEnabled || c.id === asset?.category?.id)).map((item) => ({
+              value: item.id,
+              label: item.name
+            }))
+          ]}
+          className="full-width"
+        />
       </div>
       <div className="field">
         <label>状态</label>
-        <select className="select" name="status" defaultValue={asset?.status ?? "ACTIVE"}>
-          <option value="ACTIVE">服役中</option>
-          <option value="RETIRED">已退役</option>
-          <option value="SOLD">已卖出</option>
-          <option value="LOST">丢失</option>
-        </select>
+        <CustomSelect
+          name="status"
+          value={status}
+          onChange={setStatus}
+          options={[
+            { value: "ACTIVE", label: "服役中" },
+            { value: "RETIRED", label: "已退役" },
+            { value: "SOLD", label: "已卖出" },
+            { value: "LOST", label: "丢失" }
+          ]}
+          className="full-width"
+        />
       </div>
       <div className="field">
         <label>购买价格</label>
@@ -118,13 +193,7 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
       </div>
       <DatePicker label="保修到期" name="warrantyExpireDate" defaultValue={isoDate(asset?.warrantyExpireDate)} />
       <div className="field">
-        <label>存放位置</label>
-        <select className="select" name="locationId" defaultValue={asset?.location?.id ?? ""}>
-          <option value="">未设置</option>
-          {meta.locations.map((item) => (
-            <option value={item.id} key={item.id}>{item.parent ? `${item.parent.name} / ${item.name}` : item.name}</option>
-          ))}
-        </select>
+        <LocationTreeSelect locations={meta.locations} value={locationId} onChange={setLocationId} name="locationId" label="存放位置" />
       </div>
       <DatePicker label="退役日期" name="retiredDate" defaultValue={isoDate(asset?.retiredDate)} />
       <DatePicker label="卖出日期" name="soldDate" defaultValue={isoDate(asset?.soldDate)} />
@@ -138,28 +207,61 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
       
       <div className="field full">
         <label>标签</label>
-        <div className="button-row">
-          {meta.tags.map((tag) => (
-            <label className="pill" key={tag.id}>
-              <input type="checkbox" name="tagIds" value={tag.id} defaultChecked={asset?.tags.some((item) => item.tag.id === tag.id)} />
-              {tag.name}
-            </label>
+        {selectedTagIds.map((tagId) => <input type="hidden" name="tagIds" value={tagId} key={tagId} />)}
+        <div className="asset-tag-picker">
+          {Object.entries(tagGroups).map(([group, tags]) => (
+            <div className="asset-tag-picker-group" key={group}>
+              <span>{group}</span>
+              <div>
+                {tags.map((tag) => {
+                  const selected = selectedTagIds.includes(tag.id);
+                  return (
+                    <button
+                      className={`asset-tag-choice ${selected ? "active" : ""}`}
+                      style={{ "--tag-color": tag.color } as CSSProperties}
+                      type="button"
+                      onClick={() => toggleTag(tag.id)}
+                      key={tag.id}
+                    >
+                      {selected && <Icon name="check" size={12} />}
+                      {tag.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           ))}
+          <div className="asset-quick-tag" style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+            <input className="input" value={quickTagName} onChange={(event) => setQuickTagName(event.target.value)} placeholder="快速新增标签" style={{ flex: 1 }} />
+            <CustomSelect
+              value={quickTagGroup}
+              onChange={setQuickTagGroup}
+              options={[
+                { value: "使用频率", label: "使用频率" },
+                { value: "价值判断", label: "价值判断" },
+                { value: "使用场景", label: "使用场景" },
+                { value: "风险提醒", label: "风险提醒" }
+              ]}
+              style={{ width: "110px", flexShrink: 0 }}
+            />
+            <button className="btn secondary" type="button" onClick={quickCreateTag} style={{ flexShrink: 0 }}><Icon name="add" size="tag" />新增</button>
+          </div>
         </div>
       </div>
       
       <div className={`field target-goal-anchor ${focusTargetGoal ? "highlight" : ""}`} ref={targetGoalRef}>
         <label>使用成本目标</label>
-        <select
-          className="select"
+        <CustomSelect
           name="targetType"
           value={targetType}
-          onChange={(e) => handleTargetTypeChange(e.target.value)}
-        >
-          <option value="">不设定目标</option>
-          <option value="DAILY_COST">目标持有成本（金额）</option>
-          <option value="DAYS">目标使用寿命（期限）</option>
-        </select>
+          onChange={handleTargetTypeChange}
+          options={[
+            { value: "", label: "不设定目标" },
+            { value: "DAILY_COST", label: "目标持有成本（金额）" },
+            { value: "DAYS", label: "目标使用寿命（期限）" }
+          ]}
+          className="full-width"
+        />
       </div>
 
       <div className="field">
@@ -181,29 +283,23 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
                 placeholder={targetType === "DAILY_COST" ? "例如 10" : "例如 365"}
                 style={{ flex: 1 }}
               />
-              <select
-                className="select"
+              <CustomSelect
                 name="targetUnit"
                 value={targetUnit}
-                onChange={(e) => setTargetUnit(e.target.value)}
+                onChange={setTargetUnit}
+                options={targetType === "DAILY_COST" ? [
+                  { value: "HOUR", label: "元/小时" },
+                  { value: "DAY", label: "元/天" },
+                  { value: "MONTH", label: "元/月" },
+                  { value: "YEAR", label: "元/年" }
+                ] : [
+                  { value: "HOUR", label: "小时" },
+                  { value: "DAY", label: "天" },
+                  { value: "MONTH", label: "月" },
+                  { value: "YEAR", label: "年" }
+                ]}
                 style={{ width: "90px", flexShrink: 0 }}
-              >
-                {targetType === "DAILY_COST" ? (
-                  <>
-                    <option value="HOUR">元/小时</option>
-                    <option value="DAY">元/天</option>
-                    <option value="MONTH">元/月</option>
-                    <option value="YEAR">元/年</option>
-                  </>
-                ) : (
-                  <>
-                    <option value="HOUR">小时</option>
-                    <option value="DAY">天</option>
-                    <option value="MONTH">月</option>
-                    <option value="YEAR">年</option>
-                  </>
-                )}
-              </select>
+              />
             </div>
           </>
         ) : (
@@ -219,9 +315,24 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
         <textarea className="textarea" name="notes" defaultValue={asset?.notes ?? ""} placeholder="其他需要记录的信息..." />
       </div>
       
-      <div className="full button-row" style={{ marginTop: 12 }}>
-        <button className="btn" type="submit">保存资产</button>
-        <button className="btn secondary" onClick={onClose} type="button">取消</button>
+      <div className="full button-row" style={{ marginTop: 12, flexDirection: "column", alignItems: "flex-start" }}>
+        {error && (
+          <div style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--danger)", fontSize: 13, marginBottom: 4 }}>
+            <Icon name="ri-error-warning-line" />
+            <span>{error}</span>
+          </div>
+        )}
+        <div className="button-row">
+          <button className="btn" type="submit" disabled={saving}>
+            {saving ? (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <Icon name="ri-loader-4-line" className="seesum-spinner" />
+                保存中
+              </span>
+            ) : "保存资产"}
+          </button>
+          <button className="btn secondary" onClick={onClose} type="button" disabled={saving}>取消</button>
+        </div>
       </div>
     </form>
   );

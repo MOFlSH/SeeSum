@@ -41,12 +41,15 @@ type DatePickerProps = {
 export function DatePicker({ label, name, value, defaultValue = "", error, placeholder, required, onChange }: DatePickerProps) {
   const [internalValue, setInternalValue] = useState(defaultValue);
   const [open, setOpen] = useState(false);
+  const [monthPickerOpen, setMonthPickerOpen] = useState(false);
   const selectedValue = value ?? internalValue;
   const [viewDate, setViewDate] = useState(() => selectedValue ? new Date(`${selectedValue}T00:00:00`) : new Date());
+  const [yearPageStart, setYearPageStart] = useState(() => Math.floor(viewDate.getFullYear() / 12) * 12);
   const firstDay = new Date(viewDate.getFullYear(), viewDate.getMonth(), 1);
   const startOffset = (firstDay.getDay() + 6) % 7;
   const gridStart = new Date(viewDate.getFullYear(), viewDate.getMonth(), 1 - startOffset);
   const days = Array.from({ length: 42 }, (_, index) => new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + index));
+  const years = Array.from({ length: 12 }, (_, index) => yearPageStart + index);
 
   function update(nextValue: string) {
     setInternalValue(nextValue);
@@ -57,9 +60,15 @@ export function DatePicker({ label, name, value, defaultValue = "", error, place
     setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() + delta, 1));
   }
 
+  function selectMonth(year: number, month: number) {
+    setViewDate(new Date(year, month, 1));
+    setMonthPickerOpen(false);
+  }
+
   function selectDate(date: Date) {
     update(`${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`);
     setViewDate(date);
+    setMonthPickerOpen(false);
     setOpen(false);
   }
 
@@ -67,39 +76,89 @@ export function DatePicker({ label, name, value, defaultValue = "", error, place
     <div className="field seesum-date-field">
       {label && <label>{label}</label>}
       <input name={name} required={required} type="hidden" value={selectedValue} />
-      <button className={`seesum-date-trigger ${open ? "active" : ""}`} onClick={() => setOpen(!open)} type="button">
+      <button className={`seesum-date-trigger ${open ? "active" : ""}`} onClick={() => { setOpen(!open); if (open) setMonthPickerOpen(false); }} type="button">
         <span>{displayDate(selectedValue, placeholder)}</span>
         <Icon name="calendar-2" size="card" />
       </button>
       {open && (
         <div className="seesum-calendar-popover">
           <div className="seesum-calendar-head">
-            <strong>{monthLabel(viewDate)}</strong>
+            <button
+              className={`seesum-calendar-title ${monthPickerOpen ? "active" : ""}`}
+              onClick={() => {
+                setYearPageStart(Math.floor(viewDate.getFullYear() / 12) * 12);
+                setMonthPickerOpen(!monthPickerOpen);
+              }}
+              type="button"
+            >
+              {monthLabel(viewDate)}
+              <Icon name={monthPickerOpen ? "arrow-up-s" : "arrow-down-s"} size="card" />
+            </button>
             <div>
               <button onClick={() => shiftMonth(-1)} type="button" aria-label="上个月"><Icon name="arrow-left-s" size="card" /></button>
               <button onClick={() => shiftMonth(1)} type="button" aria-label="下个月"><Icon name="arrow-right-s" size="card" /></button>
             </div>
           </div>
-          <div className="seesum-calendar-weekdays">
-            {["一", "二", "三", "四", "五", "六", "日"].map((day) => <span key={day}>{day}</span>)}
-          </div>
-          <div className="seesum-calendar-grid">
-            {days.map((day) => {
-              const selected = sameDate(day, selectedValue);
-              return (
-                <button
-                  className={`${day.getMonth() === viewDate.getMonth() ? "" : "muted"} ${selected ? "selected" : ""} ${sameDate(day, todayDate()) ? "today" : ""}`}
-                  key={day.toISOString()}
-                  onClick={() => selectDate(day)}
-                  type="button"
-                >
-                  {day.getDate()}
-                </button>
-              );
-            })}
-          </div>
+          {monthPickerOpen ? (
+            <div className="seesum-calendar-picker">
+              <div className="seesum-calendar-years-head">
+                <button onClick={() => setYearPageStart(yearPageStart - 12)} type="button" aria-label="上一组年份"><Icon name="arrow-left-s" size="card" /></button>
+                <strong>{yearPageStart} - {yearPageStart + 11}</strong>
+                <button onClick={() => setYearPageStart(yearPageStart + 12)} type="button" aria-label="下一组年份"><Icon name="arrow-right-s" size="card" /></button>
+              </div>
+              <div className="seesum-calendar-years">
+                {years.map((year) => (
+                  <button
+                    className={year === viewDate.getFullYear() ? "selected" : ""}
+                    key={year}
+                    onClick={() => setViewDate(new Date(year, viewDate.getMonth(), 1))}
+                    type="button"
+                  >
+                    {year}
+                  </button>
+                ))}
+              </div>
+              <div className="seesum-calendar-months">
+                {Array.from({ length: 12 }, (_, month) => (
+                  <button
+                    className={month === viewDate.getMonth() ? "selected" : ""}
+                    key={month}
+                    onClick={() => selectMonth(viewDate.getFullYear(), month)}
+                    type="button"
+                  >
+                    {month + 1}月
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="seesum-calendar-weekdays">
+                {["一", "二", "三", "四", "五", "六", "日"].map((day) => <span key={day}>{day}</span>)}
+              </div>
+              <div className="seesum-calendar-grid">
+                {days.map((day) => {
+                  const selected = sameDate(day, selectedValue);
+                  return (
+                    <button
+                      className={`${day.getMonth() === viewDate.getMonth() ? "" : "muted"} ${selected ? "selected" : ""} ${sameDate(day, todayDate()) ? "today" : ""}`}
+                      key={day.toISOString()}
+                      onClick={() => selectDate(day)}
+                      type="button"
+                    >
+                      {day.getDate()}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
           <div className="seesum-calendar-footer">
-            <button onClick={() => { update(""); setOpen(false); }} type="button">清除</button>
+            {monthPickerOpen ? (
+              <button onClick={() => setMonthPickerOpen(false)} type="button">返回日期</button>
+            ) : (
+              <button onClick={() => { update(""); setMonthPickerOpen(false); setOpen(false); }} type="button">清除</button>
+            )}
             <button onClick={() => selectDate(new Date())} type="button">今天</button>
           </div>
         </div>

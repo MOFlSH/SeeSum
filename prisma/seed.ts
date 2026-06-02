@@ -5,35 +5,97 @@ const adapter = new PrismaBetterSqlite3({ url: (process.env.DATABASE_URL ?? "fil
 const prisma = new PrismaClient({ adapter });
 
 const categories = [
-  ["数码设备", "Laptop", "#698e79"],
-  ["家用电器", "Plug", "#757c5d"],
-  ["软件服务", "Cloud", "#1c3a13"],
-  ["手办模型", "Sparkles", "#9f995b"],
-  ["家具家居", "Home", "#8b9272"],
-  ["摄影器材", "Camera", "#5f7f70"],
-  ["游戏娱乐", "Gamepad2", "#7e8662"],
-  ["工具设备", "Wrench", "#6c7a57"],
-  ["书籍资料", "BookOpen", "#8a855a"],
-  ["其它", "Box", "#999b8a"]
+  ["数码设备", "digital", "Laptop", "#698e79", "电脑、手机、平板、外设等主力设备"],
+  ["家用电器", "appliance", "Plug", "#757c5d", "厨房、清洁、影音和生活电器"],
+  ["软件服务", "software", "Cloud", "#1c3a13", "订阅、云服务、生产力软件和数字权益"],
+  ["手办模型", "figure", "Sparkles", "#9f995b", "手办、模型、收藏摆件和周边"],
+  ["家具家居", "home", "Home", "#8b9272", "家具、家居用品和空间布置"],
+  ["摄影器材", "camera", "Camera", "#5f7f70", "相机、镜头、灯光和摄影附件"],
+  ["游戏娱乐", "game", "Gamepad2", "#7e8662", "游戏设备、影音娱乐和休闲装备"],
+  ["工具设备", "tool", "Wrench", "#6c7a57", "维修、创作、户外和专业工具"],
+  ["书籍资料", "book", "BookOpen", "#8a855a", "纸质书、资料、课程和学习素材"],
+  ["其它", "other", "Box", "#999b8a", "暂时不适合归入其它分类的资产"]
+];
+
+const tags = [
+  ["高频使用", "使用频率", "#d8eadf"],
+  ["低频使用", "使用频率", "#e8ecd9"],
+  ["闲置", "使用频率", "#ece7dc"],
+  ["备用", "使用频率", "#e1e7d6"],
+  ["值得购买", "价值判断", "#d7ead5"],
+  ["后悔购买", "价值判断", "#eadfd8"],
+  ["贵重", "价值判断", "#e8e2c9"],
+  ["性价比高", "价值判断", "#dce8d2"],
+  ["生产力", "使用场景", "#d7e4df"],
+  ["娱乐", "使用场景", "#e4e0d2"],
+  ["收藏", "使用场景", "#e9e2cf"],
+  ["桌面设备", "使用场景", "#dce5dc"],
+  ["易丢", "风险提醒", "#ead9d4"],
+  ["需维护", "风险提醒", "#e6dfd3"]
 ];
 
 async function main() {
-  for (const [index, [name, icon, color]] of categories.entries()) {
+  for (const [index, [name, slug, icon, color, description]] of categories.entries()) {
     await prisma.category.upsert({
       where: { name },
-      update: { icon, color, sort: index },
-      create: { name, icon, color, sort: index }
+      update: { slug, icon, color, description, sortOrder: index, isSystem: true },
+      create: { name, slug, icon, color, description, sortOrder: index, isSystem: true }
     });
   }
 
-  for (const name of ["高频使用", "贵重", "生产力", "娱乐", "收藏", "备用", "值得购买", "后悔购买", "低频使用", "易丢"]) {
-    await prisma.tag.upsert({ where: { name }, update: {}, create: { name } });
+  for (const [index, [name, group, color]] of tags.entries()) {
+    await prisma.tag.upsert({
+      where: { name },
+      update: { group, color, sortOrder: index, isSystem: true },
+      create: { name, group, color, sortOrder: index, isSystem: true }
+    });
   }
 
-  const home = await prisma.location.upsert({ where: { id: "seed-home" }, update: {}, create: { id: "seed-home", name: "家里" } });
-  const study = await prisma.location.upsert({ where: { id: "seed-study" }, update: {}, create: { id: "seed-study", name: "书房", parentId: home.id } });
-  const desk = await prisma.location.upsert({ where: { id: "seed-desk" }, update: {}, create: { id: "seed-desk", name: "书桌", parentId: study.id } });
-  const office = await prisma.location.upsert({ where: { id: "seed-office" }, update: {}, create: { id: "seed-office", name: "公司 / 工位" } });
+  const home = await prisma.location.upsert({
+    where: { id: "seed-home" },
+    update: { icon: "Home", color: "#7b8b72", sortOrder: 0 },
+    create: { id: "seed-home", name: "家里", icon: "Home", color: "#7b8b72", sortOrder: 0 }
+  });
+  const study = await prisma.location.upsert({
+    where: { id: "seed-study" },
+    update: { parentId: home.id, icon: "BookOpen", color: "#8fa7b0", sortOrder: 0 },
+    create: { id: "seed-study", name: "书房", parentId: home.id, icon: "BookOpen", color: "#8fa7b0", sortOrder: 0 }
+  });
+  const desk = await prisma.location.upsert({
+    where: { id: "seed-desk" },
+    update: { parentId: study.id, icon: "Monitor", color: "#698e79", sortOrder: 0 },
+    create: { id: "seed-desk", name: "书桌", parentId: study.id, icon: "Monitor", color: "#698e79", sortOrder: 0 }
+  });
+  const living = await prisma.location.upsert({
+    where: { id: "seed-living-room" },
+    update: { parentId: home.id, icon: "Sofa", color: "#b9a895", sortOrder: 1 },
+    create: { id: "seed-living-room", name: "客厅", parentId: home.id, icon: "Sofa", color: "#b9a895", sortOrder: 1 }
+  });
+  await prisma.location.upsert({
+    where: { id: "seed-tv-cabinet" },
+    update: { parentId: living.id, icon: "Tv", color: "#a9b4bf", sortOrder: 0 },
+    create: { id: "seed-tv-cabinet", name: "电视柜", parentId: living.id, icon: "Tv", color: "#a9b4bf", sortOrder: 0 }
+  });
+  await prisma.location.upsert({
+    where: { id: "seed-storage" },
+    update: { parentId: home.id, icon: "Archive", color: "#a6937d", sortOrder: 2 },
+    create: { id: "seed-storage", name: "储物间", parentId: home.id, icon: "Archive", color: "#a6937d", sortOrder: 2 }
+  });
+  const officeRoot = await prisma.location.upsert({
+    where: { id: "seed-office-root" },
+    update: { icon: "Building", color: "#6d8c89", sortOrder: 1 },
+    create: { id: "seed-office-root", name: "公司", icon: "Building", color: "#6d8c89", sortOrder: 1 }
+  });
+  const office = await prisma.location.upsert({
+    where: { id: "seed-office" },
+    update: { name: "工位", parentId: officeRoot.id, icon: "Monitor", color: "#7899a0", sortOrder: 0 },
+    create: { id: "seed-office", name: "工位", parentId: officeRoot.id, icon: "Monitor", color: "#7899a0", sortOrder: 0 }
+  });
+  await prisma.location.upsert({
+    where: { id: "seed-parents-home" },
+    update: { icon: "Home", color: "#cbbdab", sortOrder: 2 },
+    create: { id: "seed-parents-home", name: "父母家", icon: "Home", color: "#cbbdab", sortOrder: 2 }
+  });
 
   if ((await prisma.asset.count()) === 0) {
     const digital = await prisma.category.findUniqueOrThrow({ where: { name: "数码设备" } });

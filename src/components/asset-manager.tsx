@@ -1,14 +1,20 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useState, useRef } from "react";
-import { AssetDrawer } from "@/components/asset-drawer";
-import { SubscriptionDrawer } from "@/components/subscription-drawer";
 import { AssetCover } from "@/components/asset-cover";
 import { Icon } from "@/components/icon";
-import { inclusiveDays, targetDailyCostFromGoal } from "@/lib/daily-cost-analysis";
+import { LocationTreeSelect } from "@/components/location-tree-select";
+import { CustomSelect } from "@/components/custom-select";
+import { Skeleton } from "@/components/skeleton";
+import { targetDailyCostFromGoal } from "@/lib/daily-cost-analysis";
+import { inclusiveDays } from "@/lib/date";
 import { currency, dailyCost, dateText, statusLabel, daysBetween, assetEndDate } from "@/lib/format";
 import type { Asset, Category, Location, Tag } from "@/lib/types";
+
+const AssetDrawer = dynamic(() => import("@/components/asset-drawer").then((mod) => mod.AssetDrawer), { loading: () => null });
+const SubscriptionDrawer = dynamic(() => import("@/components/subscription-drawer").then((mod) => mod.SubscriptionDrawer), { loading: () => null });
 
 function getTargetProgress(asset: Asset) {
   if (!asset.purchaseDate) return null;
@@ -38,11 +44,12 @@ function getTargetProgress(asset: Asset) {
 
 export function AssetManager({ subscription = false, deleted = false }: { subscription?: boolean; deleted?: boolean }) {
   const [assets, setAssets] = useState<Asset[]>([]);
+  const [loading, setLoading] = useState(true);
   const [meta, setMeta] = useState<{ categories: Category[]; tags: Tag[]; locations: Location[] }>({ categories: [], tags: [], locations: [] });
   const [view, setView] = useState<"card" | "list">("card");
   const [editing, setEditing] = useState<Asset | null>(null);
   const [open, setOpen] = useState(false);
-  const [filters, setFilters] = useState({ search: "", categoryId: "", status: "", tagId: "" });
+  const [filters, setFilters] = useState({ search: "", categoryId: "", status: "", tagId: "", locationId: "", includeLocationChildren: "true" });
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [activeMenuAssetId, setActiveMenuAssetId] = useState<string | null>(null);
   const [menuPosition, setMenuPosition] = useState<{ x: number, y: number; alignRight: boolean; alignBottom: boolean } | null>(null);
@@ -97,15 +104,38 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
   }, []);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setFilters((current) => ({
+      ...current,
+      categoryId: params.get("categoryId") ?? current.categoryId,
+      tagId: params.get("tagId") ?? current.tagId,
+      locationId: params.get("locationId") ?? current.locationId,
+      includeLocationChildren: params.get("includeLocationChildren") ?? current.includeLocationChildren,
+      status: params.get("status") ?? current.status,
+      search: params.get("search") ?? current.search
+    }));
+  }, []);
+
+  useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(filters.search), 220);
     return () => window.clearTimeout(timer);
   }, [filters.search]);
 
   async function load(signal?: AbortSignal) {
-    const query = new URLSearchParams({ deleted: String(deleted), subscription: String(subscription), ...filters, search: debouncedSearch });
-    const assetRes = await fetch(`/api/assets?${query}`, { signal });
-    if (signal?.aborted) return;
-    setAssets(await assetRes.json());
+    try {
+      if (signal?.aborted) return;
+      const query = new URLSearchParams({ deleted: String(deleted), subscription: String(subscription), ...filters, search: debouncedSearch });
+      const assetRes = await fetch(`/api/assets?${query}`, { signal });
+      if (signal?.aborted) return;
+      const nextAssets = await assetRes.json();
+      if (signal?.aborted) return;
+      setAssets(nextAssets);
+      setLoading(false);
+    } catch (error: any) {
+      if (!signal?.aborted && error?.name !== "AbortError") {
+        console.error(error);
+      }
+    }
   }
 
   async function loadMeta() {
@@ -117,11 +147,15 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
 
   useEffect(() => {
     const controller = new AbortController();
-    load(controller.signal).catch((error) => {
-      if (error?.name !== "AbortError") console.error(error);
-    });
-    return () => controller.abort();
-  }, [subscription, deleted, debouncedSearch, filters.categoryId, filters.status, filters.tagId]);
+    load(controller.signal);
+    return () => {
+      try {
+        controller.abort();
+      } catch (e) {
+        // Safe capture of synchronous abort exceptions in dev/overlay environments
+      }
+    };
+  }, [subscription, deleted, debouncedSearch, filters.categoryId, filters.status, filters.tagId, filters.locationId, filters.includeLocationChildren]);
 
   const title = deleted ? "回收站" : subscription ? "订阅服务" : "所有资产";
   const summary = useMemo(() => ({
@@ -134,14 +168,28 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
   const soldCount = useMemo(() => assets.filter(a => a.status === "SOLD").length, [assets]);
 
   async function patchAsset(asset: Asset, action: string) {
+    if ((action === "trash" && !deleted) || (action === "restore" && deleted)) {
+      setAssets((items) => items.filter((item) => item.id !== asset.id));
+    }
     await fetch(`/api/assets/${asset.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ action }) });
-    load();
+    await load();
   }
 
   async function deleteForever(asset: Asset) {
     if (!confirm(`永久删除「${asset.name}」？此操作不可恢复。`)) return;
+    setAssets((items) => items.filter((item) => item.id !== asset.id));
     await fetch(`/api/assets/${asset.id}`, { method: "DELETE" });
-    load();
+    await load();
+  }
+
+  async function updateStatus(asset: Asset, status: Asset["status"]) {
+    setAssets((items) => items.map((item) => item.id === asset.id ? { ...item, status } : item));
+    await fetch(`/api/assets/${asset.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "status", status })
+    });
+    await load();
   }
 
   return (
@@ -173,10 +221,14 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
           </div>
         </div>
         {!deleted && (
-          <div className="overview-bar-status">
+          <div className="overview-bar-status" role="group" aria-label="状态筛选">
             <div 
               className={`overview-bar-status-item ${filters.status === "ACTIVE" ? "active" : ""}`}
               onClick={() => setFilters({ ...filters, status: filters.status === "ACTIVE" ? "" : "ACTIVE" })}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setFilters({ ...filters, status: filters.status === "ACTIVE" ? "" : "ACTIVE" }); } }}
+              aria-pressed={filters.status === "ACTIVE"}
             >
               <span className="overview-bar-dot active"></span>
               <span className="overview-bar-status-text">服役中 {activeCount}</span>
@@ -184,6 +236,10 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
             <div 
               className={`overview-bar-status-item ${filters.status === "RETIRED" ? "active" : ""}`}
               onClick={() => setFilters({ ...filters, status: filters.status === "RETIRED" ? "" : "RETIRED" })}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setFilters({ ...filters, status: filters.status === "RETIRED" ? "" : "RETIRED" }); } }}
+              aria-pressed={filters.status === "RETIRED"}
             >
               <span className="overview-bar-dot retired"></span>
               <span className="overview-bar-status-text">已退役 {retiredCount}</span>
@@ -191,6 +247,10 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
             <div 
               className={`overview-bar-status-item ${filters.status === "SOLD" ? "active" : ""}`}
               onClick={() => setFilters({ ...filters, status: filters.status === "SOLD" ? "" : "SOLD" })}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setFilters({ ...filters, status: filters.status === "SOLD" ? "" : "SOLD" }); } }}
+              aria-pressed={filters.status === "SOLD"}
             >
               <span className="overview-bar-dot sold"></span>
               <span className="overview-bar-status-text">已卖出 {soldCount}</span>
@@ -201,22 +261,51 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
 
       {!deleted && (
         <div className="toolbar">
-          <input className="input" placeholder="搜索资产名称" value={filters.search} onChange={(event) => setFilters({ ...filters, search: event.target.value })} />
-          <select className="select" value={filters.categoryId} onChange={(event) => setFilters({ ...filters, categoryId: event.target.value })}>
-            <option value="">全部分类</option>
-            {meta.categories.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
-          </select>
-          <select className="select" value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value })}>
-            <option value="">全部状态</option>
-            <option value="ACTIVE">服役中</option>
-            <option value="RETIRED">已退役</option>
-            <option value="SOLD">已卖出</option>
-            <option value="LOST">丢失</option>
-          </select>
-          <select className="select" value={filters.tagId} onChange={(event) => setFilters({ ...filters, tagId: event.target.value })}>
-            <option value="">全部标签</option>
-            {meta.tags.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
-          </select>
+          <input className="input" placeholder="搜索资产名称" value={filters.search} onChange={(event) => setFilters({ ...filters, search: event.target.value })} aria-label="搜索资产" />
+          <CustomSelect
+            value={filters.categoryId}
+            onChange={(val) => setFilters({ ...filters, categoryId: val })}
+            options={[
+              { value: "", label: "全部分类" },
+              ...meta.categories.map((item) => ({ value: item.id, label: item.name }))
+            ]}
+          />
+          <CustomSelect
+            value={filters.status}
+            onChange={(val) => setFilters({ ...filters, status: val })}
+            options={[
+              { value: "", label: "全部状态" },
+              { value: "ACTIVE", label: "服役中" },
+              { value: "RETIRED", label: "已退役" },
+              { value: "SOLD", label: "已卖出" },
+              { value: "LOST", label: "丢失" }
+            ]}
+          />
+          <CustomSelect
+            value={filters.tagId}
+            onChange={(val) => setFilters({ ...filters, tagId: val })}
+            options={[
+              { value: "", label: "全部标签" },
+              ...meta.tags.map((item) => ({ value: item.id, label: item.name }))
+            ]}
+          />
+          <LocationTreeSelect
+            locations={meta.locations}
+            value={filters.locationId}
+            onChange={(locationId) => setFilters({ ...filters, locationId })}
+            placeholder="全部位置"
+            allowEmpty
+            className="location-select"
+          />
+          <label className="asset-location-children-toggle">
+            <input
+              type="checkbox"
+              checked={filters.includeLocationChildren !== "false"}
+              onChange={(event) => setFilters({ ...filters, includeLocationChildren: event.target.checked ? "true" : "false" })}
+              disabled={!filters.locationId}
+            />
+            包含子位置
+          </label>
           <div className="segmented-control">
             <button 
               className={`segmented-btn ${view === "card" ? "active" : ""}`} 
@@ -318,11 +407,8 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
                             e.preventDefault(); 
                             e.stopPropagation(); 
                             const newStatus = asset.status === "ACTIVE" ? "RETIRED" : "ACTIVE";
-                            fetch(`/api/assets/${asset.id}`, {
-                              method: "PATCH",
-                              headers: { "content-type": "application/json" },
-                              body: JSON.stringify({ action: "status", status: newStatus })
-                            }).then(() => { load(); setActiveMenuAssetId(null); });
+                            setActiveMenuAssetId(null);
+                            updateStatus(asset, newStatus);
                           }}
                         >
                           <Icon name={asset.status === "ACTIVE" ? "pause" : "play"} size={13} />
@@ -416,7 +502,14 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
           </table>
         </div>
       )}
-      {assets.length === 0 && <div className="card empty">还没有记录。</div>}
+      {loading && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 14 }}>
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Skeleton key={i} className="card" style={{ height: 240 }} />
+          ))}
+        </div>
+      )}
+      {!loading && assets.length === 0 && <div className="card empty">还没有记录。</div>}
       {open && (
         subscription ? (
           <SubscriptionDrawer asset={editing} meta={meta} onClose={() => setOpen(false)} onSaved={() => { setOpen(false); load(); }} />

@@ -1,12 +1,16 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useState, useRef } from "react";
-import { SubscriptionDrawer } from "@/components/subscription-drawer";
 import { AssetCover } from "@/components/asset-cover";
 import { Icon } from "@/components/icon";
+import { CustomSelect } from "@/components/custom-select";
+import { Skeleton } from "@/components/skeleton";
 import { currency, dailyCost, dateText, daysBetween } from "@/lib/format";
 import type { Asset, Category, Location, Tag } from "@/lib/types";
+
+const SubscriptionDrawer = dynamic(() => import("@/components/subscription-drawer").then((mod) => mod.SubscriptionDrawer), { loading: () => null });
 
 function getSubscriptionProgress(asset: Asset) {
   if (asset.billingCycle === "ONE_TIME" || !asset.nextRenewalDate || !asset.purchaseDate) return null;
@@ -40,6 +44,7 @@ function getSubscriptionProgress(asset: Asset) {
 
 export function SubscriptionManager() {
   const [assets, setAssets] = useState<Asset[]>([]);
+  const [loading, setLoading] = useState(true);
   const [meta, setMeta] = useState<{ categories: Category[]; tags: Tag[]; locations: Location[] }>({ categories: [], tags: [], locations: [] });
   const [view, setView] = useState<"card" | "list">("card");
   const [editing, setEditing] = useState<Asset | null>(null);
@@ -104,10 +109,17 @@ export function SubscriptionManager() {
   }, [filters.search]);
 
   async function load(signal?: AbortSignal) {
-    const query = new URLSearchParams({ subscription: "true", search: debouncedSearch, tagId: filters.tagId });
-    const assetRes = await fetch(`/api/assets?${query}`, { signal });
-    if (signal?.aborted) return;
-    setAssets(await assetRes.json());
+    try {
+      const query = new URLSearchParams({ subscription: "true", search: debouncedSearch, tagId: filters.tagId });
+      const assetRes = await fetch(`/api/assets?${query}`, { signal });
+      if (signal?.aborted) return;
+      setAssets(await assetRes.json());
+      setLoading(false);
+    } catch (error: any) {
+      if (error?.name !== "AbortError") {
+        console.error(error);
+      }
+    }
   }
 
   async function loadMeta() {
@@ -119,10 +131,14 @@ export function SubscriptionManager() {
 
   useEffect(() => {
     const controller = new AbortController();
-    load(controller.signal).catch((error) => {
-      if (error?.name !== "AbortError") console.error(error);
-    });
-    return () => controller.abort();
+    load(controller.signal);
+    return () => {
+      try {
+        controller.abort();
+      } catch (e) {
+        // Safe capture of synchronous abort exceptions in dev/overlay environments
+      }
+    };
   }, [debouncedSearch, filters.tagId]);
 
   // Dynamic statistics calculations
@@ -244,21 +260,25 @@ export function SubscriptionManager() {
 
   async function toggleStatus(asset: Asset) {
     const newStatus = asset.status === "ACTIVE" ? "RETIRED" : "ACTIVE";
+    setAssets((items) => items.map((item) => item.id === asset.id ? { ...item, status: newStatus } : item));
     await fetch(`/api/assets/${asset.id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ action: "status", status: newStatus })
     });
-    load();
+    await load();
   }
 
   async function patchAsset(asset: Asset, action: string) {
+    if (action === "trash") {
+      setAssets((items) => items.filter((item) => item.id !== asset.id));
+    }
     await fetch(`/api/assets/${asset.id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ action })
     });
-    load();
+    await load();
   }
 
   const cycleLabels: Record<string, string> = {
@@ -323,52 +343,50 @@ export function SubscriptionManager() {
           placeholder="搜索订阅名称" 
           value={filters.search} 
           onChange={(event) => setFilters({ ...filters, search: event.target.value })} 
+          aria-label="搜索订阅"
         />
         
-        <select 
-          className="select" 
-          value={filters.status} 
-          onChange={(event) => setFilters({ ...filters, status: event.target.value })}
-        >
-          <option value="">全部状态</option>
-          <option value="ACTIVE">订阅中</option>
-          <option value="UPCOMING">即将续费</option>
-          <option value="EXPIRED">已过期</option>
-          <option value="RETIRED">已停用</option>
-        </select>
-        
-        <select 
-          className="select" 
-          value={filters.billingCycle} 
-          onChange={(event) => setFilters({ ...filters, billingCycle: event.target.value })}
-        >
-          <option value="">全部周期</option>
-          <option value="MONTHLY">每月</option>
-          <option value="QUARTERLY">每季度</option>
-          <option value="HALF_YEARLY">每半年</option>
-          <option value="YEARLY">每年</option>
-          <option value="ONE_TIME">一次性买断</option>
-          <option value="CUSTOM">自定义周期</option>
-        </select>
-        
-        <select 
-          className="select" 
-          value={filters.autoRenew} 
-          onChange={(event) => setFilters({ ...filters, autoRenew: event.target.value })}
-        >
-          <option value="">续费模式</option>
-          <option value="true">自动续费</option>
-          <option value="false">手动续费</option>
-        </select>
-        
-        <select 
-          className="select" 
-          value={filters.tagId} 
-          onChange={(event) => setFilters({ ...filters, tagId: event.target.value })}
-        >
-          <option value="">全部标签</option>
-          {meta.tags.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
-        </select>
+        <CustomSelect
+          value={filters.status}
+          onChange={(val) => setFilters({ ...filters, status: val })}
+          options={[
+            { value: "", label: "全部状态" },
+            { value: "ACTIVE", label: "订阅中" },
+            { value: "UPCOMING", label: "即将续费" },
+            { value: "EXPIRED", label: "已过期" },
+            { value: "RETIRED", label: "已停用" }
+          ]}
+        />
+        <CustomSelect
+          value={filters.billingCycle}
+          onChange={(val) => setFilters({ ...filters, billingCycle: val })}
+          options={[
+            { value: "", label: "全部周期" },
+            { value: "MONTHLY", label: "每月" },
+            { value: "QUARTERLY", label: "每季度" },
+            { value: "HALF_YEARLY", label: "每半年" },
+            { value: "YEARLY", label: "每年" },
+            { value: "ONE_TIME", label: "一次性买断" },
+            { value: "CUSTOM", label: "自定义周期" }
+          ]}
+        />
+        <CustomSelect
+          value={filters.autoRenew}
+          onChange={(val) => setFilters({ ...filters, autoRenew: val })}
+          options={[
+            { value: "", label: "续费模式" },
+            { value: "true", label: "自动续费" },
+            { value: "false", label: "手动续费" }
+          ]}
+        />
+        <CustomSelect
+          value={filters.tagId}
+          onChange={(val) => setFilters({ ...filters, tagId: val })}
+          options={[
+            { value: "", label: "全部标签" },
+            ...meta.tags.map((item) => ({ value: item.id, label: item.name }))
+          ]}
+        />
         
         {/* Segmented Control View Switcher */}
         <div className="segmented-control">
@@ -600,7 +618,7 @@ export function SubscriptionManager() {
                         <button 
                           className="btn secondary btn-compact" 
                           onClick={() => toggleStatus(asset)}
-                          title={asset.status === "ACTIVE" ? "停用" : "启用"}
+                          aria-label={asset.status === "ACTIVE" ? "停用" : "启用"}
                         >
                           <Icon name={asset.status === "ACTIVE" ? "pause" : "play"} size="card" />
                         </button>
@@ -620,7 +638,14 @@ export function SubscriptionManager() {
         </div>
       )}
 
-      {filteredAssets.length === 0 && <div className="card empty">没有符合条件的订阅服务记录。</div>}
+      {loading && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 14 }}>
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Skeleton key={i} className="card" style={{ height: 240 }} />
+          ))}
+        </div>
+      )}
+      {!loading && filteredAssets.length === 0 && <div className="card empty">没有符合条件的订阅服务记录。</div>}
       
       {open && (
         <SubscriptionDrawer 

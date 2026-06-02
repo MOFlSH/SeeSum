@@ -1,7 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import type { CSSProperties } from "react";
+import { useEffect, useState } from "react";
 import { DatePicker, isoDate } from "@/components/date-picker";
+import { Icon } from "@/components/icon";
+import { CustomSelect } from "@/components/custom-select";
 import type { Asset, Category, Location, Tag } from "@/lib/types";
 
 type Props = {
@@ -13,22 +16,45 @@ type Props = {
 
 export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
   const [billingCycle, setBillingCycle] = useState<string>(asset?.billingCycle ?? "MONTHLY");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>(asset?.tags.map((item) => item.tag.id) ?? []);
+  const [categoryId, setCategoryId] = useState<string>(asset?.category?.id ?? meta.categories.find((c) => c.name === "软件服务")?.id ?? "");
+  const [status, setStatus] = useState<string>(asset?.status ?? "ACTIVE");
   
   // Calculate if a renewal reminder was already set
   const initialReminder = asset?.reminders?.find(r => r.type === "SUBSCRIPTION_RENEWAL");
   const [reminderEnabled, setReminderEnabled] = useState<boolean>(!!initialReminder);
   
   // Calculate initial days before reminder
-  const [reminderDays, setReminderDays] = useState<number>(() => {
+  const [reminderDays, setReminderDays] = useState<number>(3);
+
+  useEffect(() => {
+    setBillingCycle(asset?.billingCycle ?? "MONTHLY");
+    setSelectedTagIds(asset?.tags.map((item) => item.tag.id) ?? []);
+    setCategoryId(asset?.category?.id ?? meta.categories.find((c) => c.name === "软件服务")?.id ?? "");
+    setStatus(asset?.status ?? "ACTIVE");
+    const initialReminder = asset?.reminders?.find(r => r.type === "SUBSCRIPTION_RENEWAL");
+    setReminderEnabled(!!initialReminder);
     if (initialReminder && asset?.nextRenewalDate) {
       const diffTime = new Date(asset.nextRenewalDate).getTime() - new Date(initialReminder.date).getTime();
       const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
-      return diffDays > 0 ? diffDays : 3;
+      setReminderDays(diffDays > 0 ? diffDays : 3);
+    } else {
+      setReminderDays(3);
     }
-    return 3; // Default to 3 days
-  });
+  }, [asset?.id]);
 
   const isBuyout = billingCycle === "ONE_TIME";
+  const tagGroups = meta.tags.reduce<Record<string, Tag[]>>((groups, tag) => {
+    const group = tag.group || "未分组";
+    groups[group] = [...(groups[group] ?? []), tag];
+    return groups;
+  }, {});
+
+  function toggleTag(tagId: string) {
+    setSelectedTagIds((ids) => ids.includes(tagId) ? ids.filter((id) => id !== tagId) : [...ids, tagId]);
+  }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -74,13 +100,24 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
       body.autoRenew = false;
     }
 
-    await fetch(asset ? `/api/assets/${asset.id}` : "/api/assets", {
-      method: asset ? "PUT" : "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body)
-    });
-    
-    onSaved();
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch(asset ? `/api/assets/${asset.id}` : "/api/assets", {
+        method: asset ? "PUT" : "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new Error(data?.error ?? "保存失败，请重试");
+      }
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "保存失败，请重试");
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -99,20 +136,30 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
           </div>
           <div className="field">
             <label>服务分类</label>
-            <select className="select" name="categoryId" disabled defaultValue={meta.categories.find(c => c.name === "软件服务")?.id ?? ""}>
-              <option value="">软件服务</option>
-              {meta.categories.map((c) => (
-                <option value={c.id} key={c.id}>{c.name}</option>
-              ))}
-            </select>
+            <CustomSelect
+              name="categoryId"
+              value={categoryId}
+              onChange={setCategoryId}
+              disabled
+              options={[
+                { value: meta.categories.find(c => c.name === "软件服务")?.id ?? "", label: "软件服务" }
+              ]}
+              className="full-width"
+            />
             <span className="field-hint">订阅与软件服务默认锁定在「软件服务」分类下</span>
           </div>
           <div className="field">
             <label>状态</label>
-            <select className="select" name="status" defaultValue={asset?.status ?? "ACTIVE"}>
-              <option value="ACTIVE">使用中 / 订阅中</option>
-              <option value="RETIRED">已停用 / 已过期</option>
-            </select>
+            <CustomSelect
+              name="status"
+              value={status}
+              onChange={setStatus}
+              options={[
+                { value: "ACTIVE", label: "使用中 / 订阅中" },
+                { value: "RETIRED", label: "已停用 / 已过期" }
+              ]}
+              className="full-width"
+            />
           </div>
         </div>
       </div>
@@ -123,19 +170,20 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
         <div className="form-grid">
           <div className="field">
             <label>计费周期</label>
-            <select 
-              className="select" 
-              name="billingCycle" 
-              value={billingCycle} 
-              onChange={(e) => setBillingCycle(e.target.value)}
-            >
-              <option value="MONTHLY">每月</option>
-              <option value="QUARTERLY">每季度</option>
-              <option value="HALF_YEARLY">每半年</option>
-              <option value="YEARLY">每年</option>
-              <option value="ONE_TIME">一次性买断 (ONE_TIME)</option>
-              <option value="CUSTOM">自定义周期</option>
-            </select>
+            <CustomSelect
+              name="billingCycle"
+              value={billingCycle}
+              onChange={setBillingCycle}
+              options={[
+                { value: "MONTHLY", label: "每月" },
+                { value: "QUARTERLY", label: "每季度" },
+                { value: "HALF_YEARLY", label: "每半年" },
+                { value: "YEARLY", label: "每年" },
+                { value: "ONE_TIME", label: "一次性买断 (ONE_TIME)" },
+                { value: "CUSTOM", label: "自定义周期" }
+              ]}
+              className="full-width"
+            />
           </div>
           <div className="field">
             <label>{isBuyout ? "买断价格" : "订阅价格"} (CNY)</label>
@@ -180,17 +228,18 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
             {reminderEnabled && (
               <div className="field full">
                 <label>提前几天提醒</label>
-                <select 
-                  className="select" 
-                  value={reminderDays} 
-                  onChange={(e) => setReminderDays(Number(e.target.value))}
-                >
-                  <option value="1">提前 1 天</option>
-                  <option value="3">提前 3 天</option>
-                  <option value="7">提前 7 天</option>
-                  <option value="15">提前 15 天</option>
-                  <option value="30">提前 30 天</option>
-                </select>
+                <CustomSelect
+                  value={String(reminderDays)}
+                  onChange={(val) => setReminderDays(Number(val))}
+                  options={[
+                    { value: "1", label: "提前 1 天" },
+                    { value: "3", label: "提前 3 天" },
+                    { value: "7", label: "提前 7 天" },
+                    { value: "15", label: "提前 15 天" },
+                    { value: "30", label: "提前 30 天" }
+                  ]}
+                  className="full-width"
+                />
               </div>
             )}
           </div>
@@ -203,12 +252,29 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
         <div className="form-grid">
           <div className="field full">
             <label>选择标签</label>
-            <div className="button-row">
-              {meta.tags.map((tag) => (
-                <label className="pill" key={tag.id} style={{ cursor: "pointer" }}>
-                  <input type="checkbox" name="tagIds" value={tag.id} defaultChecked={asset?.tags.some((item) => item.tag.id === tag.id)} />
-                  {tag.name}
-                </label>
+            {selectedTagIds.map((tagId) => <input type="hidden" name="tagIds" value={tagId} key={tagId} />)}
+            <div className="asset-tag-picker">
+              {Object.entries(tagGroups).map(([group, tags]) => (
+                <div className="asset-tag-picker-group" key={group}>
+                  <span>{group}</span>
+                  <div>
+                    {tags.map((tag) => {
+                      const selected = selectedTagIds.includes(tag.id);
+                      return (
+                        <button
+                          className={`asset-tag-choice ${selected ? "active" : ""}`}
+                          style={{ "--tag-color": tag.color } as CSSProperties}
+                          type="button"
+                          onClick={() => toggleTag(tag.id)}
+                          key={tag.id}
+                        >
+                          {selected && <Icon name="check" size={12} />}
+                          {tag.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               ))}
             </div>
           </div>
@@ -219,9 +285,24 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
         </div>
       </div>
 
-      <div className="form-actions" style={{ marginTop: 28, display: "flex", gap: 12 }}>
-        <button className="btn" type="submit">保存软件服务</button>
-        <button className="btn secondary" onClick={onClose} type="button">取消</button>
+      <div className="form-actions" style={{ marginTop: 28, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
+        {error && (
+          <div style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--danger)", fontSize: 13 }}>
+            <Icon name="ri-error-warning-line" />
+            <span>{error}</span>
+          </div>
+        )}
+        <div style={{ display: "flex", gap: 12 }}>
+          <button className="btn" type="submit" disabled={saving}>
+            {saving ? (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <Icon name="ri-loader-4-line" className="seesum-spinner" />
+                保存中
+              </span>
+            ) : "保存软件服务"}
+          </button>
+          <button className="btn secondary" onClick={onClose} type="button" disabled={saving}>取消</button>
+        </div>
       </div>
     </form>
   );

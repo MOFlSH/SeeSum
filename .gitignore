@@ -6,3 +6,5 @@ uploads/*
 !.gitkeep
 .env.local
 *.tsbuildinfo
+.impeccable/
+*.log

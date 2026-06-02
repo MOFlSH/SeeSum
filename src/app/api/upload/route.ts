@@ -3,6 +3,7 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { saveAssetImage, safeFileName } from "@/lib/thumbnail";
+import { fetchSafeRemoteUrl } from "@/lib/url-validator";
 
 export async function POST(request: Request) {
   const form = await request.formData();
@@ -20,9 +21,9 @@ export async function POST(request: Request) {
     fileName = file.name;
     fileType = file.type || "application/octet-stream";
   } else if (sourceUrl) {
-    const url = new URL(sourceUrl);
-    if (!["http:", "https:"].includes(url.protocol)) return NextResponse.json({ error: "Only http(s) URLs are supported" }, { status: 400 });
-    const response = await fetch(url);
+    const remote = await fetchSafeRemoteUrl(sourceUrl);
+    if (!remote.ok) return NextResponse.json({ error: remote.error }, { status: 400 });
+    const { response, url } = remote;
     if (!response.ok) return NextResponse.json({ error: "Unable to fetch image URL" }, { status: 400 });
     const contentType = response.headers.get("content-type") ?? "application/octet-stream";
     if (!contentType.startsWith("image/")) return NextResponse.json({ error: "URL is not an image" }, { status: 400 });

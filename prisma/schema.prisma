@@ -82,24 +82,35 @@ model Asset {
 }
 
 model Category {
-  id        String   @id @default(cuid())
-  name      String   @unique
-  icon      String?
-  color     String   @default("#1c3a13")
-  sort      Int      @default(0)
-  enabled   Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  assets    Asset[]
+  id          String   @id @default(cuid())
+  name        String   @unique
+  slug        String?  @unique
+  icon        String?
+  color       String   @default("#1c3a13")
+  description String?
+  sortOrder   Int      @default(0)
+  isEnabled   Boolean  @default(true)
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  assets      Asset[]
+
+  @@index([isEnabled, sortOrder])
 }
 
 model Tag {
-  id        String     @id @default(cuid())
-  name      String     @unique
-  color     String     @default("#d3fa99")
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
-  assets    AssetTag[]
+  id          String     @id @default(cuid())
+  name        String     @unique
+  color       String     @default("#d3fa99")
+  group       String?
+  description String?
+  sortOrder   Int        @default(0)
+  isSystem    Boolean    @default(false)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  assets      AssetTag[]
+
+  @@index([group, sortOrder])
 }
 
 model AssetTag {
@@ -113,14 +124,22 @@ model AssetTag {
 }
 
 model Location {
-  id        String     @id @default(cuid())
-  name      String
-  parentId  String?
-  parent    Location?  @relation("LocationTree", fields: [parentId], references: [id])
-  children  Location[] @relation("LocationTree")
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
-  assets    Asset[]
+  id          String     @id @default(cuid())
+  name        String
+  parentId    String?
+  description String?
+  icon        String?
+  color       String     @default("#6d8c89")
+  sortOrder   Int        @default(0)
+  isArchived  Boolean    @default(false)
+  parent      Location?  @relation("LocationTree", fields: [parentId], references: [id])
+  children    Location[] @relation("LocationTree")
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  assets      Asset[]
+
+  @@index([parentId])
+  @@index([isArchived, sortOrder])
 }
 
 model MaintenanceRecord {

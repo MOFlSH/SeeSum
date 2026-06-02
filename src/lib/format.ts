@@ -1,3 +1,5 @@
+import { endDateForStatus } from "@/lib/date";
+
 export const statusLabel: Record<string, string> = {
   ACTIVE: "服役中",
   RETIRED: "已退役",
@@ -38,10 +40,7 @@ export function daysBetween(start?: string | Date | null, end: Date = new Date()
 }
 
 export function assetEndDate(asset: { status: string; soldDate?: Date | string | null; retiredDate?: Date | string | null; lostDate?: Date | string | null }) {
-  if (asset.status === "SOLD" && asset.soldDate) return new Date(asset.soldDate);
-  if (asset.status === "RETIRED" && asset.retiredDate) return new Date(asset.retiredDate);
-  if (asset.status === "LOST" && asset.lostDate) return new Date(asset.lostDate);
-  return new Date();
+  return endDateForStatus(asset);
 }
 
 export function dailyCost(asset: { price: number; purchaseDate?: Date | string | null; status: string; soldDate?: Date | string | null; soldPrice?: number | null; retiredDate?: Date | string | null; lostDate?: Date | string | null }) {

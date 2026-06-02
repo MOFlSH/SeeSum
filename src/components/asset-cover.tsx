@@ -14,7 +14,7 @@ export function AssetCover({ src, name, categoryName, size = "card" }: AssetCove
   return (
     <div className={`asset-cover asset-cover-${size} ${src ? "asset-cover-sticker" : "asset-cover-clean"}`}>
       {src ? (
-        <img src={src} alt={name} className="sticker-image" />
+        <img src={src} alt={name} className="sticker-image" loading="lazy" decoding="async" />
       ) : (
         <div className="asset-cover-fallback-clean">
           <Icon name={categoryIcon(categoryName)} size={size === "thumb" ? 24 : size === "large" ? 56 : 30} />

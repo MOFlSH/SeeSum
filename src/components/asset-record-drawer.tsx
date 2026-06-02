@@ -106,7 +106,7 @@ export function AssetRecordDrawer({ assetId, assetName, mode, initial, onClose, 
 
   return (
     <div className="record-drawer-backdrop">
-      <aside className="record-drawer-panel">
+      <aside className="record-drawer-panel" role="dialog" aria-modal="true" aria-label={title}>
         <header className="record-drawer-head">
           <div>
             <h2>{title}</h2>
@@ -120,9 +120,9 @@ export function AssetRecordDrawer({ assetId, assetName, mode, initial, onClose, 
         <form className="record-form" id={formId} onSubmit={submit}>
           <div className="record-field full">
             <label>{isMaintenance ? "维护类型" : "附加项类型"}</label>
-            <div className="record-chip-grid">
+            <div className="record-chip-grid" role="radiogroup" aria-label={isMaintenance ? "维护类型" : "附加项类型"}>
               {chips.map((item) => (
-                <button className={`record-chip ${type === item ? "active" : ""}`} key={item} onClick={() => setType(item)} type="button">
+                <button className={`record-chip ${type === item ? "active" : ""}`} key={item} onClick={() => setType(item)} type="button" role="radio" aria-checked={type === item}>
                   {item}
                 </button>
               ))}
