@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AssetCover } from "@/components/asset-cover";
-import { CategoryPie, ValueTrend } from "@/components/charts";
+import { CategoryPie } from "@/components/charts";
+import { TrendChartCard } from "@/components/trend-chart-card";
 import { Icon } from "@/components/icon";
 import { currency, dailyCost, dateText, reminderTypeLabel, statusLabel } from "@/lib/format";
 import { getDashboard } from "@/lib/metrics";
@@ -63,16 +64,11 @@ export default async function DashboardPage() {
         </section>
 
         <div className="grid cols-2" style={{ marginBottom: 16 }}>
-          <div className="card chart-card">
-            <div className="chart-card-head">
-              <div>
-                <h2>资产总值趋势</h2>
-                <strong>{currency(data.metrics.currentHolding)}</strong>
-              </div>
-              <div className="range-pills"><span className="pill green">今年</span><span className="pill">全部</span></div>
-            </div>
-            <ValueTrend data={data.trend} />
-          </div>
+          <TrendChartCard
+            thisYearTrend={data.thisYearTrend}
+            allTrend={data.allTrend}
+            currentHolding={data.metrics.currentHolding}
+          />
           <div className="card chart-card">
             <div className="chart-card-head">
               <div>
