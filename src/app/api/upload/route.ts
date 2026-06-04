@@ -10,6 +10,7 @@ export async function POST(request: Request) {
   const file = form.get("file");
   const sourceUrl = String(form.get("url") ?? "");
   const assetId = String(form.get("assetId") ?? "");
+  const purpose = String(form.get("purpose") ?? "attachment");
   if (!assetId) return NextResponse.json({ error: "Missing assetId" }, { status: 400 });
 
   let bytes: Buffer;
@@ -36,16 +37,19 @@ export async function POST(request: Request) {
   }
 
   const isImage = fileType.startsWith("image/");
-  let stored = isImage ? await saveAssetImage(assetId, bytes, fileName) : null;
-  if (!stored) {
-    const dir = path.join(process.cwd(), "uploads", "assets", assetId, "attachments");
-    await mkdir(dir, { recursive: true });
-    const safeName = `${Date.now()}-${safeFileName(fileName)}`;
-    await writeFile(path.join(dir, safeName), bytes);
-    stored = { originalPath: `/uploads/assets/${assetId}/attachments/${safeName}`, thumbnailPath: "" };
+  if (purpose === "cover") {
+    if (!isImage) return NextResponse.json({ error: "Asset icon must be an image" }, { status: 400 });
+    return NextResponse.json(await saveAssetImage(assetId, bytes, fileName));
   }
+
+  const dir = path.join(process.cwd(), "uploads", "assets", assetId, "attachments");
+  await mkdir(dir, { recursive: true });
+  const safeName = `${Date.now()}-${safeFileName(fileName)}`;
+  const filePath = path.join(dir, safeName);
+  await writeFile(filePath, bytes);
+
   const attachment = await prisma.attachment.create({
-    data: { assetId, fileName, filePath: stored?.originalPath ?? "", fileType, fileSize: bytes.length }
+    data: { assetId, fileName, filePath: `/uploads/assets/${assetId}/attachments/${safeName}`, fileType, fileSize: bytes.length }
   });
-  return NextResponse.json({ ...attachment, thumbnailPath: stored?.thumbnailPath ?? null });
+  return NextResponse.json(attachment);
 }

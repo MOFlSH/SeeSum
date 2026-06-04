@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { AssetCover } from "@/components/asset-cover";
 import { AssetDetailActions } from "@/components/asset-detail-actions";
 import { AssetRecordControls } from "@/components/asset-record-drawer";
+import { AttachmentDeleteButton } from "@/components/attachment-delete-button";
 import { DailyCostAnalysisSection } from "@/components/daily-cost-analysis";
 import { Icon } from "@/components/icon";
 import { analysisEndDate, targetDailyCostFromGoal } from "@/lib/daily-cost-analysis";
@@ -35,6 +36,14 @@ function remainingText(value?: Date | string | null) {
   if (days > 0) return `剩余 ${days} 天`;
   if (days === 0) return "今天到期";
   return `已过期 ${Math.abs(days)} 天`;
+}
+
+function warrantyText(value?: Date | string | null) {
+  const days = daysUntil(value);
+  if (days === null) return "-";
+  if (days > 0) return `剩余 ${days} 天`;
+  if (days === 0) return "今天到期";
+  return "已过保";
 }
 
 function safeDate(value?: Date | string | null) {
@@ -85,7 +94,7 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
     targetDailyCost: asset.targetDailyCost === null ? null : Number(asset.targetDailyCost),
     totalCost
   });
-  const warrantyValue = isSubscription ? remainingText(asset.nextRenewalDate) : remainingText(asset.warrantyExpireDate);
+  const warrantyValue = isSubscription ? remainingText(asset.nextRenewalDate) : warrantyText(asset.warrantyExpireDate);
   const warrantyLabel = isSubscription ? "续费剩余" : "保修剩余";
   const warrantyDate = isSubscription ? asset.nextRenewalDate : asset.warrantyExpireDate;
   const recentMaintenance = asset.maintenanceRecords.slice(0, 3);
@@ -250,17 +259,20 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
       <div className="asset-section-head">
         <div>
           <span className="eyebrow">Files</span>
-          <h2>图片与附件</h2>
+          <h2>附件</h2>
         </div>
         <AssetDetailActions assetId={asset.id} uploadOnly />
       </div>
       <div className="asset-attachment-grid">
         {asset.attachments.map((item) => (
-          <a className="asset-attachment-card" href={item.filePath} target="_blank" key={item.id}>
-            <div>{item.fileType.startsWith("image/") ? <img src={item.filePath} alt={item.fileName} /> : <Icon name="file-3" size={28} />}</div>
-            <strong>{item.fileName}</strong>
-            <span>{Math.round(item.fileSize / 1024)} KB</span>
-          </a>
+          <article className="asset-attachment-card" key={item.id}>
+            <a className="asset-attachment-preview" href={item.filePath} target="_blank">
+              <div>{item.fileType.startsWith("image/") ? <img src={item.filePath} alt={item.fileName} /> : <Icon name="file-3" size={28} />}</div>
+              <strong>{item.fileName}</strong>
+              <span>{Math.round(item.fileSize / 1024)} KB</span>
+            </a>
+            <AttachmentDeleteButton assetId={asset.id} attachmentId={item.id} fileName={item.fileName} />
+          </article>
         ))}
         {asset.attachments.length === 0 && <div className="empty">暂无附件</div>}
       </div>
@@ -339,7 +351,7 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
           <a className="asset-detail-tab" href="#cost">成本</a>
           <a className="asset-detail-tab" href="#maintenance">维护记录</a>
           <a className="asset-detail-tab" href="#addons">附加项</a>
-          <a className="asset-detail-tab" href="#attachments">图片与附件</a>
+          <a className="asset-detail-tab" href="#attachments">附件</a>
           <a className="asset-detail-tab" href="#notes">备注</a>
         </nav>
         <div className="asset-detail-tab-panel" id="overview">
@@ -388,7 +400,7 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
                 <div className="asset-section-head">
                   <div>
                     <span className="eyebrow">Preview</span>
-                    <h2>附件预览</h2>
+                    <h2>最近附件</h2>
                   </div>
                 </div>
                 <div className="asset-attachment-grid preview">

@@ -19,7 +19,8 @@ type Props = {
 
 export function AssetDetailActions({ assetId, asset, meta, uploadOnly = false }: Props) {
   const router = useRouter();
-  const inputRef = useRef<HTMLInputElement>(null);
+  const coverInputRef = useRef<HTMLInputElement>(null);
+  const attachmentInputRef = useRef<HTMLInputElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -39,15 +40,25 @@ export function AssetDetailActions({ assetId, asset, meta, uploadOnly = false }:
     return () => document.removeEventListener("mousedown", closeOnOutside);
   }, []);
 
-  async function upload(file: File) {
+  async function upload(file: File, purpose: "cover" | "attachment") {
+    if (purpose === "cover" && !file.type.startsWith("image/")) {
+      showToast("资产图标需要上传图片");
+      return;
+    }
     setBusy(true);
     const data = new FormData();
     data.append("assetId", assetId);
+    data.append("purpose", purpose);
     data.append("file", file);
     const res = await fetch("/api/upload", { method: "POST", body: data });
-    const attachment = await res.json();
-    if (file.type.startsWith("image/")) {
-      await fetch(`/api/assets/${assetId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "cover", coverImage: attachment.thumbnailPath ?? attachment.filePath }) });
+    const result = await res.json();
+    if (res.ok && purpose === "cover") {
+      await fetch(`/api/assets/${assetId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "cover", coverImage: result.thumbnailPath ?? result.originalPath }) });
+      showToast("资产图标已更新");
+    } else if (res.ok) {
+      showToast("附件已上传");
+    } else {
+      showToast(result.error ?? "上传失败");
     }
     setBusy(false);
     router.refresh();
@@ -67,17 +78,18 @@ export function AssetDetailActions({ assetId, asset, meta, uploadOnly = false }:
     setUrlError("");
     const data = new FormData();
     data.append("assetId", assetId);
+    data.append("purpose", "cover");
     data.append("url", nextUrl);
     const res = await fetch("/api/upload", { method: "POST", body: data });
-    const attachment = await res.json();
-    if (res.ok && attachment.thumbnailPath) {
-      await fetch(`/api/assets/${assetId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "cover", coverImage: attachment.thumbnailPath }) });
+    const cover = await res.json();
+    if (res.ok && cover.thumbnailPath) {
+      await fetch(`/api/assets/${assetId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "cover", coverImage: cover.thumbnailPath }) });
       setUrlDrawerOpen(false);
       setCoverUrl("");
-      showToast("URL 封面已更新");
+      showToast("URL 图标已更新");
       router.refresh();
     } else if (!res.ok) {
-      setUrlError(attachment.error ?? "无法从 URL 上传封面。");
+      setUrlError(cover.error ?? "无法从 URL 上传图标。");
     }
     setBusy(false);
   }
@@ -102,8 +114,14 @@ export function AssetDetailActions({ assetId, asset, meta, uploadOnly = false }:
     router.refresh();
   }
 
-  const uploadButton = (
-    <button className="asset-action-menu-item" disabled={busy} onClick={() => { setOpenMenu(null); inputRef.current?.click(); }} type="button">
+  const coverUploadButton = (
+    <button className="asset-action-menu-item" disabled={busy} onClick={() => { setOpenMenu(null); coverInputRef.current?.click(); }} type="button">
+      <Icon name="image-add" size="card" />{busy ? "上传中" : "上传资产图标"}
+    </button>
+  );
+
+  const attachmentUploadButton = (
+    <button className="asset-action-menu-item" disabled={busy} onClick={() => { setOpenMenu(null); attachmentInputRef.current?.click(); }} type="button">
       <Icon name="upload-cloud-2" size="card" />{busy ? "上传中" : "上传附件"}
     </button>
   );
@@ -117,12 +135,13 @@ export function AssetDetailActions({ assetId, asset, meta, uploadOnly = false }:
         onDrop={(event) => {
           event.preventDefault();
           const file = event.dataTransfer.files[0];
-          if (file) upload(file);
+          if (file) upload(file, uploadOnly ? "attachment" : "cover");
         }}
       >
-        <input ref={inputRef} hidden type="file" onChange={(event) => event.target.files?.[0] && upload(event.target.files[0])} />
+        <input ref={coverInputRef} hidden type="file" accept="image/*" onChange={(event) => event.target.files?.[0] && upload(event.target.files[0], "cover")} />
+        <input ref={attachmentInputRef} hidden type="file" onChange={(event) => event.target.files?.[0] && upload(event.target.files[0], "attachment")} />
         {uploadOnly ? (
-          <button className="btn secondary" disabled={busy} onClick={() => inputRef.current?.click()} type="button"><Icon name="upload-cloud-2" size="card" />{busy ? "上传中" : "上传附件"}</button>
+          <button className="btn secondary" disabled={busy} onClick={() => attachmentInputRef.current?.click()} type="button"><Icon name="upload-cloud-2" size="card" />{busy ? "上传中" : "上传附件"}</button>
         ) : (
           <>
             <button className="btn" disabled={!asset || !meta} onClick={() => setEditing(true)} type="button">
@@ -133,8 +152,9 @@ export function AssetDetailActions({ assetId, asset, meta, uploadOnly = false }:
               {openMenu === "add" && <div className="asset-action-menu-panel">
                 <button className="asset-action-menu-item" onClick={() => { setOpenMenu(null); setRecordDrawer("maintenance"); }} type="button"><Icon name="tools" size="card" />添加维护记录</button>
                 <button className="asset-action-menu-item" onClick={() => { setOpenMenu(null); setRecordDrawer("addon"); }} type="button"><Icon name="price-tag-3" size="card" />添加附加项</button>
-                {uploadButton}
-                <button className="asset-action-menu-item" disabled={busy} onClick={() => { setOpenMenu(null); setUrlDrawerOpen(true); }} type="button"><Icon name="links" size="card" />设置 URL 封面</button>
+                {coverUploadButton}
+                {attachmentUploadButton}
+                <button className="asset-action-menu-item" disabled={busy} onClick={() => { setOpenMenu(null); setUrlDrawerOpen(true); }} type="button"><Icon name="links" size="card" />设置 URL 图标</button>
               </div>}
             </div>
             <button className="btn secondary danger-ghost" disabled={busy} onClick={() => setDeleteOpen(true)} type="button"><Icon name="delete-bin-6" size="card" />删除资产</button>
@@ -153,11 +173,11 @@ export function AssetDetailActions({ assetId, asset, meta, uploadOnly = false }:
       )}
       {urlDrawerOpen && (
         <div className="record-drawer-backdrop">
-          <aside className="record-drawer-panel url-cover-drawer" role="dialog" aria-modal="true" aria-label="设置 URL 封面">
+          <aside className="record-drawer-panel url-cover-drawer" role="dialog" aria-modal="true" aria-label="设置 URL 图标">
             <header className="record-drawer-head">
               <div>
-                <h2>设置 URL 封面</h2>
-                <p>{asset ? `为 ${asset.name} 设置一张网络图片封面` : "设置一张网络图片封面"}</p>
+                <h2>设置 URL 图标</h2>
+                <p>{asset ? `为 ${asset.name} 设置一张网络图片图标` : "设置一张网络图片图标"}</p>
               </div>
               <button className="record-icon-btn" onClick={() => setUrlDrawerOpen(false)} type="button" aria-label="关闭">
                 <Icon name="close" size="card" />
@@ -190,13 +210,13 @@ export function AssetDetailActions({ assetId, asset, meta, uploadOnly = false }:
                 <Icon name="image" size="card" />
                 <div>
                   <strong>建议使用清晰的 JPG、PNG 或 WebP 图片</strong>
-                  <span>保存后会下载图片并更新资产封面，原有附件逻辑保持不变。</span>
+                  <span>保存后会下载图片并更新资产图标，不会写入附件列表。</span>
                 </div>
               </div>
             </form>
             <footer className="record-drawer-footer">
               <button className="btn secondary" onClick={() => setUrlDrawerOpen(false)} type="button">取消</button>
-              <button className="btn" disabled={busy} onClick={() => uploadFromUrl(coverUrl)} type="button">{busy ? "保存中" : "保存封面"}</button>
+              <button className="btn" disabled={busy} onClick={() => uploadFromUrl(coverUrl)} type="button">{busy ? "保存中" : "保存图标"}</button>
             </footer>
           </aside>
         </div>

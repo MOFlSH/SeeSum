@@ -90,11 +90,17 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
   };
 
   const handleTouchMove = () => {
-    if (touchTimerRef.current) clearTimeout(touchTimerRef.current);
+    if (touchTimerRef.current) {
+      clearTimeout(touchTimerRef.current);
+      touchTimerRef.current = null;
+    }
   };
 
   const handleTouchEnd = () => {
-    if (touchTimerRef.current) clearTimeout(touchTimerRef.current);
+    if (touchTimerRef.current) {
+      clearTimeout(touchTimerRef.current);
+      touchTimerRef.current = null;
+    }
   };
 
   useEffect(() => {
