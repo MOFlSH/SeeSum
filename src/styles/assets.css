@@ -2462,3 +2462,34 @@
   color: var(--muted);
   border-radius: 4px;
 }
+
+/* Subscription Details Cover Image Editing */
+.subscription-cover-container {
+  position: relative;
+  display: inline-block;
+  user-select: none;
+}
+
+.subscription-cover-edit-badge {
+  position: absolute;
+  bottom: -4px;
+  right: -4px;
+  width: 28px;
+  height: 28px;
+  background: var(--forest);
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.15);
+  opacity: 0.9;
+  transition: transform 0.2s ease, opacity 0.2s ease, background-color 0.2s ease;
+}
+
+.subscription-cover-container:hover .subscription-cover-edit-badge {
+  transform: scale(1.1);
+  opacity: 1;
+  background: #3c6e26; /* Slightly darker/hover forest green */
+}

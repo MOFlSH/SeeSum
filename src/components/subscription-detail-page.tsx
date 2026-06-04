@@ -61,6 +61,7 @@ const statusOptions = [
 export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const coverInputRef = useRef<HTMLInputElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
 
   const [activeTab, setActiveTab] = useState<"overview" | "bills" | "docs">("overview");
@@ -71,6 +72,10 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
   const [uploading, setUploading] = useState(false);
   const [toast, setToast] = useState("");
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [urlDrawerOpen, setUrlDrawerOpen] = useState(false);
+  const [coverUrl, setCoverUrl] = useState("");
+  const [urlError, setUrlError] = useState("");
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     function handleOutsideClick(event: MouseEvent) {
@@ -147,6 +152,76 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
     }
   }
 
+  async function uploadCover(file: File) {
+    if (!file.type.startsWith("image/")) {
+      showToast("订阅图标需要上传图片");
+      return;
+    }
+    setBusy(true);
+    try {
+      const data = new FormData();
+      data.append("assetId", subscription.id);
+      data.append("purpose", "cover");
+      data.append("file", file);
+      const res = await fetch("/api/upload", { method: "POST", body: data });
+      const result = await res.json();
+      if (res.ok) {
+        await fetch(`/api/assets/${subscription.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: "cover", coverImage: result.thumbnailPath ?? result.originalPath })
+        });
+        showToast("订阅图标已更新");
+        router.refresh();
+      } else {
+        showToast(result.error ?? "上传失败");
+      }
+    } catch (e: any) {
+      showToast(e.message || "上传失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function uploadCoverFromUrl(url: string) {
+    const nextUrl = url.trim();
+    if (!nextUrl) {
+      setUrlError("请输入图片 URL。");
+      return;
+    }
+    if (!/^https?:\/\//i.test(nextUrl)) {
+      setUrlError("URL 需要以 http:// 或 https:// 开头。");
+      return;
+    }
+    setBusy(true);
+    setUrlError("");
+    try {
+      const data = new FormData();
+      data.append("assetId", subscription.id);
+      data.append("purpose", "cover");
+      data.append("url", nextUrl);
+      const res = await fetch("/api/upload", { method: "POST", body: data });
+      const cover = await res.json();
+      if (res.ok && cover.thumbnailPath) {
+        await fetch(`/api/assets/${subscription.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: "cover", coverImage: cover.thumbnailPath })
+        });
+        setUrlDrawerOpen(false);
+        setCoverUrl("");
+        showToast("URL 图标已更新");
+        router.refresh();
+      } else {
+        setUrlError(cover.error ?? "无法从 URL 上传图标。");
+      }
+    } catch (e: any) {
+      setUrlError(e.message || "无法从 URL 上传图标。");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function deleteBill(billId: string) {
     if (!confirm("确认删除这条账单记录？")) return;
     try {
@@ -184,7 +259,17 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
             返回订阅
           </Link>
           <div style={{ display: "flex", alignItems: "center", gap: 14, marginTop: 8 }}>
-            <AssetCover src={asset.coverImage} name={subscription.name} categoryName="软件服务" size="large" />
+            <input ref={coverInputRef} hidden type="file" accept="image/*" onChange={(event) => event.target.files?.[0] && uploadCover(event.target.files[0])} />
+            <div
+              className="subscription-cover-container"
+              onClick={() => coverInputRef.current?.click()}
+              title="点击上传新图标"
+            >
+              <AssetCover src={asset.coverImage} name={subscription.name} categoryName="软件服务" size="large" />
+              <div className="subscription-cover-edit-badge">
+                <Icon name="camera" size={14} />
+              </div>
+            </div>
             <div>
               <h1 style={{ margin: 0, fontSize: 24, fontWeight: 600 }}>{subscription.name}</h1>
               {subscription.description && (
@@ -239,8 +324,8 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
             <button className="btn secondary" onClick={() => setMoreMenuOpen(!moreMenuOpen)} type="button" aria-label="更多操作">
               <Icon name="more" size="card" />
             </button>
-            {moreMenuOpen && (
-              <div className="asset-dropdown-menu" style={{ top: "42px", right: 0, width: 140 }}>
+             {moreMenuOpen && (
+              <div className="asset-dropdown-menu" style={{ top: "42px", right: 0, width: 160 }}>
                 {subscription.status !== "paused" && (
                   <button className="asset-dropdown-item" onClick={() => updateStatus("paused")} type="button">
                     <Icon name="pause" size="card" />
@@ -265,6 +350,14 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
                     标记已过期
                   </button>
                 )}
+                <button className="asset-dropdown-item" onClick={() => { setMoreMenuOpen(false); coverInputRef.current?.click(); }} type="button">
+                  <Icon name="image-add" size="card" />
+                  上传新图标
+                </button>
+                <button className="asset-dropdown-item" onClick={() => { setMoreMenuOpen(false); setUrlDrawerOpen(true); }} type="button">
+                  <Icon name="links" size="card" />
+                  设置 URL 图标
+                </button>
                 <button className="asset-dropdown-item delete" onClick={() => setDeleteOpen(true)} type="button">
                   <Icon name="delete-bin-6" size="card" />
                   物理删除
@@ -682,6 +775,58 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
               <button className="btn danger" onClick={deleteSubscription} type="button">确认物理删除</button>
             </div>
           </section>
+        </div>
+      )}
+
+      {/* URL Cover Dialog */}
+      {urlDrawerOpen && (
+        <div className="record-drawer-backdrop">
+          <aside className="record-drawer-panel url-cover-drawer" role="dialog" aria-modal="true" aria-label="设置 URL 图标">
+            <header className="record-drawer-head">
+              <div>
+                <h2>设置 URL 图标</h2>
+                <p>为 {subscription.name} 设置一张网络图片图标</p>
+              </div>
+              <button className="record-icon-btn" onClick={() => setUrlDrawerOpen(false)} type="button" aria-label="关闭">
+                <Icon name="close" size="card" />
+              </button>
+            </header>
+            <form
+              className="url-cover-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                uploadCoverFromUrl(coverUrl);
+              }}
+            >
+              <div className="url-cover-field">
+                <label>图片 URL</label>
+                <div className="url-cover-input">
+                  <Icon name="links" size="card" />
+                  <input
+                    autoFocus
+                    placeholder="https://example.com/cover.jpg"
+                    value={coverUrl}
+                    onChange={(event) => {
+                      setCoverUrl(event.target.value);
+                      if (urlError) setUrlError("");
+                    }}
+                  />
+                </div>
+                {urlError && <span className="record-error">{urlError}</span>}
+              </div>
+              <div className="url-cover-hint">
+                <Icon name="image" size="card" />
+                <div>
+                  <strong>建议使用清晰的 JPG、PNG 或 WebP 图片</strong>
+                  <span>保存后会下载图片并更新订阅图标，不会写入附件列表。</span>
+                </div>
+              </div>
+            </form>
+            <footer className="record-drawer-footer">
+              <button className="btn secondary" onClick={() => setUrlDrawerOpen(false)} type="button">取消</button>
+              <button className="btn" disabled={busy} onClick={() => uploadCoverFromUrl(coverUrl)} type="button">{busy ? "保存中" : "保存图标"}</button>
+            </footer>
+          </aside>
         </div>
       )}
 
