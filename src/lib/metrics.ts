@@ -41,14 +41,65 @@ export async function getDashboard() {
   const highValueAssets = [...physicalAssets].sort((a, b) => b.price - a.price).slice(0, 5);
   const costRank = [...physicalAssets].sort((a, b) => dailyCost(b) - dailyCost(a)).slice(0, 5);
   const recentAssets = [...assets].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, 6);
-  const trend = Array.from({ length: 6 }).map((_, index) => {
-    const date = new Date();
-    date.setMonth(date.getMonth() - (5 - index));
+  // 计算今年趋势 (仅展示今年已过去的月份)
+  const currentYear = new Date().getFullYear();
+  const currentMonth = new Date().getMonth(); // 0-indexed
+  const thisYearTrend = Array.from({ length: currentMonth + 1 }).map((_, index) => {
+    const date = new Date(currentYear, index + 1, 0); // last day of month
     const value = assets
       .filter((asset) => asset.purchaseDate && asset.purchaseDate <= date)
       .reduce((sum, asset) => sum + asset.price, 0);
-    return { name: `${date.getMonth() + 1}月`, value };
+    return { name: `${index + 1}月`, value };
   });
+
+  // 计算全部历史趋势
+  const purchaseDates = assets.map((a) => a.purchaseDate).filter((d): d is Date => !!d);
+  let minDate = new Date();
+  if (purchaseDates.length > 0) {
+    minDate = new Date(Math.min(...purchaseDates.map((d) => d.getTime())));
+  } else {
+    minDate.setMonth(minDate.getMonth() - 11);
+  }
+
+  const maxDate = new Date();
+  const totalMonths = (maxDate.getFullYear() - minDate.getFullYear()) * 12 + (maxDate.getMonth() - minDate.getMonth());
+
+  // 动态步长采样逻辑
+  let step = 1;
+  if (totalMonths > 60) {
+    step = 6;
+  } else if (totalMonths > 36) {
+    step = 3;
+  } else if (totalMonths > 18) {
+    step = 2;
+  }
+
+  const allTrend: { name: string; value: number }[] = [];
+  const temp = new Date(minDate.getFullYear(), minDate.getMonth(), 1);
+
+  while (temp < maxDate) {
+    const lastDayOfMonth = new Date(temp.getFullYear(), temp.getMonth() + 1, 0);
+    const value = assets
+      .filter((asset) => asset.purchaseDate && asset.purchaseDate <= lastDayOfMonth)
+      .reduce((sum, asset) => sum + asset.price, 0);
+
+    const yearShort = lastDayOfMonth.getFullYear().toString().slice(-2);
+    const monthLabel = lastDayOfMonth.getMonth() + 1;
+    const name = `${yearShort}年${monthLabel}月`;
+    allTrend.push({ name, value });
+
+    temp.setMonth(temp.getMonth() + step);
+  }
+
+  // 确保最后一个点一定是当前月份
+  const currentLastDay = new Date(maxDate.getFullYear(), maxDate.getMonth() + 1, 0);
+  const lastPointName = `${maxDate.getFullYear().toString().slice(-2)}年${maxDate.getMonth() + 1}月`;
+  if (allTrend.length === 0 || allTrend[allTrend.length - 1].name !== lastPointName) {
+    const value = assets
+      .filter((asset) => asset.purchaseDate && asset.purchaseDate <= currentLastDay)
+      .reduce((sum, asset) => sum + asset.price, 0);
+    allTrend.push({ name: lastPointName, value });
+  }
 
   return {
     metrics: {
@@ -69,6 +120,7 @@ export async function getDashboard() {
     recentAssets,
     reminders,
     subscriptions,
-    trend
+    thisYearTrend,
+    allTrend
   };
 }
