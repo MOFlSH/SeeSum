@@ -232,13 +232,26 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
           资产变动状态
         </h3>
         <div className="form-grid">
-          <DatePicker label="退役日期" name="retiredDate" defaultValue={isoDate(asset?.retiredDate)} />
-          <DatePicker label="卖出日期" name="soldDate" defaultValue={isoDate(asset?.soldDate)} />
-          <div className="field">
-            <label>卖出价格</label>
-            <input className="input" name="soldPrice" type="number" step="0.01" defaultValue={asset?.soldPrice ?? ""} />
-          </div>
-          <DatePicker label="丢失日期" name="lostDate" defaultValue={isoDate(asset?.lostDate)} />
+          {status === "ACTIVE" && (
+            <div className="field full" style={{ color: "var(--muted)", fontSize: "13px", padding: "4px 0", lineHeight: "1.5" }}>
+              服役中资产暂无变动状态记录。可在「基础信息」中切换状态为已退役、已卖出或丢失以记录相关日期。
+            </div>
+          )}
+          {status === "RETIRED" && (
+            <DatePicker label="退役日期" name="retiredDate" defaultValue={isoDate(asset?.retiredDate)} />
+          )}
+          {status === "SOLD" && (
+            <>
+              <DatePicker label="卖出日期" name="soldDate" defaultValue={isoDate(asset?.soldDate)} />
+              <div className="field">
+                <label>卖出价格</label>
+                <input className="input" name="soldPrice" type="number" step="0.01" defaultValue={asset?.soldPrice ?? ""} />
+              </div>
+            </>
+          )}
+          {status === "LOST" && (
+            <DatePicker label="丢失日期" name="lostDate" defaultValue={isoDate(asset?.lostDate)} />
+          )}
         </div>
       </div>
 
@@ -302,7 +315,7 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
           使用成本目标
         </h3>
         <div className="form-grid">
-          <div className={`field target-goal-anchor ${focusTargetGoal ? "highlight" : ""}`} ref={targetGoalRef}>
+          <div className={`field target-goal-anchor ${targetType ? "" : "full"} ${focusTargetGoal ? "highlight" : ""}`} ref={targetGoalRef}>
             <label>使用成本目标</label>
             <CustomSelect
               name="targetType"
@@ -317,51 +330,44 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
             />
           </div>
 
-          <div className="field">
-            {targetType ? (
-              <>
-                <label>
-                  {targetType === "DAILY_COST" ? "目标持有成本" : "目标使用寿命"}
-                </label>
-                <div style={{ display: "flex", gap: "8px" }}>
-                  <input
-                    className="input"
-                    name="targetValue"
-                    type="number"
-                    step={targetType === "DAILY_COST" ? "0.01" : "1"}
-                    min={targetType === "DAILY_COST" ? "0.01" : "1"}
-                    required
-                    value={targetValue}
-                    onChange={(e) => setTargetValue(e.target.value)}
-                    placeholder={targetType === "DAILY_COST" ? "例如 10" : "例如 365"}
-                    style={{ flex: 1 }}
-                  />
-                  <CustomSelect
-                    name="targetUnit"
-                    value={targetUnit}
-                    onChange={setTargetUnit}
-                    options={targetType === "DAILY_COST" ? [
-                      { value: "HOUR", label: "元/小时" },
-                      { value: "DAY", label: "元/天" },
-                      { value: "MONTH", label: "元/月" },
-                      { value: "YEAR", label: "元/年" }
-                    ] : [
-                      { value: "HOUR", label: "小时" },
-                      { value: "DAY", label: "天" },
-                      { value: "MONTH", label: "月" },
-                      { value: "YEAR", label: "年" }
-                    ]}
-                    style={{ width: "90px", flexShrink: 0 }}
-                  />
-                </div>
-              </>
-            ) : (
-              <>
-                <label style={{ opacity: 0.5 }}>目标值</label>
-                <input className="input" disabled placeholder="选择目标类型后输入" />
-              </>
-            )}
-          </div>
+          {targetType && (
+            <div className="field">
+              <label>
+                {targetType === "DAILY_COST" ? "目标持有成本" : "目标使用寿命"}
+              </label>
+              <div style={{ display: "flex", gap: "8px" }}>
+                <input
+                  className="input"
+                  name="targetValue"
+                  type="number"
+                  step={targetType === "DAILY_COST" ? "0.01" : "1"}
+                  min={targetType === "DAILY_COST" ? "0.01" : "1"}
+                  required
+                  value={targetValue}
+                  onChange={(e) => setTargetValue(e.target.value)}
+                  placeholder={targetType === "DAILY_COST" ? "例如 10" : "例如 365"}
+                  style={{ flex: 1 }}
+                />
+                <CustomSelect
+                  name="targetUnit"
+                  value={targetUnit}
+                  onChange={setTargetUnit}
+                  options={targetType === "DAILY_COST" ? [
+                    { value: "HOUR", label: "元/小时" },
+                    { value: "DAY", label: "元/天" },
+                    { value: "MONTH", label: "元/月" },
+                    { value: "YEAR", label: "元/年" }
+                  ] : [
+                    { value: "HOUR", label: "小时" },
+                    { value: "DAY", label: "天" },
+                    { value: "MONTH", label: "月" },
+                    { value: "YEAR", label: "年" }
+                  ]}
+                  style={{ width: "90px", flexShrink: 0 }}
+                />
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
