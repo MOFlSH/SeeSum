@@ -2577,8 +2577,9 @@
 }
 
 /* Custom Checkbox Switch Styling */
+.field .seesum-switch-label,
 .seesum-switch-label {
-  display: inline-flex;
+  display: inline-flex !important;
   align-items: center;
   gap: 8px;
   cursor: pointer;
@@ -2590,45 +2591,60 @@
   padding: 4px 0;
 }
 
+.field .seesum-switch-label:hover,
 .seesum-switch-label:hover {
   color: var(--forest);
 }
 
-.seesum-switch-label input[type="checkbox"] {
+/* Global Custom Checkbox Upgrade */
+input[type="checkbox"] {
   appearance: none;
-  width: 16px;
-  height: 16px;
-  border: 1px solid rgba(28, 58, 19, 0.2);
-  background: var(--snow);
-  border-radius: 4px;
-  display: grid;
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid rgba(31, 59, 25, 0.25);
+  background: var(--surface);
+  border-radius: 6px;
+  display: inline-grid;
   place-items: center;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all 0.2s cubic-bezier(0.25, 0.8, 0.25, 1);
   margin: 0;
   padding: 0;
+  outline: none;
+  flex-shrink: 0;
+  vertical-align: middle;
+  position: relative;
 }
 
-.seesum-switch-label input[type="checkbox"]:checked {
+input[type="checkbox"]:hover {
+  border-color: var(--forest);
+  background: var(--warm);
+}
+
+input[type="checkbox"]:checked {
   background: var(--forest);
   border-color: var(--forest);
 }
 
-.seesum-switch-label input[type="checkbox"]::before {
+input[type="checkbox"]::before {
   content: "";
-  width: 8px;
-  height: 8px;
-  background: #ffffff;
-  border-radius: 1px;
-  transform: scale(0);
-  transition: transform 0.15s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  width: 9px;
+  height: 5px;
+  border-left: 2.2px solid #ffffff;
+  border-bottom: 2.2px solid #ffffff;
+  transform: rotate(-45deg) translate(0.5px, -1px) scale(0);
+  transition: transform 0.12s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  transform-origin: center;
 }
 
-.seesum-switch-label input[type="checkbox"]:checked::before {
-  transform: scale(1);
+input[type="checkbox"]:checked::before {
+  transform: rotate(-45deg) translate(0.5px, -1px) scale(1);
 }
 
-.seesum-switch-label.danger-theme input[type="checkbox"]:checked {
+/* Specific theme overrides */
+.danger-theme input[type="checkbox"]:checked,
+input[type="checkbox"].danger:checked {
   background: var(--danger);
   border-color: var(--danger);
 }
