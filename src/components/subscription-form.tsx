@@ -178,7 +178,10 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
     <form onSubmit={handleSubmit} className="subscription-drawer-form">
       {/* Group 1: Basic Info */}
       <div className="form-section">
-        <h3 className="section-title">基础信息</h3>
+        <h3 className="section-title">
+          <Icon name="file-list-3" size="card" />
+          基础信息
+        </h3>
         <div className="form-grid">
           <div className="field full">
             <label>服务名称</label>
@@ -228,8 +231,11 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
       </div>
 
       {/* Group 2: Fee Info */}
-      <div className="form-section" style={{ marginTop: 24 }}>
-        <h3 className="section-title">费用与周期</h3>
+      <div className="form-section">
+        <h3 className="section-title">
+          <Icon name="wallet" size="card" />
+          费用与周期
+        </h3>
         <div className="form-grid">
           <div className="field">
             <label>计费周期</label>
@@ -284,32 +290,38 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
             <DatePicker label="下次续费日期" name="nextRenewalDate" defaultValue={isoDate(asset?.nextRenewalDate)} />
           )}
           {!isBuyout && (
-            <div className="field full button-row" style={{ marginTop: 4 }}>
-              <label className="pill" style={{ cursor: "pointer" }}>
-                <input name="autoRenew" type="checkbox" defaultChecked={asset?.autoRenew ?? false} /> 自动续费
+            <div className="field full" style={{ marginTop: 4 }}>
+              <label className="seesum-switch-label">
+                <input name="autoRenew" type="checkbox" defaultChecked={asset?.autoRenew ?? false} />
+                <span>自动续费</span>
               </label>
             </div>
           )}
 
           {/* First bill creation checkbox */}
           {!asset && price > 0 && startDate && startDate <= todayDate() && (
-            <div className="field full button-row" style={{ marginTop: 4 }}>
-              <label className="pill" style={{ cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6, color: "var(--forest)", fontWeight: 500 }}>
-                <input
-                  type="checkbox"
-                  checked={createFirstBill}
-                  onChange={(e) => setCreateFirstBill(e.target.checked)}
-                />
-                将起始日期作为首笔扣费记录 (¥{price})
-              </label>
+            <div className="field full" style={{ marginTop: 4 }}>
+              <div className="first-bill-highlight">
+                <label className="seesum-switch-label" style={{ color: "var(--forest)" }}>
+                  <input
+                    type="checkbox"
+                    checked={createFirstBill}
+                    onChange={(e) => setCreateFirstBill(e.target.checked)}
+                  />
+                  <span>将起始日期作为首笔扣费记录 (¥{price})</span>
+                </label>
+              </div>
             </div>
           )}
         </div>
       </div>
 
       {/* Group 3: Links */}
-      <div className="form-section" style={{ marginTop: 24 }}>
-        <h3 className="section-title">快捷链接</h3>
+      <div className="form-section">
+        <h3 className="section-title">
+          <Icon name="links" size="card" />
+          快捷链接
+        </h3>
         <div className="form-grid">
           <div className="field">
             <label>官网 / 服务地址</label>
@@ -324,16 +336,20 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
 
       {/* Group 4: Reminders */}
       {!isBuyout && (
-        <div className="form-section" style={{ marginTop: 24 }}>
-          <h3 className="section-title">续费提醒</h3>
+        <div className="form-section">
+          <h3 className="section-title">
+            <Icon name="notification-3" size="card" />
+            续费提醒
+          </h3>
           <div className="form-grid">
-            <div className="field full button-row">
-              <label className="pill" style={{ cursor: "pointer" }}>
+            <div className="field full">
+              <label className="seesum-switch-label">
                 <input 
                   type="checkbox" 
                   checked={reminderEnabled} 
                   onChange={(e) => setReminderEnabled(e.target.checked)} 
-                /> 开启续费提醒
+                />
+                <span>开启续费提醒</span>
               </label>
             </div>
             {reminderEnabled && (
@@ -358,8 +374,11 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
       )}
 
       {/* Group 5: Tags */}
-      <div className="form-section" style={{ marginTop: 24 }}>
-        <h3 className="section-title">分类标签</h3>
+      <div className="form-section">
+        <h3 className="section-title">
+          <Icon name="bookmark" size="card" />
+          分类标签
+        </h3>
         <div className="form-grid">
           <div className="field full">
             <label>选择标签</label>
@@ -393,27 +412,17 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
       </div>
 
       {/* Group 6: Collapsible Value Evaluation */}
-      <div className="form-section" style={{ marginTop: 24 }}>
+      <div className="form-section collapsible-section">
         <button
           type="button"
+          className="section-collapse-header"
           onClick={() => setShowEvaluation(!showEvaluation)}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            background: "none",
-            border: "none",
-            padding: 0,
-            font: "inherit",
-            fontWeight: 600,
-            color: "var(--body-text)",
-            cursor: "pointer",
-            width: "100%",
-            textAlign: "left"
-          }}
         >
+          <span className="section-title-text">
+            <Icon name="heart-pulse" size="card" />
+            使用价值评估 (选填)
+          </span>
           <Icon name={showEvaluation ? "arrow-down-s" : "arrow-right-s"} size="card" />
-          使用价值评估 (选填)
         </button>
         {showEvaluation && (
           <div className="form-grid" style={{ marginTop: 12 }}>
@@ -469,8 +478,11 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
       </div>
 
       {/* Group 7: Notes (General memo) */}
-      <div className="form-section" style={{ marginTop: 24 }}>
-        <h3 className="section-title">备注备忘</h3>
+      <div className="form-section">
+        <h3 className="section-title">
+          <Icon name="chat-3" size="card" />
+          备注备忘
+        </h3>
         <div className="form-grid">
           <div className="field full">
             <textarea
@@ -487,7 +499,7 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
       <div className="form-actions" style={{ marginTop: 28, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
         {error && (
           <div style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--danger)", fontSize: 13 }}>
-            <Icon name="ri-error-warning-line" />
+            <Icon name="error-warning" />
             <span>{error}</span>
           </div>
         )}

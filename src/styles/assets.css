@@ -2493,3 +2493,162 @@
   opacity: 1;
   background: #3c6e26; /* Slightly darker/hover forest green */
 }
+
+/* Premium Form Design for Subscription Drawer */
+.subscription-drawer-form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-bottom: 24px;
+}
+
+.subscription-drawer-form .form-section {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 20px;
+  margin-top: 0 !important; /* override inline styles */
+  transition: all 0.2s cubic-bezier(0.25, 0.8, 0.25, 1);
+  box-shadow: 0 4px 12px rgba(28, 58, 19, 0.015);
+}
+
+.subscription-drawer-form .form-section:hover {
+  border-color: rgba(31, 59, 25, 0.12);
+  box-shadow: 0 6px 16px rgba(28, 58, 19, 0.025);
+}
+
+.subscription-drawer-form .section-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--forest);
+  margin-bottom: 16px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed rgba(31, 59, 25, 0.06);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.subscription-drawer-form .section-title i {
+  color: var(--forest);
+  opacity: 0.8;
+}
+
+/* Collapsible Value Evaluation Card */
+.collapsible-section {
+  cursor: pointer;
+}
+
+.section-collapse-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+  color: var(--body-text);
+  outline: none;
+}
+
+.section-collapse-header .section-title-text {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--forest);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: color 0.2s ease;
+}
+
+.section-collapse-header:hover .section-title-text {
+  color: #3c6e26;
+}
+
+.section-collapse-header > i {
+  color: var(--weak);
+  transition: transform 0.2s ease, color 0.2s ease;
+}
+
+.section-collapse-header:hover > i {
+  color: var(--forest);
+}
+
+/* Custom Checkbox Switch Styling */
+.seesum-switch-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--muted);
+  user-select: none;
+  font-weight: 500;
+  transition: color 0.2s ease;
+  padding: 4px 0;
+}
+
+.seesum-switch-label:hover {
+  color: var(--forest);
+}
+
+.seesum-switch-label input[type="checkbox"] {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border: 1px solid rgba(28, 58, 19, 0.2);
+  background: var(--snow);
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  margin: 0;
+  padding: 0;
+}
+
+.seesum-switch-label input[type="checkbox"]:checked {
+  background: var(--forest);
+  border-color: var(--forest);
+}
+
+.seesum-switch-label input[type="checkbox"]::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  background: #ffffff;
+  border-radius: 1px;
+  transform: scale(0);
+  transition: transform 0.15s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+.seesum-switch-label input[type="checkbox"]:checked::before {
+  transform: scale(1);
+}
+
+.seesum-switch-label.danger-theme input[type="checkbox"]:checked {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+/* Helper hints inside sections */
+.field-hint {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--weak);
+  line-height: 1.4;
+}
+
+/* Quick checklist style for the first bill */
+.first-bill-highlight {
+  background: rgba(43, 80, 27, 0.03);
+  border: 1px dashed rgba(43, 80, 27, 0.18);
+  border-radius: 12px;
+  padding: 10px 14px;
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+}
