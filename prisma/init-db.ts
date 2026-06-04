@@ -15,11 +15,30 @@ if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
 const db = new Database(file);
 db.pragma("foreign_keys = ON");
 
+function columnExists(table: string, column: string): boolean {
+  try {
+    const info = db.prepare(`PRAGMA table_info("${table}")`).all() as any[];
+    return info.some(col => col.name === column);
+  } catch {
+    return false;
+  }
+}
+
+function addColumnIfNotExists(table: string, column: string, type: string) {
+  if (!columnExists(table, column)) {
+    try {
+      db.exec(`ALTER TABLE "${table}" ADD COLUMN "${column}" ${type};`);
+    } catch (e) {
+      console.error(`Failed to add column ${column} to table ${table}:`, e);
+    }
+  }
+}
+
 db.exec(`
 CREATE TABLE IF NOT EXISTS "Category" ("id" TEXT NOT NULL PRIMARY KEY, "name" TEXT NOT NULL, "slug" TEXT, "icon" TEXT, "color" TEXT NOT NULL DEFAULT '#1c3a13', "description" TEXT, "sortOrder" INTEGER NOT NULL DEFAULT 0, "isEnabled" BOOLEAN NOT NULL DEFAULT true, "isSystem" BOOLEAN NOT NULL DEFAULT false, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL);
 CREATE TABLE IF NOT EXISTS "Tag" ("id" TEXT NOT NULL PRIMARY KEY, "name" TEXT NOT NULL, "color" TEXT NOT NULL DEFAULT '#d3fa99', "group" TEXT, "description" TEXT, "sortOrder" INTEGER NOT NULL DEFAULT 0, "isSystem" BOOLEAN NOT NULL DEFAULT false, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL);
 CREATE TABLE IF NOT EXISTS "Location" ("id" TEXT NOT NULL PRIMARY KEY, "name" TEXT NOT NULL, "parentId" TEXT, "description" TEXT, "icon" TEXT, "color" TEXT NOT NULL DEFAULT '#6d8c89', "sortOrder" INTEGER NOT NULL DEFAULT 0, "isArchived" BOOLEAN NOT NULL DEFAULT false, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL, CONSTRAINT "Location_parentId_fkey" FOREIGN KEY ("parentId") REFERENCES "Location" ("id") ON DELETE SET NULL ON UPDATE CASCADE);
-CREATE TABLE IF NOT EXISTS "Asset" ("id" TEXT NOT NULL PRIMARY KEY, "assetCode" TEXT NOT NULL, "name" TEXT NOT NULL, "description" TEXT, "status" TEXT NOT NULL DEFAULT 'ACTIVE', "price" REAL NOT NULL DEFAULT 0, "purchaseDate" DATETIME, "purchaseChannel" TEXT, "orderNumber" TEXT, "serialNumber" TEXT, "warrantyExpireDate" DATETIME, "coverImage" TEXT, "notes" TEXT, "soldDate" DATETIME, "soldPrice" REAL, "retiredDate" DATETIME, "lostDate" DATETIME, "isSubscription" BOOLEAN NOT NULL DEFAULT false, "billingCycle" TEXT, "nextRenewalDate" DATETIME, "autoRenew" BOOLEAN NOT NULL DEFAULT false, "targetDailyCost" DECIMAL, "deletedAt" DATETIME, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL, "categoryId" TEXT, "locationId" TEXT, CONSTRAINT "Asset_categoryId_fkey" FOREIGN KEY ("categoryId") REFERENCES "Category" ("id") ON DELETE SET NULL ON UPDATE CASCADE, CONSTRAINT "Asset_locationId_fkey" FOREIGN KEY ("locationId") REFERENCES "Location" ("id") ON DELETE SET NULL ON UPDATE CASCADE);
+CREATE TABLE IF NOT EXISTS "Asset" ("id" TEXT NOT NULL PRIMARY KEY, "assetCode" TEXT NOT NULL, "name" TEXT NOT NULL, "description" TEXT, "status" TEXT NOT NULL DEFAULT 'ACTIVE', "price" REAL NOT NULL DEFAULT 0, "purchaseDate" DATETIME, "purchaseChannel" TEXT, "orderNumber" TEXT, "serialNumber" TEXT, "warrantyExpireDate" DATETIME, "coverImage" TEXT, "notes" TEXT, "soldDate" DATETIME, "soldPrice" REAL, "retiredDate" DATETIME, "lostDate" DATETIME, "isSubscription" BOOLEAN NOT NULL DEFAULT false, "billingCycle" TEXT, "nextRenewalDate" DATETIME, "autoRenew" BOOLEAN NOT NULL DEFAULT false, "targetType" TEXT, "targetValue" REAL, "targetUnit" TEXT, "targetDailyCost" DECIMAL, "deletedAt" DATETIME, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL, "categoryId" TEXT, "locationId" TEXT, "subStatus" TEXT, "paymentMethod" TEXT, "serviceUrl" TEXT, "manageUrl" TEXT, "usageFrequency" TEXT, "valueRating" INTEGER, "worthKeeping" TEXT, CONSTRAINT "Asset_categoryId_fkey" FOREIGN KEY ("categoryId") REFERENCES "Category" ("id") ON DELETE SET NULL ON UPDATE CASCADE, CONSTRAINT "Asset_locationId_fkey" FOREIGN KEY ("locationId") REFERENCES "Location" ("id") ON DELETE SET NULL ON UPDATE CASCADE);
 CREATE TABLE IF NOT EXISTS "AssetTag" ("assetId" TEXT NOT NULL, "tagId" TEXT NOT NULL, PRIMARY KEY ("assetId", "tagId"), CONSTRAINT "AssetTag_assetId_fkey" FOREIGN KEY ("assetId") REFERENCES "Asset" ("id") ON DELETE CASCADE ON UPDATE CASCADE, CONSTRAINT "AssetTag_tagId_fkey" FOREIGN KEY ("tagId") REFERENCES "Tag" ("id") ON DELETE CASCADE ON UPDATE CASCADE);
 CREATE TABLE IF NOT EXISTS "MaintenanceRecord" ("id" TEXT NOT NULL PRIMARY KEY, "assetId" TEXT NOT NULL, "date" DATETIME NOT NULL, "type" TEXT NOT NULL, "cost" REAL NOT NULL DEFAULT 0, "includeInCost" BOOLEAN NOT NULL DEFAULT true, "provider" TEXT, "description" TEXT, "attachment" TEXT, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME, CONSTRAINT "MaintenanceRecord_assetId_fkey" FOREIGN KEY ("assetId") REFERENCES "Asset" ("id") ON DELETE CASCADE ON UPDATE CASCADE);
 CREATE TABLE IF NOT EXISTS "AddOn" ("id" TEXT NOT NULL PRIMARY KEY, "assetId" TEXT NOT NULL, "name" TEXT NOT NULL, "type" TEXT, "amount" REAL NOT NULL DEFAULT 0, "purchaseDate" DATETIME, "purchaseChannel" TEXT, "orderNumber" TEXT, "includeInCost" BOOLEAN NOT NULL DEFAULT true, "description" TEXT, "attachment" TEXT, "included" BOOLEAN NOT NULL DEFAULT true, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME, CONSTRAINT "AddOn_assetId_fkey" FOREIGN KEY ("assetId") REFERENCES "Asset" ("id") ON DELETE CASCADE ON UPDATE CASCADE);
@@ -39,6 +58,9 @@ CREATE INDEX IF NOT EXISTS "AddOn_assetId_createdAt_idx" ON "AddOn"("assetId", "
 CREATE INDEX IF NOT EXISTS "Attachment_assetId_createdAt_idx" ON "Attachment"("assetId", "createdAt");
 CREATE INDEX IF NOT EXISTS "Reminder_status_date_idx" ON "Reminder"("status", "date");
 CREATE INDEX IF NOT EXISTS "Reminder_assetId_idx" ON "Reminder"("assetId");
+CREATE TABLE IF NOT EXISTS "SubscriptionBill" ("id" TEXT NOT NULL PRIMARY KEY, "assetId" TEXT NOT NULL, "billDate" DATETIME NOT NULL, "amount" REAL NOT NULL DEFAULT 0, "currency" TEXT NOT NULL DEFAULT 'CNY', "periodStart" DATETIME, "periodEnd" DATETIME, "status" TEXT NOT NULL DEFAULT 'paid', "paymentMethod" TEXT, "note" TEXT, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, CONSTRAINT "SubscriptionBill_assetId_fkey" FOREIGN KEY ("assetId") REFERENCES "Asset" ("id") ON DELETE CASCADE ON UPDATE CASCADE);
+CREATE INDEX IF NOT EXISTS "SubscriptionBill_assetId_billDate_idx" ON "SubscriptionBill"("assetId", "billDate");
+CREATE INDEX IF NOT EXISTS "SubscriptionBill_assetId_status_idx" ON "SubscriptionBill"("assetId", "status");
 `);
 
 for (const sql of [
@@ -78,6 +100,20 @@ for (const sql of [
   `CREATE INDEX IF NOT EXISTS "Location_isArchived_sortOrder_idx" ON "Location"("isArchived", "sortOrder");`
 ]) {
   try { db.exec(sql); } catch {}
+}
+
+const newAssetColumns = [
+  { name: "subStatus", type: "TEXT" },
+  { name: "paymentMethod", type: "TEXT" },
+  { name: "serviceUrl", type: "TEXT" },
+  { name: "manageUrl", type: "TEXT" },
+  { name: "usageFrequency", type: "TEXT" },
+  { name: "valueRating", type: "INTEGER" },
+  { name: "worthKeeping", type: "TEXT" }
+];
+
+for (const col of newAssetColumns) {
+  addColumnIfNotExists("Asset", col.name, col.type);
 }
 
 db.close();

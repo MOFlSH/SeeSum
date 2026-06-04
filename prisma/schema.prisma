@@ -74,6 +74,16 @@ model Asset {
   attachments        Attachment[]
   reminders          Reminder[]
 
+  // 订阅专属字段
+  subStatus          String?             // trialing, active, paused, cancelled, expired, lifetime
+  paymentMethod      String?             // 付款方式
+  serviceUrl         String?             // 官网/服务入口 URL
+  manageUrl          String?             // 管理订阅链接 URL
+  usageFrequency     String?             // daily, weekly, monthly, rarely, unused
+  valueRating        Int?                // 1 到 5 星
+  worthKeeping       String?             // keep, observe, cancel
+  subscriptionBills  SubscriptionBill[]  // 订阅账单记录
+
   @@index([deletedAt])
   @@index([isSubscription, deletedAt])
   @@index([status])
@@ -205,4 +215,25 @@ model Reminder {
 
   @@index([status, date])
   @@index([assetId])
+}
+
+model SubscriptionBill {
+  id            String    @id @default(cuid())
+  assetId       String
+  asset         Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  
+  billDate      DateTime  // 扣费日期
+  amount        Float     @default(0) // 扣费金额
+  currency      String    @default("CNY") // 货币
+  periodStart   DateTime? // 账单周期开始时间
+  periodEnd     DateTime? // 账单周期结束时间
+  status        String    @default("paid") // upcoming, paid, failed, refunded, skipped
+  paymentMethod String?   // 付款方式
+  note          String?   // 备注说明
+  
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @default(now()) @updatedAt
+
+  @@index([assetId, billDate])
+  @@index([assetId, status])
 }
