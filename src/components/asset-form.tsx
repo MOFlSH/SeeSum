@@ -134,191 +134,256 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
   }
 
   return (
-    <form action={submit} className="form-grid">
-      <div className="field full">
-        <label>名称</label>
-        <input className="input" name="name" required defaultValue={asset?.name ?? ""} placeholder="例如 MacBook Pro 14" />
+    <form action={submit} className="asset-drawer-form">
+      {/* Group 1: Basic Info */}
+      <div className="form-section">
+        <h3 className="section-title">
+          <Icon name="file-list-3" size="card" />
+          基础信息
+        </h3>
+        <div className="form-grid">
+          <div className="field full">
+            <label>名称</label>
+            <input className="input" name="name" required defaultValue={asset?.name ?? ""} placeholder="例如 MacBook Pro 14" />
+          </div>
+          <div className="field full">
+            <label>描述</label>
+            <textarea className="textarea" name="description" defaultValue={asset?.description ?? ""} placeholder="关于该资产的补充描述" />
+          </div>
+          <div className="field">
+            <label>分类</label>
+            <CustomSelect
+              name="categoryId"
+              value={categoryId}
+              onChange={setCategoryId}
+              options={[
+                { value: "", label: "未分类" },
+                ...meta.categories.filter((c) => c.name !== "软件服务" && (c.isEnabled || c.id === asset?.category?.id)).map((item) => ({
+                  value: item.id,
+                  label: item.name
+                }))
+              ]}
+              className="full-width"
+            />
+          </div>
+          <div className="field">
+            <label>状态</label>
+            <CustomSelect
+              name="status"
+              value={status}
+              onChange={setStatus}
+              options={[
+                { value: "ACTIVE", label: "服役中" },
+                { value: "RETIRED", label: "已退役" },
+                { value: "SOLD", label: "已卖出" },
+                { value: "LOST", label: "丢失" }
+              ]}
+              className="full-width"
+            />
+          </div>
+        </div>
       </div>
-      <div className="field full">
-        <label>描述</label>
-        <textarea className="textarea" name="description" defaultValue={asset?.description ?? ""} placeholder="关于该资产的补充描述" />
+
+      {/* Group 2: Acquisition Info */}
+      <div className="form-section">
+        <h3 className="section-title">
+          <Icon name="wallet" size="card" />
+          采购与财务
+        </h3>
+        <div className="form-grid">
+          <div className="field">
+            <label>购买价格</label>
+            <input className="input" name="price" type="number" step="0.01" defaultValue={asset?.price ?? 0} />
+          </div>
+          <DatePicker label="购买日期" name="purchaseDate" defaultValue={isoDate(asset?.purchaseDate)} />
+          <div className="field">
+            <label>购买渠道</label>
+            <input className="input" name="purchaseChannel" defaultValue={asset?.purchaseChannel ?? ""} placeholder="例如 线上电商、线下门店" />
+          </div>
+          <div className="field">
+            <label>订单号</label>
+            <input className="input" name="orderNumber" defaultValue={asset?.orderNumber ?? ""} />
+          </div>
+        </div>
       </div>
-      <div className="field">
-        <label>分类</label>
-        <CustomSelect
-          name="categoryId"
-          value={categoryId}
-          onChange={setCategoryId}
-          options={[
-            { value: "", label: "未分类" },
-            ...meta.categories.filter((c) => c.name !== "软件服务" && (c.isEnabled || c.id === asset?.category?.id)).map((item) => ({
-              value: item.id,
-              label: item.name
-            }))
-          ]}
-          className="full-width"
-        />
+
+      {/* Group 3: Hardware & Identity */}
+      <div className="form-section">
+        <h3 className="section-title">
+          <Icon name="shield-check" size="card" />
+          硬件与位置
+        </h3>
+        <div className="form-grid">
+          <div className="field">
+            <label>序列号</label>
+            <input className="input" name="serialNumber" defaultValue={asset?.serialNumber ?? ""} />
+          </div>
+          <DatePicker label="保修到期" name="warrantyExpireDate" defaultValue={isoDate(asset?.warrantyExpireDate)} />
+          <div className="field full">
+            <LocationTreeSelect locations={meta.locations} value={locationId} onChange={setLocationId} name="locationId" label="存放位置" />
+          </div>
+        </div>
       </div>
-      <div className="field">
-        <label>状态</label>
-        <CustomSelect
-          name="status"
-          value={status}
-          onChange={setStatus}
-          options={[
-            { value: "ACTIVE", label: "服役中" },
-            { value: "RETIRED", label: "已退役" },
-            { value: "SOLD", label: "已卖出" },
-            { value: "LOST", label: "丢失" }
-          ]}
-          className="full-width"
-        />
+
+      {/* Group 4: Lifecycle Info */}
+      <div className="form-section">
+        <h3 className="section-title">
+          <Icon name="history" size="card" />
+          资产变动状态
+        </h3>
+        <div className="form-grid">
+          <DatePicker label="退役日期" name="retiredDate" defaultValue={isoDate(asset?.retiredDate)} />
+          <DatePicker label="卖出日期" name="soldDate" defaultValue={isoDate(asset?.soldDate)} />
+          <div className="field">
+            <label>卖出价格</label>
+            <input className="input" name="soldPrice" type="number" step="0.01" defaultValue={asset?.soldPrice ?? ""} />
+          </div>
+          <DatePicker label="丢失日期" name="lostDate" defaultValue={isoDate(asset?.lostDate)} />
+        </div>
       </div>
-      <div className="field">
-        <label>购买价格</label>
-        <input className="input" name="price" type="number" step="0.01" defaultValue={asset?.price ?? 0} />
-      </div>
-      <DatePicker label="购买日期" name="purchaseDate" defaultValue={isoDate(asset?.purchaseDate)} />
-      <div className="field">
-        <label>购买渠道</label>
-        <input className="input" name="purchaseChannel" defaultValue={asset?.purchaseChannel ?? ""} placeholder="例如 线上电商、线下门店" />
-      </div>
-      <div className="field">
-        <label>订单号</label>
-        <input className="input" name="orderNumber" defaultValue={asset?.orderNumber ?? ""} />
-      </div>
-      <div className="field">
-        <label>序列号</label>
-        <input className="input" name="serialNumber" defaultValue={asset?.serialNumber ?? ""} />
-      </div>
-      <DatePicker label="保修到期" name="warrantyExpireDate" defaultValue={isoDate(asset?.warrantyExpireDate)} />
-      <div className="field">
-        <LocationTreeSelect locations={meta.locations} value={locationId} onChange={setLocationId} name="locationId" label="存放位置" />
-      </div>
-      <DatePicker label="退役日期" name="retiredDate" defaultValue={isoDate(asset?.retiredDate)} />
-      <DatePicker label="卖出日期" name="soldDate" defaultValue={isoDate(asset?.soldDate)} />
-      <div className="field">
-        <label>卖出价格</label>
-        <input className="input" name="soldPrice" type="number" step="0.01" defaultValue={asset?.soldPrice ?? ""} />
-      </div>
-      <DatePicker label="丢失日期" name="lostDate" defaultValue={isoDate(asset?.lostDate)} />
-      
-      <input type="hidden" name="coverImage" defaultValue={asset?.coverImage ?? ""} />
-      
-      <div className="field full">
-        <label>标签</label>
-        {selectedTagIds.map((tagId) => <input type="hidden" name="tagIds" value={tagId} key={tagId} />)}
-        <div className="asset-tag-picker">
-          {Object.entries(tagGroups).map(([group, tags]) => (
-            <div className="asset-tag-picker-group" key={group}>
-              <span>{group}</span>
-              <div>
-                {tags.map((tag) => {
-                  const selected = selectedTagIds.includes(tag.id);
-                  return (
-                    <button
-                      className={`asset-tag-choice ${selected ? "active" : ""}`}
-                      style={{ "--tag-color": tag.color } as CSSProperties}
-                      type="button"
-                      onClick={() => toggleTag(tag.id)}
-                      key={tag.id}
-                    >
-                      {selected && <Icon name="check" size={12} />}
-                      {tag.name}
-                    </button>
-                  );
-                })}
+
+      {/* Group 5: Tags */}
+      <div className="form-section">
+        <h3 className="section-title">
+          <Icon name="bookmark" size="card" />
+          分类标签
+        </h3>
+        <div className="form-grid">
+          <div className="field full">
+            <label>选择标签</label>
+            {selectedTagIds.map((tagId) => <input type="hidden" name="tagIds" value={tagId} key={tagId} />)}
+            <div className="asset-tag-picker">
+              {Object.entries(tagGroups).map(([group, tags]) => (
+                <div className="asset-tag-picker-group" key={group}>
+                  <span>{group}</span>
+                  <div>
+                    {tags.map((tag) => {
+                      const selected = selectedTagIds.includes(tag.id);
+                      return (
+                        <button
+                          className={`asset-tag-choice ${selected ? "active" : ""}`}
+                          style={{ "--tag-color": tag.color } as CSSProperties}
+                          type="button"
+                          onClick={() => toggleTag(tag.id)}
+                          key={tag.id}
+                        >
+                          {selected && <Icon name="check" size={12} />}
+                          {tag.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+              <div className="asset-quick-tag" style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                <input className="input" value={quickTagName} onChange={(event) => setQuickTagName(event.target.value)} placeholder="快速新增标签" style={{ flex: 1 }} />
+                <CustomSelect
+                  value={quickTagGroup}
+                  onChange={setQuickTagGroup}
+                  options={[
+                    { value: "使用频率", label: "使用频率" },
+                    { value: "价值判断", label: "价值判断" },
+                    { value: "使用场景", label: "使用场景" },
+                    { value: "风险提醒", label: "风险提醒" }
+                  ]}
+                  style={{ width: "110px", flexShrink: 0 }}
+                />
+                <button className="btn secondary" type="button" onClick={quickCreateTag} style={{ flexShrink: 0 }}><Icon name="add" size="tag" />新增</button>
               </div>
             </div>
-          ))}
-          <div className="asset-quick-tag" style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-            <input className="input" value={quickTagName} onChange={(event) => setQuickTagName(event.target.value)} placeholder="快速新增标签" style={{ flex: 1 }} />
+          </div>
+        </div>
+      </div>
+
+      {/* Group 6: Target Cost Goal */}
+      <div className="form-section">
+        <h3 className="section-title">
+          <Icon name="focus-3" size="card" />
+          使用成本目标
+        </h3>
+        <div className="form-grid">
+          <div className={`field target-goal-anchor ${focusTargetGoal ? "highlight" : ""}`} ref={targetGoalRef}>
+            <label>使用成本目标</label>
             <CustomSelect
-              value={quickTagGroup}
-              onChange={setQuickTagGroup}
+              name="targetType"
+              value={targetType}
+              onChange={handleTargetTypeChange}
               options={[
-                { value: "使用频率", label: "使用频率" },
-                { value: "价值判断", label: "价值判断" },
-                { value: "使用场景", label: "使用场景" },
-                { value: "风险提醒", label: "风险提醒" }
+                { value: "", label: "不设定目标" },
+                { value: "DAILY_COST", label: "目标持有成本（金额）" },
+                { value: "DAYS", label: "目标使用寿命（期限）" }
               ]}
-              style={{ width: "110px", flexShrink: 0 }}
+              className="full-width"
             />
-            <button className="btn secondary" type="button" onClick={quickCreateTag} style={{ flexShrink: 0 }}><Icon name="add" size="tag" />新增</button>
+          </div>
+
+          <div className="field">
+            {targetType ? (
+              <>
+                <label>
+                  {targetType === "DAILY_COST" ? "目标持有成本" : "目标使用寿命"}
+                </label>
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <input
+                    className="input"
+                    name="targetValue"
+                    type="number"
+                    step={targetType === "DAILY_COST" ? "0.01" : "1"}
+                    min={targetType === "DAILY_COST" ? "0.01" : "1"}
+                    required
+                    value={targetValue}
+                    onChange={(e) => setTargetValue(e.target.value)}
+                    placeholder={targetType === "DAILY_COST" ? "例如 10" : "例如 365"}
+                    style={{ flex: 1 }}
+                  />
+                  <CustomSelect
+                    name="targetUnit"
+                    value={targetUnit}
+                    onChange={setTargetUnit}
+                    options={targetType === "DAILY_COST" ? [
+                      { value: "HOUR", label: "元/小时" },
+                      { value: "DAY", label: "元/天" },
+                      { value: "MONTH", label: "元/月" },
+                      { value: "YEAR", label: "元/年" }
+                    ] : [
+                      { value: "HOUR", label: "小时" },
+                      { value: "DAY", label: "天" },
+                      { value: "MONTH", label: "月" },
+                      { value: "YEAR", label: "年" }
+                    ]}
+                    style={{ width: "90px", flexShrink: 0 }}
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                <label style={{ opacity: 0.5 }}>目标值</label>
+                <input className="input" disabled placeholder="选择目标类型后输入" />
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Group 7: Notes */}
+      <div className="form-section">
+        <h3 className="section-title">
+          <Icon name="chat-3" size="card" />
+          备注说明
+        </h3>
+        <div className="form-grid">
+          <div className="field full">
+            <textarea className="textarea" name="notes" defaultValue={asset?.notes ?? ""} placeholder="其他需要记录的信息..." />
           </div>
         </div>
       </div>
       
-      <div className={`field target-goal-anchor ${focusTargetGoal ? "highlight" : ""}`} ref={targetGoalRef}>
-        <label>使用成本目标</label>
-        <CustomSelect
-          name="targetType"
-          value={targetType}
-          onChange={handleTargetTypeChange}
-          options={[
-            { value: "", label: "不设定目标" },
-            { value: "DAILY_COST", label: "目标持有成本（金额）" },
-            { value: "DAYS", label: "目标使用寿命（期限）" }
-          ]}
-          className="full-width"
-        />
-      </div>
+      <input type="hidden" name="coverImage" defaultValue={asset?.coverImage ?? ""} />
 
-      <div className="field">
-        {targetType ? (
-          <>
-            <label>
-              {targetType === "DAILY_COST" ? "目标持有成本" : "目标使用寿命"}
-            </label>
-            <div style={{ display: "flex", gap: "8px" }}>
-              <input
-                className="input"
-                name="targetValue"
-                type="number"
-                step={targetType === "DAILY_COST" ? "0.01" : "1"}
-                min={targetType === "DAILY_COST" ? "0.01" : "1"}
-                required
-                value={targetValue}
-                onChange={(e) => setTargetValue(e.target.value)}
-                placeholder={targetType === "DAILY_COST" ? "例如 10" : "例如 365"}
-                style={{ flex: 1 }}
-              />
-              <CustomSelect
-                name="targetUnit"
-                value={targetUnit}
-                onChange={setTargetUnit}
-                options={targetType === "DAILY_COST" ? [
-                  { value: "HOUR", label: "元/小时" },
-                  { value: "DAY", label: "元/天" },
-                  { value: "MONTH", label: "元/月" },
-                  { value: "YEAR", label: "元/年" }
-                ] : [
-                  { value: "HOUR", label: "小时" },
-                  { value: "DAY", label: "天" },
-                  { value: "MONTH", label: "月" },
-                  { value: "YEAR", label: "年" }
-                ]}
-                style={{ width: "90px", flexShrink: 0 }}
-              />
-            </div>
-          </>
-        ) : (
-          <>
-            <label style={{ opacity: 0.5 }}>目标值</label>
-            <input className="input" disabled placeholder="选择目标类型后输入" />
-          </>
-        )}
-      </div>
-
-      <div className="field full">
-        <label>备注</label>
-        <textarea className="textarea" name="notes" defaultValue={asset?.notes ?? ""} placeholder="其他需要记录的信息..." />
-      </div>
-      
-      <div className="full button-row" style={{ marginTop: 12, flexDirection: "column", alignItems: "flex-start" }}>
+      <div className="form-actions" style={{ marginTop: 28, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
         {error && (
-          <div style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--danger)", fontSize: 13, marginBottom: 4 }}>
-            <Icon name="ri-error-warning-line" />
+          <div style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--danger)", fontSize: 13 }}>
+            <Icon name="error-warning" />
             <span>{error}</span>
           </div>
         )}
@@ -326,7 +391,7 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
           <button className="btn" type="submit" disabled={saving}>
             {saving ? (
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <Icon name="ri-loader-4-line" className="seesum-spinner" />
+                <Icon name="loader-4" className="seesum-spinner" />
                 保存中
               </span>
             ) : "保存资产"}

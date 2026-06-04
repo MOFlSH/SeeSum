@@ -2494,15 +2494,17 @@
   background: #3c6e26; /* Slightly darker/hover forest green */
 }
 
-/* Premium Form Design for Subscription Drawer */
-.subscription-drawer-form {
+/* Premium Form Design for Drawers */
+.subscription-drawer-form,
+.asset-drawer-form {
   display: flex;
   flex-direction: column;
   gap: 20px;
   padding-bottom: 24px;
 }
 
-.subscription-drawer-form .form-section {
+.subscription-drawer-form .form-section,
+.asset-drawer-form .form-section {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -2512,12 +2514,14 @@
   box-shadow: 0 4px 12px rgba(28, 58, 19, 0.015);
 }
 
-.subscription-drawer-form .form-section:hover {
+.subscription-drawer-form .form-section:hover,
+.asset-drawer-form .form-section:hover {
   border-color: rgba(31, 59, 25, 0.12);
   box-shadow: 0 6px 16px rgba(28, 58, 19, 0.025);
 }
 
-.subscription-drawer-form .section-title {
+.subscription-drawer-form .section-title,
+.asset-drawer-form .section-title {
   font-size: 14px;
   font-weight: 600;
   color: var(--forest);
@@ -2529,7 +2533,8 @@
   gap: 6px;
 }
 
-.subscription-drawer-form .section-title i {
+.subscription-drawer-form .section-title i,
+.asset-drawer-form .section-title i {
   color: var(--forest);
   opacity: 0.8;
 }
