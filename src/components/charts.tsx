@@ -29,7 +29,7 @@ export function ValueTrend({ data }: { data: { name: string; value: number }[] }
           </linearGradient>
         </defs>
         <CartesianGrid stroke="rgba(28, 58, 19, 0.07)" strokeDasharray="4 8" vertical={false} />
-        <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fill: "#8a927f", fontSize: 12 }} />
+        <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fill: "#8a927f", fontSize: 12 }} minTickGap={40} />
         <YAxis tickLine={false} axisLine={false} tick={{ fill: "#8a927f", fontSize: 12 }} tickFormatter={(value) => compactNumber(Number(value))} width={64} />
         <Tooltip contentStyle={tooltipStyle} formatter={(value: number) => [currency(value)]} />
         <Area type="monotone" dataKey="value" stroke="#6f8f62" strokeWidth={3} fill="url(#valueTrendWash)" />
