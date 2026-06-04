@@ -176,6 +176,33 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
 
   return (
     <form onSubmit={handleSubmit} className="subscription-drawer-form">
+      {/* Sticky Header inside form */}
+      <div className="drawer-header-sticky">
+        <div>
+          <div className="eyebrow">{asset ? "修改软件服务" : "新增软件服务"}</div>
+          <h1>订阅与买断服务</h1>
+        </div>
+        <div className="drawer-header-actions" style={{ display: "flex", gap: "12px" }}>
+          <button className="btn secondary" onClick={onClose} type="button" disabled={saving}>
+            取消
+          </button>
+          <button className="btn" type="submit" disabled={saving}>
+            {saving ? (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <Icon name="ri-loader-4-line" className="seesum-spinner" />
+                保存中
+              </span>
+            ) : "保存"}
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="form-error-banner">
+          <Icon name="error-warning" />
+          <span>{error}</span>
+        </div>
+      )}
       {/* Group 1: Basic Info */}
       <div className="form-section">
         <h3 className="section-title">
@@ -496,25 +523,6 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
         </div>
       </div>
 
-      <div className="form-actions" style={{ marginTop: 28, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
-        {error && (
-          <div style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--danger)", fontSize: 13 }}>
-            <Icon name="error-warning" />
-            <span>{error}</span>
-          </div>
-        )}
-        <div style={{ display: "flex", gap: 12 }}>
-          <button className="btn" type="submit" disabled={saving}>
-            {saving ? (
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <Icon name="ri-loader-4-line" className="seesum-spinner" />
-                保存中
-              </span>
-            ) : "保存软件服务"}
-          </button>
-          <button className="btn secondary" onClick={onClose} type="button" disabled={saving}>取消</button>
-        </div>
-      </div>
     </form>
   );
 }

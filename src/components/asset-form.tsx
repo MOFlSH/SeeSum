@@ -135,6 +135,33 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
 
   return (
     <form action={submit} className="asset-drawer-form">
+      {/* Sticky Header inside form */}
+      <div className="drawer-header-sticky">
+        <div>
+          <div className="eyebrow">{asset ? "修改资产" : "录入资产"}</div>
+          <h1>实物资产</h1>
+        </div>
+        <div className="drawer-header-actions" style={{ display: "flex", gap: "12px" }}>
+          <button className="btn secondary" onClick={onClose} type="button" disabled={saving}>
+            取消
+          </button>
+          <button className="btn" type="submit" disabled={saving}>
+            {saving ? (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <Icon name="loader-4" className="seesum-spinner" />
+                保存中
+              </span>
+            ) : "保存"}
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="form-error-banner">
+          <Icon name="error-warning" />
+          <span>{error}</span>
+        </div>
+      )}
       {/* Group 1: Basic Info */}
       <div className="form-section">
         <h3 className="section-title">
@@ -385,26 +412,6 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
       </div>
       
       <input type="hidden" name="coverImage" defaultValue={asset?.coverImage ?? ""} />
-
-      <div className="form-actions" style={{ marginTop: 28, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
-        {error && (
-          <div style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--danger)", fontSize: 13 }}>
-            <Icon name="error-warning" />
-            <span>{error}</span>
-          </div>
-        )}
-        <div className="button-row">
-          <button className="btn" type="submit" disabled={saving}>
-            {saving ? (
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <Icon name="loader-4" className="seesum-spinner" />
-                保存中
-              </span>
-            ) : "保存资产"}
-          </button>
-          <button className="btn secondary" onClick={onClose} type="button" disabled={saving}>取消</button>
-        </div>
-      </div>
     </form>
   );
 }
