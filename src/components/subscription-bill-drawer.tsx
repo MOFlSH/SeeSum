@@ -1,0 +1,210 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { DatePicker, isoDate, todayDate } from "@/components/date-picker";
+import { Icon } from "@/components/icon";
+import { CustomSelect } from "@/components/custom-select";
+import type { SubscriptionBillDTO } from "@/lib/subscription-service";
+
+type Props = {
+  subscriptionId: string;
+  subscriptionName: string;
+  initialBill?: SubscriptionBillDTO | null;
+  onClose: () => void;
+  onSaved?: (message: string) => void;
+};
+
+const statusOptions = [
+  { value: "paid", label: "已支付" },
+  { value: "upcoming", label: "待支付 / 预估" },
+  { value: "failed", label: "扣费失败" },
+  { value: "refunded", label: "已退款" },
+  { value: "skipped", label: "已跳过" }
+];
+
+export function SubscriptionBillDrawer({
+  subscriptionId,
+  subscriptionName,
+  initialBill,
+  onClose,
+  onSaved
+}: Props) {
+  const router = useRouter();
+  const isEdit = Boolean(initialBill);
+  
+  const [amount, setAmount] = useState(String(initialBill?.amount ?? ""));
+  const [billDate, setBillDate] = useState(isoDate(initialBill?.billDate) || todayDate());
+  const [periodStart, setPeriodStart] = useState(isoDate(initialBill?.periodStart) || "");
+  const [periodEnd, setPeriodEnd] = useState(isoDate(initialBill?.periodEnd) || "");
+  const [status, setStatus] = useState(initialBill?.status ?? "paid");
+  const [paymentMethod, setPaymentMethod] = useState(initialBill?.paymentMethod ?? "");
+  const [note, setNote] = useState(initialBill?.note ?? "");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+
+  const title = isEdit ? "编辑账单记录" : "记录扣费";
+  const subtitle = isEdit
+    ? `修改 ${subscriptionName} 的账单流水`
+    : `为 ${subscriptionName} 添加一条扣费记录`;
+  
+  const formId = "subscription-bill-form";
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const nextErrors: Record<string, string> = {};
+    const numericAmount = Number(amount || 0);
+
+    if (!billDate) nextErrors.billDate = "请选择扣费日期。";
+    if (!amount.trim()) nextErrors.amount = "请输入金额。";
+    if (Number.isNaN(numericAmount) || numericAmount < 0) {
+      nextErrors.amount = "请输入有效金额，且不能为负数。";
+    }
+
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
+
+    const payload = {
+      billDate,
+      amount: numericAmount,
+      currency: "CNY",
+      periodStart: periodStart || null,
+      periodEnd: periodEnd || null,
+      status,
+      paymentMethod: paymentMethod || null,
+      note: note || null
+    };
+
+    setSaving(true);
+    try {
+      const endpoint = isEdit
+        ? `/api/subscriptions/${subscriptionId}/bills/${initialBill?.id}`
+        : `/api/subscriptions/${subscriptionId}/bills`;
+
+      const res = await fetch(endpoint, {
+        method: isEdit ? "PUT" : "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+
+      if (!res.ok) {
+        const errorData = await res.json().catch(() => null);
+        throw new Error(errorData?.error ?? "保存失败，请稍后再试。");
+      }
+
+      onSaved?.(isEdit ? "账单记录已修改" : "扣费记录已添加");
+      onClose();
+      router.refresh();
+    } catch (e: any) {
+      setErrors({ submit: e.message || "保存失败，请稍后再试。" });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="record-drawer-backdrop">
+      <aside className="record-drawer-panel" role="dialog" aria-modal="true" aria-label={title}>
+        <header className="record-drawer-head">
+          <div>
+            <h2>{title}</h2>
+            <p>{subtitle}</p>
+          </div>
+          <button className="record-icon-btn" onClick={onClose} type="button" aria-label="关闭">
+            <Icon name="close" size="card" />
+          </button>
+        </header>
+
+        <form className="record-form" id={formId} onSubmit={submit}>
+          <div className="record-field">
+            <label>扣费金额</label>
+            <div className="record-money-input">
+              <span>¥</span>
+              <input
+                name="amount"
+                type="number"
+                step="0.01"
+                min="0"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="0.00"
+                required
+                autoFocus
+              />
+            </div>
+            {errors.amount && <span className="record-error">{errors.amount}</span>}
+          </div>
+
+          <DatePicker
+            error={errors.billDate}
+            label="扣费日期"
+            name="billDate"
+            onChange={setBillDate}
+            value={billDate}
+          />
+
+          <div className="record-field full">
+            <label>账单状态</label>
+            <CustomSelect
+              value={status}
+              onChange={(val) => setStatus(val as any)}
+              options={statusOptions}
+              className="full-width"
+            />
+          </div>
+
+          <div className="record-field">
+            <label>周期起始日期 (选填)</label>
+            <DatePicker
+              name="periodStart"
+              onChange={setPeriodStart}
+              value={periodStart}
+            />
+          </div>
+
+          <div className="record-field">
+            <label>周期截止日期 (选填)</label>
+            <DatePicker
+              name="periodEnd"
+              onChange={setPeriodEnd}
+              value={periodEnd}
+            />
+          </div>
+
+          <div className="record-field full">
+            <label>付款方式</label>
+            <input
+              className="input"
+              name="paymentMethod"
+              value={paymentMethod}
+              onChange={(e) => setPaymentMethod(e.target.value)}
+              placeholder="例如 微信支付、支付宝、信用卡、Apple Pay"
+            />
+          </div>
+
+          <div className="record-field full">
+            <label>备注说明</label>
+            <textarea
+              className="textarea"
+              name="note"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="补充说明该笔账单的交易详情..."
+            />
+          </div>
+
+          {errors.submit && <span className="record-error full">{errors.submit}</span>}
+        </form>
+
+        <footer className="record-drawer-footer">
+          <button className="btn secondary" onClick={onClose} type="button">
+            取消
+          </button>
+          <button className="btn" disabled={saving} form={formId} type="submit">
+            {saving ? "保存中" : isEdit ? "修改记录" : "记录扣费"}
+          </button>
+        </footer>
+      </aside>
+    </div>
+  );
+}

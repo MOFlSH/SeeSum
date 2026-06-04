@@ -2092,6 +2092,201 @@
   gap: 10px;
   padding: 16px 24px 20px;
   border-top: 1px solid var(--line);
+  padding: 0 8px 0 10px;
+  border-radius: 12px;
+  color: var(--text);
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.seesum-calendar-head .seesum-calendar-title.active {
+  background: var(--warm);
+  color: var(--forest);
+}
+
+.seesum-calendar-head button:hover,
+.seesum-calendar-years-head button:hover,
+.seesum-calendar-years button:hover,
+.seesum-calendar-months button:hover,
+.seesum-calendar-footer button:hover {
+  background: var(--warm);
+}
+
+.seesum-calendar-picker {
+  display: grid;
+  gap: 12px;
+}
+
+.seesum-calendar-years-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(248, 249, 244, 0.58);
+  padding: 6px;
+}
+
+.seesum-calendar-years-head strong {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.seesum-calendar-years-head button {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--forest);
+}
+
+.seesum-calendar-years,
+.seesum-calendar-months {
+  display: grid;
+  gap: 6px;
+}
+
+.seesum-calendar-years {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.seesum-calendar-months {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.seesum-calendar-years button,
+.seesum-calendar-months button {
+  min-height: 34px;
+  border-radius: 12px;
+  color: var(--body-text);
+  font-size: 13px;
+}
+
+.seesum-calendar-years button.selected,
+.seesum-calendar-months button.selected {
+  background: var(--forest-soft);
+  color: var(--forest);
+  box-shadow: inset 0 0 0 1px rgba(28, 58, 19, 0.08);
+}
+
+.seesum-calendar-weekdays,
+.seesum-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+
+.seesum-calendar-weekdays {
+  margin-bottom: 7px;
+}
+
+.seesum-calendar-weekdays span {
+  color: var(--weak);
+  text-align: center;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.seesum-calendar-grid button {
+  aspect-ratio: 1;
+  border-radius: 11px;
+  color: var(--body-text);
+  font-size: 13px;
+}
+
+.seesum-calendar-grid button:hover {
+  background: #f4f7ef;
+}
+
+.seesum-calendar-grid button.muted {
+  color: #b3baac;
+}
+
+.seesum-calendar-grid button.today {
+  box-shadow: inset 0 0 0 1px rgba(28, 58, 19, 0.18);
+}
+
+.seesum-calendar-grid button.selected {
+  background: var(--forest);
+  color: var(--snow);
+  box-shadow: none;
+}
+
+.seesum-calendar-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 11px;
+  border-top: 1px solid var(--line);
+}
+
+.seesum-calendar-footer button {
+  border-radius: 999px;
+  color: var(--forest);
+  padding: 7px 10px;
+  font-size: 13px;
+}
+
+.record-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 13px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(255, 255, 251, 0.78);
+  color: var(--body-text);
+  font-size: 13px;
+}
+
+.record-checkbox input {
+  accent-color: var(--forest);
+}
+
+.record-upload-placeholder {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 14px;
+  border: 1px dashed rgba(31, 59, 25, 0.16);
+  border-radius: 16px;
+  background: rgba(255, 255, 251, 0.6);
+  color: var(--forest);
+}
+
+.record-upload-placeholder div {
+  display: grid;
+  gap: 3px;
+}
+
+.record-upload-placeholder strong {
+  font-size: 13px;
+}
+
+.record-upload-placeholder span {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.record-error {
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.record-drawer-footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 16px 24px 20px;
+  border-top: 1px solid var(--line);
   background: rgba(248, 249, 244, 0.96);
 }
 
@@ -2108,4 +2303,162 @@
   box-shadow: 0 16px 36px rgba(28, 58, 19, 0.12);
   padding: 10px 15px;
   font-size: 13px;
+}
+
+/* Subscription Detail Page Styles */
+.sub-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.sub-status-badge.active { background: #eef7e6; color: #437d2b; }
+.sub-status-badge.trialing { background: #fdf6ec; color: #e6a23c; }
+.sub-status-badge.paused { background: #f4f4f5; color: #909399; }
+.sub-status-badge.cancelled { background: #f4f4f5; color: #909399; }
+.sub-status-badge.expired { background: #fef0f0; color: #f56c6c; }
+.sub-status-badge.lifetime { background: #ecf5ff; color: #409eff; }
+
+.sub-renew-hint-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: var(--forest-soft);
+  color: var(--forest);
+  border: 1px solid rgba(28, 58, 19, 0.08);
+  margin-top: 14px;
+  font-size: 14px;
+}
+
+.sub-renew-hint-card .icon {
+  color: var(--forest);
+  flex-shrink: 0;
+}
+
+.sub-more-actions-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: 4px;
+  z-index: 50;
+  min-width: 140px;
+}
+
+.sub-value-rating-card {
+  padding: 16px;
+  background: var(--snow);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sub-value-rating-stars {
+  display: flex;
+  gap: 2px;
+  color: #ff9900;
+}
+
+.sub-bills-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.sub-bill-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 18px;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  transition: all 0.2s ease;
+}
+
+.sub-bill-card:hover {
+  border-color: rgba(28, 58, 19, 0.12);
+  box-shadow: 0 4px 12px rgba(28, 58, 19, 0.02);
+}
+
+.sub-bill-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sub-bill-date-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.sub-bill-period {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.sub-bill-method {
+  font-size: 12px;
+  color: var(--weak);
+}
+
+.sub-bill-amount-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.sub-bill-price {
+  font-size: 18px;
+  font-weight: 600;
+  font-family: "SeeSum Display", "Inter", "Segoe UI", system-ui, sans-serif;
+  color: var(--text);
+}
+
+.sub-bill-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.sub-bill-action-btn {
+  padding: 4px 8px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13px;
+  border-radius: 6px;
+  transition: all 0.15s ease;
+}
+
+.sub-bill-action-btn:hover {
+  background: var(--warm);
+  color: var(--forest);
+}
+
+.sub-bill-action-btn.delete:hover {
+  background: #fff2e8;
+  color: var(--danger);
+}
+
+.sub-value-tag {
+  display: inline-block;
+  font-size: 12px;
+  padding: 2px 6px;
+  background: var(--warm);
+  color: var(--muted);
+  border-radius: 4px;
 }
