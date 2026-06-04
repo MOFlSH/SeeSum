@@ -78,6 +78,7 @@ export const updateSubscriptionInputSchema = z.object({
   valueRating: z.number().int().min(1).max(5).nullable().optional(),
   worthKeeping: worthKeepingSchema.nullable().optional(),
   notes: z.string().nullable().optional(),
+  renewalReminderDate: z.string().datetime({ offset: true }).or(z.string()).or(z.instanceof(Date)).nullable().optional(),
 });
 
 export const addBillInputSchema = z.object({
@@ -335,7 +336,10 @@ export const SubscriptionService = {
     if (parsed.paymentMethod !== undefined) updateData.paymentMethod = parsed.paymentMethod;
     if (parsed.serviceUrl !== undefined) updateData.serviceUrl = parsed.serviceUrl;
     if (parsed.manageUrl !== undefined) updateData.manageUrl = parsed.manageUrl;
-    if (parsed.status !== undefined) updateData.subStatus = parsed.status;
+    if (parsed.status !== undefined) {
+      updateData.subStatus = parsed.status;
+      updateData.status = (parsed.status === "cancelled" || parsed.status === "expired") ? "RETIRED" : "ACTIVE";
+    }
     if (parsed.usageFrequency !== undefined) updateData.usageFrequency = parsed.usageFrequency;
     if (parsed.valueRating !== undefined) updateData.valueRating = parsed.valueRating;
     if (parsed.worthKeeping !== undefined) updateData.worthKeeping = parsed.worthKeeping;
@@ -356,7 +360,22 @@ export const SubscriptionService = {
         }
       });
 
-      if (parsed.nextRenewalDate !== undefined) {
+      if (parsed.renewalReminderDate !== undefined) {
+        await tx.reminder.deleteMany({
+          where: { assetId: id, type: "SUBSCRIPTION_RENEWAL" }
+        });
+        if (parsed.renewalReminderDate) {
+          await tx.reminder.create({
+            data: {
+              title: `${updated.name} 续费提醒`,
+              type: "SUBSCRIPTION_RENEWAL",
+              date: new Date(parsed.renewalReminderDate),
+              status: "OPEN",
+              assetId: id
+            }
+          });
+        }
+      } else if (parsed.nextRenewalDate !== undefined) {
         const oldRenewal = current.nextRenewalDate;
         const newRenewal = parsed.nextRenewalDate ? new Date(parsed.nextRenewalDate) : null;
         await syncReminderDate(tx, id, oldRenewal, newRenewal);

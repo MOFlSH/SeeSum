@@ -71,6 +71,13 @@ export type Asset = {
   deletedAt?: string | null;
   createdAt: string;
   updatedAt: string;
+  subStatus?: string | null;
+  paymentMethod?: string | null;
+  serviceUrl?: string | null;
+  manageUrl?: string | null;
+  usageFrequency?: string | null;
+  valueRating?: number | null;
+  worthKeeping?: string | null;
   category?: Category | null;
   location?: Location | null;
   tags: { tag: Tag }[];

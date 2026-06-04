@@ -77,7 +77,9 @@ export async function POST(request: Request) {
       assetCode: await nextAssetCode(),
       name: body.name,
       description: body.description || null,
-      status: body.status ?? "ACTIVE",
+      status: body.isSubscription
+        ? ((body.status === "cancelled" || body.status === "expired" || body.status === "RETIRED") ? "RETIRED" : "ACTIVE")
+        : (body.status ?? "ACTIVE"),
       price,
       purchaseDate: parseDate(body.purchaseDate),
       purchaseChannel: body.purchaseChannel || null,
@@ -113,7 +115,14 @@ export async function POST(request: Request) {
       addOns: { create: (body.addOns ?? []).map((item: any) => {
         const counted = resolveIncludeInCost(item);
         return { name: item.name, type: item.type || null, amount: Number(item.amount ?? 0), purchaseDate: parseDate(item.purchaseDate), purchaseChannel: item.purchaseChannel || null, orderNumber: item.orderNumber || null, ...syncAddOnIncludeFlags(counted), description: item.description || null };
-      }) }
+      }) },
+      subStatus: body.status || null, // 对于订阅，前端传的 status 会作为 subStatus
+      paymentMethod: body.paymentMethod || null,
+      serviceUrl: body.serviceUrl || null,
+      manageUrl: body.manageUrl || null,
+      usageFrequency: body.usageFrequency || null,
+      valueRating: body.valueRating ? Number(body.valueRating) : null,
+      worthKeeping: body.worthKeeping || null
     },
     include: assetDetailInclude()
   });

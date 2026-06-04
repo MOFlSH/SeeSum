@@ -2,14 +2,14 @@
 
 import type { CSSProperties } from "react";
 import { useEffect, useState } from "react";
-import { DatePicker, isoDate } from "@/components/date-picker";
+import { DatePicker, isoDate, todayDate } from "@/components/date-picker";
 import { Icon } from "@/components/icon";
 import { CustomSelect } from "@/components/custom-select";
-import type { Asset, Category, Location, Tag } from "@/lib/types";
+import type { Asset, Category, Tag } from "@/lib/types";
 
 type Props = {
   asset?: Asset | null;
-  meta: { categories: Category[]; tags: Tag[]; locations: Location[] };
+  meta: { categories: Category[]; tags: Tag[] };
   onClose: () => void;
   onSaved: () => void;
 };
@@ -20,8 +20,22 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>(asset?.tags.map((item) => item.tag.id) ?? []);
   const [categoryId, setCategoryId] = useState<string>(asset?.category?.id ?? meta.categories.find((c) => c.name === "软件服务")?.id ?? "");
-  const [status, setStatus] = useState<string>(asset?.status ?? "ACTIVE");
+  const [status, setStatus] = useState<string>(asset?.subStatus ?? (asset?.status === "RETIRED" ? "expired" : "active"));
   
+  // Custom subscription states
+  const [price, setPrice] = useState<number>(asset?.price ?? 0);
+  const [startDate, setStartDate] = useState<string>(isoDate(asset?.purchaseDate) || (!asset ? todayDate() : ""));
+  const [createFirstBill, setCreateFirstBill] = useState<boolean>(true);
+
+  // Collapsible Value Evaluation states
+  const [usageFrequency, setUsageFrequency] = useState<string>(asset?.usageFrequency ?? "");
+  const [worthKeeping, setWorthKeeping] = useState<string>(asset?.worthKeeping ?? "");
+  const [valueRating, setValueRating] = useState<number>(asset?.valueRating ?? 0);
+  const [notes, setNotes] = useState<string>(asset?.notes ?? "");
+  const [showEvaluation, setShowEvaluation] = useState<boolean>(
+    !!(asset?.usageFrequency || asset?.worthKeeping || asset?.valueRating)
+  );
+
   // Calculate if a renewal reminder was already set
   const initialReminder = asset?.reminders?.find(r => r.type === "SUBSCRIPTION_RENEWAL");
   const [reminderEnabled, setReminderEnabled] = useState<boolean>(!!initialReminder);
@@ -33,7 +47,17 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
     setBillingCycle(asset?.billingCycle ?? "MONTHLY");
     setSelectedTagIds(asset?.tags.map((item) => item.tag.id) ?? []);
     setCategoryId(asset?.category?.id ?? meta.categories.find((c) => c.name === "软件服务")?.id ?? "");
-    setStatus(asset?.status ?? "ACTIVE");
+    setStatus(asset?.subStatus ?? (asset?.status === "RETIRED" ? "expired" : "active"));
+    setPrice(asset?.price ?? 0);
+    setStartDate(isoDate(asset?.purchaseDate) || (!asset ? todayDate() : ""));
+    
+    // Value evaluation states
+    setUsageFrequency(asset?.usageFrequency ?? "");
+    setWorthKeeping(asset?.worthKeeping ?? "");
+    setValueRating(asset?.valueRating ?? 0);
+    setNotes(asset?.notes ?? "");
+    setShowEvaluation(!!(asset?.usageFrequency || asset?.worthKeeping || asset?.valueRating));
+
     const initialReminder = asset?.reminders?.find(r => r.type === "SUBSCRIPTION_RENEWAL");
     setReminderEnabled(!!initialReminder);
     if (initialReminder && asset?.nextRenewalDate) {
@@ -70,16 +94,24 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
       name: payload.name,
       description: payload.description || null,
       categoryId: categoryId,
-      status: payload.status ?? "ACTIVE",
+      status: payload.status || "active",
       price: Number(payload.price ?? 0),
       purchaseDate: payload.purchaseDate || null,
-      purchaseChannel: payload.purchaseChannel || null, // Service Provider
-      orderNumber: payload.orderNumber || null, // Payment Method
-      notes: payload.notes || null,
+      startDate: payload.purchaseDate || null,
+      purchaseChannel: payload.provider || null,
+      provider: payload.provider || null,
+      orderNumber: payload.paymentMethod || null,
+      paymentMethod: payload.paymentMethod || null,
+      serviceUrl: payload.serviceUrl || null,
+      manageUrl: payload.manageUrl || null,
+      notes: notes || null,
       isSubscription: true,
       billingCycle: billingCycle,
       tagIds,
-      autoRenew: !isBuyout && payload.autoRenew === "on"
+      autoRenew: !isBuyout && payload.autoRenew === "on",
+      usageFrequency: usageFrequency || null,
+      valueRating: valueRating > 0 ? Number(valueRating) : null,
+      worthKeeping: worthKeeping || null,
     };
 
     if (!isBuyout) {
@@ -103,7 +135,7 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch(asset ? `/api/assets/${asset.id}` : "/api/assets", {
+      const res = await fetch(asset ? `/api/subscriptions/${asset.id}` : "/api/assets", {
         method: asset ? "PUT" : "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body)
@@ -112,6 +144,28 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
         const data = await res.json().catch(() => null);
         throw new Error(data?.error ?? "保存失败，请重试");
       }
+      
+      const savedAsset = await res.json();
+      
+      // Auto-create first bill if selected
+      if (!asset && createFirstBill && body.price > 0 && body.purchaseDate && body.purchaseDate <= todayDate()) {
+        const billRes = await fetch(`/api/subscriptions/${savedAsset.id}/bills`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            billDate: new Date(`${body.purchaseDate}T00:00:00`).toISOString(),
+            amount: body.price,
+            currency: "CNY",
+            status: "paid",
+            paymentMethod: body.paymentMethod || null,
+            note: "首笔账单 (系统自动记录)"
+          })
+        });
+        if (!billRes.ok) {
+          console.error("Failed to create first bill automatically");
+        }
+      }
+
       onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : "保存失败，请重试");
@@ -149,14 +203,23 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
             <span className="field-hint">订阅与软件服务默认锁定在「软件服务」分类下</span>
           </div>
           <div className="field">
-            <label>状态</label>
+            <label>订阅状态</label>
             <CustomSelect
               name="status"
               value={status}
-              onChange={setStatus}
+              onChange={(val) => {
+                setStatus(val);
+                if (val === "lifetime") {
+                  setBillingCycle("ONE_TIME");
+                }
+              }}
               options={[
-                { value: "ACTIVE", label: "使用中 / 订阅中" },
-                { value: "RETIRED", label: "已停用 / 已过期" }
+                { value: "trialing", label: "试用中" },
+                { value: "active", label: "订阅中 / 使用中" },
+                { value: "paused", label: "已暂停" },
+                { value: "cancelled", label: "已取消" },
+                { value: "expired", label: "已过期" },
+                { value: "lifetime", label: "永久权益 / 一次性买断" }
               ]}
               className="full-width"
             />
@@ -173,7 +236,14 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
             <CustomSelect
               name="billingCycle"
               value={billingCycle}
-              onChange={setBillingCycle}
+              onChange={(val) => {
+                setBillingCycle(val);
+                if (val === "ONE_TIME" && status !== "lifetime") {
+                  setStatus("lifetime");
+                } else if (val !== "ONE_TIME" && status === "lifetime") {
+                  setStatus("active");
+                }
+              }}
               options={[
                 { value: "MONTHLY", label: "每月" },
                 { value: "QUARTERLY", label: "每季度" },
@@ -187,17 +257,29 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
           </div>
           <div className="field">
             <label>{isBuyout ? "买断价格" : "订阅价格"} (CNY)</label>
-            <input className="input" name="price" type="number" step="0.01" defaultValue={asset?.price ?? 0} />
+            <input
+              className="input"
+              name="price"
+              type="number"
+              step="0.01"
+              value={price}
+              onChange={(e) => setPrice(Number(e.target.value))}
+            />
           </div>
           <div className="field">
-            <label>服务商 / 购买渠道</label>
-            <input className="input" name="purchaseChannel" defaultValue={asset?.purchaseChannel ?? ""} placeholder="例如 Apple App Store, 官方网站" />
+            <label>提供商 / 平台</label>
+            <input className="input" name="provider" defaultValue={asset?.purchaseChannel ?? ""} placeholder="例如 Apple App Store, 官方网站" />
           </div>
           <div className="field">
             <label>付款方式</label>
-            <input className="input" name="orderNumber" defaultValue={asset?.orderNumber ?? ""} placeholder="例如 微信支付、支付宝、信用卡" />
+            <input className="input" name="paymentMethod" defaultValue={asset?.paymentMethod ?? asset?.orderNumber ?? ""} placeholder="例如 微信支付、支付宝、信用卡" />
           </div>
-          <DatePicker label={isBuyout ? "购买日期" : "本期开始日期"} name="purchaseDate" defaultValue={isoDate(asset?.purchaseDate)} />
+          <DatePicker
+            label={isBuyout ? "购买日期" : "本期开始日期"}
+            name="purchaseDate"
+            defaultValue={startDate}
+            onChange={setStartDate}
+          />
           {!isBuyout && (
             <DatePicker label="下次续费日期" name="nextRenewalDate" defaultValue={isoDate(asset?.nextRenewalDate)} />
           )}
@@ -208,10 +290,39 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
               </label>
             </div>
           )}
+
+          {/* First bill creation checkbox */}
+          {!asset && price > 0 && startDate && startDate <= todayDate() && (
+            <div className="field full button-row" style={{ marginTop: 4 }}>
+              <label className="pill" style={{ cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6, color: "var(--forest)", fontWeight: 500 }}>
+                <input
+                  type="checkbox"
+                  checked={createFirstBill}
+                  onChange={(e) => setCreateFirstBill(e.target.checked)}
+                />
+                将起始日期作为首笔扣费记录 (¥{price})
+              </label>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Group 3: Reminders & Notes */}
+      {/* Group 3: Links */}
+      <div className="form-section" style={{ marginTop: 24 }}>
+        <h3 className="section-title">快捷链接</h3>
+        <div className="form-grid">
+          <div className="field">
+            <label>官网 / 服务地址</label>
+            <input className="input" name="serviceUrl" type="url" defaultValue={asset?.serviceUrl ?? ""} placeholder="https://..." />
+          </div>
+          <div className="field">
+            <label>账号管理地址</label>
+            <input className="input" name="manageUrl" type="url" defaultValue={asset?.manageUrl ?? ""} placeholder="https://..." />
+          </div>
+        </div>
+      </div>
+
+      {/* Group 4: Reminders */}
       {!isBuyout && (
         <div className="form-section" style={{ marginTop: 24 }}>
           <h3 className="section-title">续费提醒</h3>
@@ -246,9 +357,9 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
         </div>
       )}
 
-      {/* Group 4: Tags & Notes */}
+      {/* Group 5: Tags */}
       <div className="form-section" style={{ marginTop: 24 }}>
-        <h3 className="section-title">标签与备注</h3>
+        <h3 className="section-title">分类标签</h3>
         <div className="form-grid">
           <div className="field full">
             <label>选择标签</label>
@@ -278,9 +389,97 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
               ))}
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Group 6: Collapsible Value Evaluation */}
+      <div className="form-section" style={{ marginTop: 24 }}>
+        <button
+          type="button"
+          onClick={() => setShowEvaluation(!showEvaluation)}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            background: "none",
+            border: "none",
+            padding: 0,
+            font: "inherit",
+            fontWeight: 600,
+            color: "var(--body-text)",
+            cursor: "pointer",
+            width: "100%",
+            textAlign: "left"
+          }}
+        >
+          <Icon name={showEvaluation ? "arrow-down-s" : "arrow-right-s"} size="card" />
+          使用价值评估 (选填)
+        </button>
+        {showEvaluation && (
+          <div className="form-grid" style={{ marginTop: 12 }}>
+            <div className="field">
+              <label>使用频率</label>
+              <CustomSelect
+                name="usageFrequency"
+                value={usageFrequency}
+                onChange={setUsageFrequency}
+                options={[
+                  { value: "", label: "选择使用频率" },
+                  { value: "daily", label: "每天使用" },
+                  { value: "weekly", label: "每周使用" },
+                  { value: "monthly", label: "每月使用" },
+                  { value: "rarely", label: "偶尔使用" },
+                  { value: "unused", label: "闲置 / 未使用" }
+                ]}
+                className="full-width"
+              />
+            </div>
+            <div className="field">
+              <label>保留建议</label>
+              <CustomSelect
+                name="worthKeeping"
+                value={worthKeeping}
+                onChange={setWorthKeeping}
+                options={[
+                  { value: "", label: "选择建议保留" },
+                  { value: "keep", label: "建议保留" },
+                  { value: "observe", label: "观察中 / 待决定" },
+                  { value: "cancel", label: "建议取消" }
+                ]}
+                className="full-width"
+              />
+            </div>
+            <div className="field full">
+              <label>综合评分</label>
+              <div style={{ display: "flex", gap: 6, alignItems: "center", height: 38 }}>
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <button
+                    key={star}
+                    type="button"
+                    onClick={() => setValueRating(star === valueRating ? 0 : star)}
+                    style={{ background: "none", border: "none", padding: 4, cursor: "pointer", color: star <= valueRating ? "#faad14" : "#bfbfbf" }}
+                  >
+                    <Icon name={star <= valueRating ? "star-fill" : "star-line"} size={20} />
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Group 7: Notes (General memo) */}
+      <div className="form-section" style={{ marginTop: 24 }}>
+        <h3 className="section-title">备注备忘</h3>
+        <div className="form-grid">
           <div className="field full">
-            <label>备注</label>
-            <textarea className="textarea" name="notes" defaultValue={asset?.notes ?? ""} placeholder="例如账号绑定邮箱、授权码等补充信息..." />
+            <textarea
+              className="textarea"
+              name="notes"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="记录账号绑定邮箱、授权码等补充信息..."
+            />
           </div>
         </div>
       </div>
