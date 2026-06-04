@@ -32,7 +32,7 @@ export function TrendChartCard({ thisYearTrend, allTrend, currentHolding }: Tren
             type="button"
             className={`pill ${range === "year" ? "green" : ""}`}
             onClick={() => setRange("year")}
-            style={{ border: "none", cursor: "pointer", font: "inherit", background: "none", outline: "none" }}
+            style={{ border: "none", cursor: "pointer", font: "inherit", outline: "none" }}
           >
             今年
           </button>
@@ -40,7 +40,7 @@ export function TrendChartCard({ thisYearTrend, allTrend, currentHolding }: Tren
             type="button"
             className={`pill ${range === "all" ? "green" : ""}`}
             onClick={() => setRange("all")}
-            style={{ border: "none", cursor: "pointer", font: "inherit", background: "none", outline: "none" }}
+            style={{ border: "none", cursor: "pointer", font: "inherit", outline: "none" }}
           >
             全部
           </button>
