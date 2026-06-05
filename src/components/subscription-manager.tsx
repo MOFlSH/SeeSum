@@ -12,6 +12,10 @@ import type { Asset, Category, Location, Tag } from "@/lib/types";
 
 const SubscriptionDrawer = dynamic(() => import("@/components/subscription-drawer").then((mod) => mod.SubscriptionDrawer), { loading: () => null });
 
+function isCurrentRequest(isCurrent?: () => boolean) {
+  return isCurrent?.() ?? true;
+}
+
 function getSubscriptionProgress(asset: Asset) {
   if (asset.billingCycle === "ONE_TIME" || !asset.nextRenewalDate || !asset.purchaseDate) return null;
   
@@ -108,17 +112,17 @@ export function SubscriptionManager() {
     return () => window.clearTimeout(timer);
   }, [filters.search]);
 
-  async function load(signal?: AbortSignal) {
+  async function load(isCurrent?: () => boolean) {
     try {
       const query = new URLSearchParams({ subscription: "true", search: debouncedSearch, tagId: filters.tagId });
-      const assetRes = await fetch(`/api/assets?${query}`, { signal });
-      if (signal?.aborted) return;
-      setAssets(await assetRes.json());
+      const assetRes = await fetch(`/api/assets?${query}`);
+      if (!isCurrentRequest(isCurrent)) return;
+      const nextAssets = await assetRes.json();
+      if (!isCurrentRequest(isCurrent)) return;
+      setAssets(nextAssets);
       setLoading(false);
-    } catch (error: any) {
-      if (error?.name !== "AbortError") {
-        console.error(error);
-      }
+    } catch (error) {
+      console.error(error);
     }
   }
 
@@ -130,14 +134,10 @@ export function SubscriptionManager() {
   useEffect(() => { loadMeta(); }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
-    load(controller.signal);
+    let active = true;
+    load(() => active);
     return () => {
-      try {
-        controller.abort();
-      } catch (e) {
-        // Safe capture of synchronous abort exceptions in dev/overlay environments
-      }
+      active = false;
     };
   }, [debouncedSearch, filters.tagId]);
 

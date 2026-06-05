@@ -116,3 +116,18 @@ export type AddOn = {
 };
 export type Attachment = { id: string; fileName: string; filePath: string; fileType: string; fileSize: number; createdAt: string };
 export type Reminder = { id: string; title: string; type: string; date: string; status: string; asset?: Asset | null };
+
+export type TrashAssetRow = {
+  id: string;
+  assetCode: string;
+  name: string;
+  serialNumber?: string | null;
+  price: number;
+  status: "ACTIVE" | "RETIRED" | "SOLD" | "LOST";
+  deletedAt: string;
+  coverImage?: string | null;
+  isSubscription: boolean;
+  category?: Category | null;
+  location?: Location | null;
+  attachmentCount: number;
+};

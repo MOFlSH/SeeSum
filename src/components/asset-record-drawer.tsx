@@ -37,7 +37,7 @@ export function AssetRecordDrawer({ assetId, assetName, mode, initial, onClose, 
   const [saving, setSaving] = useState(false);
 
   const title = isMaintenance ? `${isEdit ? "编辑" : "添加"}维护记录` : `${isEdit ? "编辑" : "添加"}附加项`;
-  const subtitle = `为 ${assetName} ${isEdit ? "更新" : "添加一条"}${isMaintenance ? "维护记录" : "附加项"}`;
+  const subtitle = assetName;
   const formId = `asset-${mode}-form`;
   const chips = isMaintenance ? maintenanceTypes : addonTypes;
 
@@ -117,77 +117,188 @@ export function AssetRecordDrawer({ assetId, assetName, mode, initial, onClose, 
           </button>
         </header>
 
-        <form className="record-form" id={formId} onSubmit={submit}>
-          <div className="record-field full">
-            <label>{isMaintenance ? "维护类型" : "附加项类型"}</label>
-            <div className="record-chip-grid" role="radiogroup" aria-label={isMaintenance ? "维护类型" : "附加项类型"}>
-              {chips.map((item) => (
-                <button className={`record-chip ${type === item ? "active" : ""}`} key={item} onClick={() => setType(item)} type="button" role="radio" aria-checked={type === item}>
-                  {item}
-                </button>
-              ))}
-            </div>
-            {errors.type && <span className="record-error">{errors.type}</span>}
-          </div>
-
-          {!isMaintenance && (
-            <div className="record-field full">
-              <label>名称</label>
-              <input className="input" name="name" defaultValue={addon?.name ?? ""} placeholder="例如 MagSafe 保护套" />
-              {errors.name && <span className="record-error">{errors.name}</span>}
-            </div>
-          )}
-
-          <DatePicker
-            error={errors.date ?? errors.purchaseDate}
-            label={isMaintenance ? "维护日期" : "购买日期"}
-            name={isMaintenance ? "date" : "purchaseDate"}
-            onChange={setRecordDate}
-            value={recordDate}
-          />
-
-          <div className="record-field">
-            <label>{isMaintenance ? "费用" : "金额"}</label>
-            <div className="record-money-input">
-              <span>¥</span>
-              <input name={isMaintenance ? "cost" : "amount"} type="number" step="0.01" min="0" value={cost} onChange={(event) => onCostChange(event.target.value)} />
-            </div>
-            {(errors.cost || errors.amount) && <span className="record-error">{errors.cost ?? errors.amount}</span>}
-          </div>
-
-          <label className="record-checkbox full">
-            <input checked={includeInCost} onChange={(event) => setIncludeInCost(event.target.checked)} type="checkbox" />
-            <span>{isMaintenance ? "计入资产总投入成本" : "计入该资产总投入成本"}</span>
-          </label>
-
+        <form className="asset-drawer-form" id={formId} onSubmit={submit} style={{ flex: 1, overflowY: "auto", minHeight: 0, padding: "20px 24px" }}>
           {isMaintenance ? (
-            <div className="record-field full">
-              <label>服务商 / 地点</label>
-              <input className="input" name="provider" defaultValue={maintenance?.provider ?? ""} placeholder="例如 Apple Store / 家中" />
-            </div>
+            <>
+              {/* Group 1: 维护配置 */}
+              <div className="form-section">
+                <h3 className="section-title">
+                  <Icon name="tools" size="card" />
+                  维护配置
+                </h3>
+                <div className="form-grid">
+                  <div className="field full">
+                    <label>维护类型</label>
+                    <div className="addon-chip-grid" role="radiogroup" aria-label="维护类型">
+                      {chips.map((item) => (
+                        <button className={`addon-chip ${type === item ? "active" : ""}`} key={item} onClick={() => setType(item)} type="button" role="radio" aria-checked={type === item}>
+                          {item}
+                        </button>
+                      ))}
+                    </div>
+                    {errors.type && <span className="record-error">{errors.type}</span>}
+                  </div>
+                  <div className="field">
+                    <label>费用</label>
+                    <div className="record-money-input">
+                      <span>¥</span>
+                      <input name="cost" type="number" step="0.01" min="0" value={cost} onChange={(event) => onCostChange(event.target.value)} />
+                    </div>
+                    <span className="field-hint">支持小数，保存后会更新资产总投入成本。</span>
+                    {errors.cost && <span className="record-error">{errors.cost}</span>}
+                  </div>
+                  <div className="field full">
+                    <div className="seesum-switch-container full">
+                      <div className="seesum-switch-info">
+                        <span className="seesum-switch-title">计入资产总投入成本</span>
+                        <span className="seesum-switch-desc">开启后，该金额会计入资产总成本与日均成本计算。</span>
+                      </div>
+                      <label className="seesum-switch">
+                        <input checked={includeInCost} onChange={(event) => setIncludeInCost(event.target.checked)} type="checkbox" />
+                        <span className="seesum-switch-slider"></span>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Group 2: 维护明细 */}
+              <div className="form-section">
+                <h3 className="section-title">
+                  <Icon name="file-list-3" size="card" />
+                  维护明细
+                </h3>
+                <div className="form-grid">
+                  <DatePicker
+                    error={errors.date}
+                    label="维护日期"
+                    name="date"
+                    onChange={setRecordDate}
+                    value={recordDate}
+                  />
+                  <div className="field">
+                    <label>服务商 / 地点</label>
+                    <input className="input" name="provider" defaultValue={maintenance?.provider ?? ""} placeholder="例如 Apple Store / 家中" />
+                  </div>
+                  <div className="field full">
+                    <label>说明</label>
+                    <textarea className="textarea" name="description" defaultValue={maintenance?.description ?? ""} placeholder="补充记录背景、处理结果或使用感受" />
+                  </div>
+                </div>
+              </div>
+            </>
           ) : (
             <>
-              <div className="record-field">
-                <label>购买渠道</label>
-                <input className="input" name="purchaseChannel" defaultValue={addon?.purchaseChannel ?? ""} placeholder="例如 Apple Store" />
+              {/* Group 1: 基础配置 */}
+              <div className="form-section">
+                <h3 className="section-title">
+                  <Icon name="price-tag-3" size="card" />
+                  基础配置
+                </h3>
+                <div className="form-grid">
+                  <div className="field full">
+                    <label>附加项类型</label>
+                    <div className="addon-chip-grid" role="radiogroup" aria-label="附加项类型">
+                      {chips.map((item) => (
+                        <button className={`addon-chip ${type === item ? "active" : ""}`} key={item} onClick={() => setType(item)} type="button" role="radio" aria-checked={type === item}>
+                          {item}
+                        </button>
+                      ))}
+                    </div>
+                    {errors.type && <span className="record-error">{errors.type}</span>}
+                  </div>
+                  <div className="field full">
+                    <label>名称</label>
+                    <input className="input" name="name" defaultValue={addon?.name ?? ""} placeholder="例如 MagSafe 保护套" />
+                    {errors.name && <span className="record-error">{errors.name}</span>}
+                  </div>
+                </div>
               </div>
-              <div className="record-field">
-                <label>订单号</label>
-                <input className="input" name="orderNumber" defaultValue={addon?.orderNumber ?? ""} />
+
+              {/* Group 2: 采购财务 */}
+              <div className="form-section">
+                <h3 className="section-title">
+                  <Icon name="money-cny-box" size="card" />
+                  采购财务
+                </h3>
+                <div className="form-grid">
+                  <DatePicker
+                    error={errors.purchaseDate}
+                    label="购买日期"
+                    name="purchaseDate"
+                    onChange={setRecordDate}
+                    value={recordDate}
+                  />
+                  <div className="field">
+                    <label>金额</label>
+                    <div className="record-money-input">
+                      <span>¥</span>
+                      <input name="amount" type="number" step="0.01" min="0" value={cost} onChange={(event) => onCostChange(event.target.value)} />
+                    </div>
+                    <span className="field-hint">支持小数，保存后会更新资产总投入成本。</span>
+                    {errors.amount && <span className="record-error">{errors.amount}</span>}
+                  </div>
+                  <div className="field full">
+                    <div className="seesum-switch-container full">
+                      <div className="seesum-switch-info">
+                        <span className="seesum-switch-title">计入资产总投入成本</span>
+                        <span className="seesum-switch-desc">开启后，该金额会计入资产总成本与日均成本计算。</span>
+                      </div>
+                      <label className="seesum-switch">
+                        <input checked={includeInCost} onChange={(event) => setIncludeInCost(event.target.checked)} type="checkbox" />
+                        <span className="seesum-switch-slider"></span>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Group 3: 购买详情 */}
+              <div className="form-section">
+                <h3 className="section-title">
+                  <Icon name="shopping-cart-2" size="card" />
+                  购买详情
+                </h3>
+                <div className="form-grid">
+                  <div className="field">
+                    <label>购买渠道</label>
+                    <input className="input" name="purchaseChannel" defaultValue={addon?.purchaseChannel ?? ""} placeholder="例如 Apple Store" />
+                  </div>
+                  <div className="field">
+                    <label>订单号</label>
+                    <input className="input" name="orderNumber" defaultValue={addon?.orderNumber ?? ""} />
+                  </div>
+                </div>
+              </div>
+
+              {/* Group 4: 备注说明 */}
+              <div className="form-section">
+                <h3 className="section-title">
+                  <Icon name="chat-3" size="card" />
+                  备注说明
+                </h3>
+                <div className="form-grid">
+                  <div className="field full">
+                    <label>说明</label>
+                    <textarea className="textarea" name="description" defaultValue={addon?.description ?? ""} placeholder="补充记录背景、处理结果或使用感受" />
+                  </div>
+                </div>
               </div>
             </>
           )}
 
-          <div className="record-field full">
-            <label>说明</label>
-            <textarea className="textarea" name="description" defaultValue={(isMaintenance ? maintenance?.description : addon?.description) ?? ""} placeholder="补充记录背景、处理结果或使用感受" />
-          </div>
-
-          <div className="record-upload-placeholder full">
-            <Icon name="attachment-2" size="card" />
-            <div>
-              <strong>附件上传</strong>
-              <span>入口已预留，后续可关联发票、维修单或图片。</span>
+          {/* Group 5: 附件 */}
+          <div className="form-section">
+            <h3 className="section-title">
+              <Icon name="attachment-2" size="card" />
+              相关附件
+            </h3>
+            <div className="record-upload-placeholder full" style={{ opacity: 0.6, cursor: "not-allowed", backgroundColor: "#fbfcf7", borderStyle: "dashed" }}>
+              <Icon name="attachment-2" size="card" />
+              <div>
+                <strong>附件上传 (后续开放)</strong>
+                <span className="field-hint" style={{ marginTop: 2 }}>附件上传将在后续版本开放，可用于关联发票、订单截图或图片。</span>
+              </div>
             </div>
           </div>
 
@@ -226,10 +337,29 @@ export function AssetRecordControls({ assetId, assetName, mode, record }: { asse
     <>
       <div className="record-inline-actions">
         <button onClick={() => setEditing(true)} type="button">编辑</button>
-        <button disabled={busy} onClick={remove} type="button">删除</button>
+        <button className="danger" disabled={busy} onClick={remove} type="button">删除</button>
       </div>
       {editing && <AssetRecordDrawer assetId={assetId} assetName={assetName} mode={mode} initial={record} onClose={() => setEditing(false)} onSaved={(message) => { setToast(message); window.setTimeout(() => setToast(""), 1800); }} />}
       {toast && <div className="asset-toast">{toast}</div>}
+    </>
+  );
+}
+
+export function AddRecordButton({ assetId, assetName, mode }: { assetId: string; assetName: string; mode: RecordMode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button className="btn btn-compact" onClick={() => setOpen(true)} type="button">
+        <Icon name="add" size="tag" />添加{mode === "addon" ? "附加项" : "维护记录"}
+      </button>
+      {open && (
+        <AssetRecordDrawer
+          assetId={assetId}
+          assetName={assetName}
+          mode={mode}
+          onClose={() => setOpen(false)}
+        />
+      )}
     </>
   );
 }

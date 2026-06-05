@@ -16,6 +16,10 @@ import type { Asset, Category, Location, Tag } from "@/lib/types";
 const AssetDrawer = dynamic(() => import("@/components/asset-drawer").then((mod) => mod.AssetDrawer), { loading: () => null });
 const SubscriptionDrawer = dynamic(() => import("@/components/subscription-drawer").then((mod) => mod.SubscriptionDrawer), { loading: () => null });
 
+function isCurrentRequest(isCurrent?: () => boolean) {
+  return isCurrent?.() ?? true;
+}
+
 function getTargetProgress(asset: Asset) {
   if (!asset.purchaseDate) return null;
   const end = assetEndDate(asset);
@@ -127,20 +131,17 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
     return () => window.clearTimeout(timer);
   }, [filters.search]);
 
-  async function load(signal?: AbortSignal) {
+  async function load(isCurrent?: () => boolean) {
     try {
-      if (signal?.aborted) return;
       const query = new URLSearchParams({ deleted: String(deleted), subscription: String(subscription), ...filters, search: debouncedSearch });
-      const assetRes = await fetch(`/api/assets?${query}`, { signal });
-      if (signal?.aborted) return;
+      const assetRes = await fetch(`/api/assets?${query}`);
+      if (!isCurrentRequest(isCurrent)) return;
       const nextAssets = await assetRes.json();
-      if (signal?.aborted) return;
+      if (!isCurrentRequest(isCurrent)) return;
       setAssets(nextAssets);
       setLoading(false);
-    } catch (error: any) {
-      if (!signal?.aborted && error?.name !== "AbortError") {
-        console.error(error);
-      }
+    } catch (error) {
+      console.error(error);
     }
   }
 
@@ -152,14 +153,10 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
   useEffect(() => { loadMeta(); }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
-    load(controller.signal);
+    let active = true;
+    load(() => active);
     return () => {
-      try {
-        controller.abort();
-      } catch (e) {
-        // Safe capture of synchronous abort exceptions in dev/overlay environments
-      }
+      active = false;
     };
   }, [subscription, deleted, debouncedSearch, filters.categoryId, filters.status, filters.tagId, filters.locationId, filters.includeLocationChildren]);
 

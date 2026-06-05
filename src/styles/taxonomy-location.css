@@ -255,6 +255,10 @@
   padding: 20px;
 }
 
+.taxonomy-modal-overflow-visible {
+  overflow: visible;
+}
+
 .taxonomy-modal h2 {
   margin: 0;
 }

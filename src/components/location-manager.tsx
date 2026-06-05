@@ -435,7 +435,7 @@ export function LocationManager() {
 
       {moveAssets.length > 0 && (
         <div className="taxonomy-modal-backdrop">
-          <div className="taxonomy-modal">
+          <div className="taxonomy-modal taxonomy-modal-overflow-visible">
             <h2>移动资产</h2>
             <p>将 {moveAssets.length} 件资产移动到新的位置，也可以清空为未设置。</p>
             <label>移动到<LocationTreeSelect locations={data.locations} value={moveToLocationId} onChange={setMoveToLocationId} placeholder="清空为未设置" /></label>

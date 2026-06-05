@@ -40,7 +40,14 @@ export async function getDashboard() {
   );
   const highValueAssets = [...physicalAssets].sort((a, b) => b.price - a.price).slice(0, 5);
   const costRank = [...physicalAssets].sort((a, b) => dailyCost(b) - dailyCost(a)).slice(0, 5);
-  const recentAssets = [...assets].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, 6);
+  const recentAssets = [...assets].sort((a, b) => {
+    const dateA = a.purchaseDate ? a.purchaseDate.getTime() : 0;
+    const dateB = b.purchaseDate ? b.purchaseDate.getTime() : 0;
+    if (dateB !== dateA) {
+      return dateB - dateA;
+    }
+    return b.createdAt.getTime() - a.createdAt.getTime();
+  }).slice(0, 6);
   // 计算今年趋势 (仅展示今年已过去的月份)
   const currentYear = new Date().getFullYear();
   const currentMonth = new Date().getMonth(); // 0-indexed

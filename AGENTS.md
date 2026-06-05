@@ -6,14 +6,42 @@
 - 设计风格以桌面端为主：浅暖灰背景、白色卡片、低饱和森林绿、细边框、大圆角但不过度、弱阴影。
 - 避免高饱和颜色、强渐变、玻璃拟态、厚重阴影，以及传统后台管理系统风格。
 
-## 常用命令
+## 快速本地运行
 
-- 安装并初始化：`npm run setup`
-- 生成 Prisma Client：`npm run db:generate`
-- 初始化或补丁更新本地 SQLite 表结构：`npm run db:push`
-- 开发服务：`npm run dev -- --hostname 127.0.0.1 --port 3000`
-- 类型检查：`npx tsc --noEmit`
-- 生产构建：`npm run build`
+### 1. 安装依赖与环境初始化
+```bash
+npm run setup
+```
+该命令会自动安装全部 npm 依赖并初始化本地 SQLite 数据库。
+
+### 2. 初始化与更新表结构（当修改 Schema 时）
+```bash
+# 生成 Prisma Client
+npm run db:generate
+# 同步更新本地 SQLite 表结构
+npm run db:push
+```
+
+### 3. 本地开发服务器
+```bash
+npm run dev:open
+```
+启动脚本会使用 `9668` 端口，并自动打开：[http://127.0.0.1:9668](http://127.0.0.1:9668)
+
+也可以按系统直接运行根目录下的一键脚本：
+
+- Windows 双击：`start-seesum.cmd`
+- Windows 静默启动：双击 `start-seesum-silent.vbs`
+- PowerShell：`.\start-seesum.ps1`
+- macOS / Linux：`sh start-seesum.sh`
+
+### 4. 生产构建与类型检查
+```bash
+# 类型检查
+npx tsc --noEmit
+# 编译生产包
+npm run build
+```
 
 重要：不要在依赖已运行的 `next dev` 页面时直接执行 `npm run build`。构建会刷新 `.next`，可能让开发服务器当前引用的 CSS 资源路径失效，导致页面变成纯文字。如果发生这种情况，重启开发服务即可恢复。
 

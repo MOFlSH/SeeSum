@@ -23,8 +23,41 @@ export const billingCycleLabel: Record<string, string> = {
   CUSTOM: "自定义周期"
 };
 
+let serverCookies: (() => any) | undefined;
+if (typeof window === "undefined") {
+  try {
+    const headersModule = "next/headers";
+    serverCookies = require(headersModule).cookies;
+  } catch (e) {
+    // Fallback
+  }
+}
+
+function getCurrencyFormatPreference(): boolean {
+  if (typeof window === "undefined") {
+    if (serverCookies) {
+      try {
+        const cookieStore = serverCookies();
+        const val = cookieStore.get("seesum_currency_rounding")?.value;
+        return val === "true";
+      } catch (e) {
+        return false;
+      }
+    }
+    return false;
+  } else {
+    const match = document.cookie.match(/(?:^|; )seesum_currency_rounding=([^;]*)/);
+    return match ? match[1] === "true" : false;
+  }
+}
+
 export function currency(value?: number | null) {
-  return new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY", maximumFractionDigits: 0 }).format(value ?? 0);
+  const round = getCurrencyFormatPreference();
+  if (round) {
+    return new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY", maximumFractionDigits: 0 }).format(value ?? 0);
+  } else {
+    return new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY", minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(value ?? 0);
+  }
 }
 
 export function dateText(value?: string | Date | null) {

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AssetCover } from "@/components/asset-cover";
 import { AssetDetailActions } from "@/components/asset-detail-actions";
-import { AssetRecordControls } from "@/components/asset-record-drawer";
+import { AssetRecordControls, AddRecordButton } from "@/components/asset-record-drawer";
 import { AttachmentDeleteButton } from "@/components/attachment-delete-button";
 import { DailyCostAnalysisSection } from "@/components/daily-cost-analysis";
 import { Icon } from "@/components/icon";
@@ -239,30 +239,38 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
       <div className="asset-section-head">
         <div>
           <span className="eyebrow">Add-ons</span>
-          <h2>附加项</h2>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <h2>附加项</h2>
+            <AddRecordButton assetId={asset.id} assetName={asset.name} mode="addon" />
+          </div>
         </div>
         <div className="record-summary-row">
           <span className="pill">全部 {currency(addOnTotalCost)}</span>
           <span className="pill green">已计入 {currency(addOnCost)}</span>
+          <span className="pill gray">未计入 {currency(addOnTotalCost - addOnCost)}</span>
         </div>
       </div>
-      <div className="asset-timeline">
+      <div className="asset-timeline" style={{ display: "block" }}>
         {asset.addOns.map((item, index) => (
-          <div className="record-list-item" key={item.id}>
-            <div className="record-list-main">
-              <div className="record-list-title">
-                <strong>{item.name}</strong>
-                <span className={`record-cost-badge ${item.includeInCost ? "counted" : ""}`}>{item.includeInCost ? "计入成本" : "未计入成本"}</span>
-              </div>
-              <div className="record-list-meta">
+          <div className="addon-list-item" key={item.id}>
+            <div className="addon-info-left">
+              <strong className="addon-name">{item.name}</strong>
+              <div className="addon-meta-text">
                 {item.type && <span>{item.type}</span>}
-                <span>{safeDate(item.purchaseDate)}</span>
-                <span>{currency(item.amount)}</span>
                 {item.purchaseChannel && <span>{item.purchaseChannel}</span>}
+                <span>{safeDate(item.purchaseDate)}</span>
               </div>
-              {item.description && <p>{item.description}</p>}
+              {item.description && <p className="addon-description">{item.description}</p>}
             </div>
-            <AssetRecordControls assetId={asset.id} assetName={asset.name} mode="addon" record={addonClientRecords[index]} />
+            <div className="addon-cost-right">
+              <div className="addon-amount">{currency(item.amount)}</div>
+              <span className={`pill ${item.includeInCost ? "green" : "gray"}`}>
+                {item.includeInCost ? "计入成本" : "不计入成本"}
+              </span>
+            </div>
+            <div className="addon-actions">
+              <AssetRecordControls assetId={asset.id} assetName={asset.name} mode="addon" record={addonClientRecords[index]} />
+            </div>
           </div>
         ))}
         {asset.addOns.length === 0 && <div className="empty">暂无附加项</div>}

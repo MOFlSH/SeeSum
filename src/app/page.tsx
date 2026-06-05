@@ -90,10 +90,10 @@ export default async function DashboardPage() {
                   <AssetCover src={asset.coverImage} name={asset.name} categoryName={asset.category?.name} size="thumb" />
                   <span>
                     <strong>{asset.name}</strong>
-                    <span className="mono">{asset.assetCode}</span>
+                    <span className="muted">{asset.category?.name ?? "未分类"}</span>
                   </span>
                   <span>
-                    <span className="pill">{statusLabel[asset.status]}</span>
+                    <span className="pill green">{statusLabel[asset.status]}</span>
                     <strong>{currency(asset.price)}</strong>
                   </span>
                 </Link>

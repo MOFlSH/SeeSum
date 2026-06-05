@@ -1,5 +1,5 @@
-import { AssetManager } from "@/components/asset-manager";
+import { TrashManager } from "@/components/trash-manager";
 
 export default function TrashPage() {
-  return <AssetManager deleted />;
+  return <TrashManager />;
 }
