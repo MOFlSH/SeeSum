@@ -18,6 +18,11 @@ function compactNumber(value: number) {
   return `${value}`;
 }
 
+function currencyTooltip(value: number | string, name?: string | number) {
+  const label = name === "value" ? "金额" : name;
+  return [currency(Number(value)), label];
+}
+
 export function ValueTrend({ data }: { data: { name: string; value: number }[] }) {
   return (
     <ResponsiveContainer width="100%" height={248}>
@@ -31,7 +36,7 @@ export function ValueTrend({ data }: { data: { name: string; value: number }[] }
         <CartesianGrid stroke="rgba(28, 58, 19, 0.07)" strokeDasharray="4 8" vertical={false} />
         <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fill: "#8a927f", fontSize: 12 }} minTickGap={40} />
         <YAxis tickLine={false} axisLine={false} tick={{ fill: "#8a927f", fontSize: 12 }} tickFormatter={(value) => compactNumber(Number(value))} width={64} />
-        <Tooltip contentStyle={tooltipStyle} formatter={(value: number) => [currency(value)]} />
+        <Tooltip contentStyle={tooltipStyle} formatter={currencyTooltip} />
         <Area type="monotone" dataKey="value" stroke="#6f8f62" strokeWidth={3} fill="url(#valueTrendWash)" />
       </AreaChart>
     </ResponsiveContainer>
@@ -51,7 +56,7 @@ export function SoftAreaChart({ data, dataKey = "value", height = 280 }: { data:
         <CartesianGrid stroke="rgba(31, 59, 25, 0.07)" strokeDasharray="5 9" vertical={false} />
         <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fill: "#9ea594", fontSize: 12 }} />
         <YAxis tickLine={false} axisLine={false} tick={{ fill: "#9ea594", fontSize: 12 }} tickFormatter={(value) => compactNumber(Number(value))} width={64} />
-        <Tooltip contentStyle={tooltipStyle} />
+        <Tooltip contentStyle={tooltipStyle} formatter={currencyTooltip} />
         <Area type="monotone" dataKey={dataKey} stroke="#6f8f62" strokeWidth={3} fill={`url(#softArea-${dataKey})`} />
       </AreaChart>
     </ResponsiveContainer>
@@ -65,7 +70,7 @@ export function SoftBarChart({ data, dataKey = "value", height = 260 }: { data: 
         <CartesianGrid stroke="rgba(31, 59, 25, 0.07)" strokeDasharray="5 9" vertical={false} />
         <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fill: "#9ea594", fontSize: 12 }} />
         <YAxis tickLine={false} axisLine={false} tick={{ fill: "#9ea594", fontSize: 12 }} tickFormatter={(value) => compactNumber(Number(value))} width={64} />
-        <Tooltip contentStyle={tooltipStyle} />
+        <Tooltip contentStyle={tooltipStyle} formatter={currencyTooltip} />
         <Bar dataKey={dataKey} fill="#7fa36f" radius={[12, 12, 0, 0]} />
       </BarChart>
     </ResponsiveContainer>
@@ -93,7 +98,7 @@ export function StackedStatusChart({ data }: { data: Record<string, string | num
         <CartesianGrid stroke="rgba(31, 59, 25, 0.07)" strokeDasharray="5 9" vertical={false} />
         <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fill: "#9ea594", fontSize: 12 }} />
         <YAxis tickLine={false} axisLine={false} tick={{ fill: "#9ea594", fontSize: 12 }} tickFormatter={(value) => compactNumber(Number(value))} width={64} />
-        <Tooltip contentStyle={tooltipStyle} />
+        <Tooltip contentStyle={tooltipStyle} formatter={currencyTooltip} />
         <Legend iconType="circle" wrapperStyle={{ color: "#737a6d", fontSize: 12 }} />
         <Area type="monotone" dataKey="active" name="服役中" stackId="status" stroke="#6f8f62" strokeWidth={3} fill="url(#activeStatus)" />
         <Area type="monotone" dataKey="retired" name="已退役" stackId="status" stroke="#f0c94b" strokeWidth={3} fill="url(#retiredStatus)" />
@@ -110,7 +115,7 @@ export function CategoryPie({ data }: { data: { name: string; value: number }[] 
         <Pie data={data} dataKey="value" nameKey="name" innerRadius={62} outerRadius={92} paddingAngle={4}>
           {data.map((_, index) => <Cell key={index} fill={colors[index % colors.length]} />)}
         </Pie>
-        <Tooltip contentStyle={tooltipStyle} formatter={(value: number) => [currency(value)]} />
+        <Tooltip contentStyle={tooltipStyle} formatter={currencyTooltip} />
         <Legend verticalAlign="middle" align="right" layout="vertical" iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, color: "#6f7669", paddingLeft: 12 }} />
       </PieChart>
     </ResponsiveContainer>
@@ -124,7 +129,7 @@ export function RankBar({ data }: { data: { name: string; value: number }[] }) {
         <CartesianGrid stroke="rgba(28, 58, 19, 0.07)" strokeDasharray="4 8" />
         <XAxis type="number" hide />
         <YAxis dataKey="name" type="category" tickLine={false} axisLine={false} width={96} />
-        <Tooltip />
+        <Tooltip formatter={currencyTooltip} />
         <Bar dataKey="value" fill="#8fa889" radius={[0, 10, 10, 0]} />
       </BarChart>
     </ResponsiveContainer>

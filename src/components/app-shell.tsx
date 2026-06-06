@@ -7,6 +7,7 @@ import { Icon } from "@/components/icon";
 const nav = [
   { href: "/", label: "资产总览", icon: "home-5" },
   { href: "/assets", label: "所有资产", icon: "box-3" },
+  { href: "/timeline", label: "资产时间线", icon: "time" },
   { href: "/subscriptions", label: "订阅服务", icon: "repeat-2" },
   { href: "/reminders", label: "提醒中心", icon: "notification-3" },
   { href: "/insights", label: "趋势分析", icon: "line-chart" },

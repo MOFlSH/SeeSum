@@ -119,7 +119,7 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
       if (!res.ok) {
         throw new Error("删除失败");
       }
-      showToast("订阅服务已物理删除");
+      showToast("订阅服务已移至回收站");
       router.push("/subscriptions");
       router.refresh();
     } catch (e: any) {
@@ -760,19 +760,19 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
         />
       )}
 
-      {/* Confirm physically deleting dialog */}
+      {/* Confirm moving subscription to trash */}
       {deleteOpen && (
         <div className="confirm-dialog-backdrop" onMouseDown={() => setDeleteOpen(false)}>
           <section className="confirm-dialog" onMouseDown={(e) => e.stopPropagation()} role="alertdialog" aria-modal="true" aria-label="确认删除">
             <div className="confirm-dialog-icon"><Icon name="delete-bin-6" size={22} /></div>
             <div className="confirm-dialog-copy">
-              <span className="eyebrow">Delete Permanently</span>
-              <h2>物理删除订阅？</h2>
-              <p>确认要将「{subscription.name}」彻底删除吗？这会直接从数据库中移除此记录及其所有扣费账单流水，不可撤销！</p>
+              <span className="eyebrow">Move to Trash</span>
+              <h2>删除订阅服务？</h2>
+              <p>「{subscription.name}」会移至回收站，稍后仍可恢复。相关扣费账单、附件和记录不会立即永久删除。</p>
             </div>
             <div className="confirm-dialog-actions">
               <button className="btn secondary" onClick={() => setDeleteOpen(false)} type="button">取消</button>
-              <button className="btn danger" onClick={deleteSubscription} type="button">确认物理删除</button>
+              <button className="btn danger" onClick={deleteSubscription} type="button">移至回收站</button>
             </div>
           </section>
         </div>

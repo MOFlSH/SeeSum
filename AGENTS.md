@@ -97,6 +97,7 @@ npm run build
 - 全局样式位于 `src/app/globals.css`。
 - 新增样式尽量使用功能域前缀，避免影响已有页面。
 - 优先复用已有基础类：`.card`、`.btn`、`.pill`、`.input`、`.select`、`.textarea`。
+- 页面筛选栏和表单中的下拉选择不要直接使用原生 `<select>`，优先使用 `src/components/custom-select.tsx` 中的 `CustomSelect`，保持 SeeSum 的自定义下拉菜单样式与交互一致。
 - 新 UI 应保持克制、紧凑、层级清晰，不要堆叠大块表单式卡片。
 - 响应式以桌面端为主：宽屏可使用两栏布局，窄屏自动单栏。
 

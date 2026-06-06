@@ -1,4 +1,5 @@
-import { endDateForStatus } from "@/lib/date";
+import { endDateForStatus, inclusiveDays } from "@/lib/date";
+import { netCostAfterSale } from "@/lib/cost-utils";
 
 export const statusLabel: Record<string, string> = {
   ACTIVE: "服役中",
@@ -76,8 +77,12 @@ export function assetEndDate(asset: { status: string; soldDate?: Date | string |
   return endDateForStatus(asset);
 }
 
-export function dailyCost(asset: { price: number; purchaseDate?: Date | string | null; status: string; soldDate?: Date | string | null; soldPrice?: number | null; retiredDate?: Date | string | null; lostDate?: Date | string | null }) {
+export function dailyCost(asset: { price: number; totalCost?: number; purchaseDate?: Date | string | null; status: string; soldDate?: Date | string | null; soldPrice?: number | null; retiredDate?: Date | string | null; lostDate?: Date | string | null }) {
   const end = assetEndDate(asset);
-  const base = asset.status === "SOLD" ? asset.price - (asset.soldPrice ?? 0) : asset.price;
-  return base / daysBetween(asset.purchaseDate, end);
+  const base = netCostAfterSale({
+    totalCost: asset.totalCost ?? asset.price,
+    status: asset.status,
+    soldPrice: asset.soldPrice
+  });
+  return base / inclusiveDays(asset.purchaseDate, end);
 }

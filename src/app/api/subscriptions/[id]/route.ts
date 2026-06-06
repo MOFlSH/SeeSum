@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { SubscriptionService } from "@/lib/subscription-service";
-import { prisma } from "@/lib/prisma";
+import { softDeleteSubscription } from "@/lib/subscription-trash";
 
 export async function GET(_: Request, context: { params: Promise<{ id: string }> }) {
   try {
@@ -29,12 +29,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
 export async function DELETE(_: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await context.params;
-    await prisma.asset.delete({
-      where: {
-        id,
-        isSubscription: true,
-      },
-    });
+    await softDeleteSubscription(id);
     return NextResponse.json({ success: true });
   } catch (error: any) {
     return NextResponse.json({ error: error.message || "Internal Server Error" }, { status: 500 });

@@ -36,7 +36,7 @@ export default async function DashboardPage() {
             <div className="overview-secondary-grid">
               <div>
                 <span>当前日均成本</span>
-                <strong>{currency(data.metrics.activeDailyCost)} / 天</strong>
+                <strong>{currency(data.metrics.activeDailyCost)}</strong>
               </div>
               <div>
                 <span>累计购入金额</span>
@@ -83,7 +83,14 @@ export default async function DashboardPage() {
 
         <div className="grid cols-2">
           <div className="card asset-list-card">
-            <h2>最近新增资产</h2>
+            <div className="section-title-row">
+              <h2>最近新增资产</h2>
+              <Link className="section-link" href="/timeline">
+                <Icon name="time" size="tag" />
+                查看时间线
+                <Icon name="arrow-right-s" size="tag" />
+              </Link>
+            </div>
             <div className="list">
               {data.recentAssets.map((asset) => (
                 <Link className="soft-asset-row" href={`/assets/${asset.id}`} key={asset.id}>

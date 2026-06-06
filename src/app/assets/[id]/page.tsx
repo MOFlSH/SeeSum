@@ -6,6 +6,7 @@ import { AssetRecordControls, AddRecordButton } from "@/components/asset-record-
 import { AttachmentDeleteButton } from "@/components/attachment-delete-button";
 import { DailyCostAnalysisSection } from "@/components/daily-cost-analysis";
 import { Icon } from "@/components/icon";
+import { netCostAfterSale, totalInvestedCost } from "@/lib/cost-utils";
 import { analysisEndDate, targetDailyCostFromGoal } from "@/lib/daily-cost-analysis";
 import { inclusiveDays } from "@/lib/date";
 import { locationFullPath } from "@/lib/locations";
@@ -99,16 +100,25 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
   const addOnCost = asset.addOns.filter((item) => item.includeInCost).reduce((sum, item) => sum + item.amount, 0);
   const maintenanceTotalCost = asset.maintenanceRecords.reduce((sum, item) => sum + item.cost, 0);
   const maintenanceCost = asset.maintenanceRecords.filter((item) => item.includeInCost).reduce((sum, item) => sum + item.cost, 0);
-  const totalCost = asset.price + addOnCost + maintenanceCost;
-  const realCost = asset.status === "SOLD" ? totalCost - (asset.soldPrice ?? 0) : totalCost;
+  const totalCost = totalInvestedCost({
+    price: asset.price,
+    addOns: asset.addOns,
+    maintenanceRecords: asset.maintenanceRecords
+  });
+  const realCost = netCostAfterSale({
+    totalCost,
+    status: asset.status,
+    soldPrice: asset.soldPrice
+  });
+  const dailyCostBasis = asset.status === "SOLD" ? realCost : totalCost;
   const heldDays = inclusiveDays(asset.purchaseDate, analysisEndDate(asset));
-  const dailyAverage = totalCost / heldDays;
+  const dailyAverage = dailyCostBasis / heldDays;
   const targetDailyCost = targetDailyCostFromGoal({
     targetType: asset.targetType,
     targetValue: asset.targetValue,
     targetUnit: asset.targetUnit,
     targetDailyCost: asset.targetDailyCost === null ? null : Number(asset.targetDailyCost),
-    totalCost
+    totalCost: dailyCostBasis
   });
   const warrantyValue = isSubscription ? remainingText(asset.nextRenewalDate) : warrantyText(asset.warrantyExpireDate);
   const warrantyLabel = isSubscription ? "续费剩余" : "保修剩余";
@@ -194,7 +204,7 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
       soldDate={asset.soldDate}
       status={asset.status}
       targetDailyCost={targetDailyCost}
-      totalCost={totalCost}
+      totalCost={dailyCostBasis}
     />
   );
 
@@ -362,12 +372,12 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
         <div className="card metric-card">
           <div className="metric-label">日均成本</div>
           <div className="metric-value">{currency(dailyAverage)}</div>
-          <p>{asset.status === "ACTIVE" ? "服役中持续计算" : "按当前状态计算"}</p>
+          <p>{asset.status === "SOLD" ? "按真实成本与持有期计算" : asset.status === "ACTIVE" ? "服役中持续计算" : "按当前状态计算"}</p>
         </div>
         <div className="card metric-card">
           <div className="metric-label">持有天数</div>
           <div className="metric-value">{heldDays}<span> 天</span></div>
-          <p>自 {safeDate(asset.purchaseDate)} 起</p>
+          <p>{asset.status === "SOLD" && asset.soldDate ? `${safeDate(asset.purchaseDate)} - ${safeDate(asset.soldDate)}` : `自 ${safeDate(asset.purchaseDate)} 起`}</p>
         </div>
         <div className="card metric-card">
           <div className="metric-label">{warrantyLabel}</div>

@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { SoftAreaChart, SoftBarChart, StackedStatusChart } from "@/components/charts";
 import { Icon } from "@/components/icon";
+import { currentAssetAmount } from "@/lib/cost-utils";
 import { currency, dailyCost, daysBetween } from "@/lib/format";
 
 type InsightAsset = {
@@ -71,11 +72,7 @@ export function InsightsClient({ assets }: { assets: InsightAsset[] }) {
     const rangeStart = activeRange.days ? addDays(new Date(), -activeRange.days) : null;
     const inRange = (asset: InsightAsset) => !rangeStart || (asset.purchaseDate && new Date(asset.purchaseDate) >= rangeStart);
     const shownAssets = assets.filter((asset) => !rangeStart || inRange(asset));
-    const currentHolding = assets.reduce((sum, asset) => {
-      if (asset.status === "LOST") return sum;
-      if (asset.status === "SOLD") return sum + (asset.soldPrice ?? 0);
-      return sum + asset.price;
-    }, 0);
+    const currentHolding = assets.reduce((sum, asset) => sum + currentAssetAmount(asset), 0);
     const activeDailyCost = assets.filter((asset) => asset.status !== "LOST").reduce((sum, asset) => sum + dailyCost(asset), 0);
     const purchaseTotal = shownAssets.reduce((sum, asset) => sum + asset.price, 0);
     const valueTrend = points.map((date) => ({

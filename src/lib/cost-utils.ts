@@ -24,3 +24,21 @@ export function totalInvestedCost(input: {
   const maintenanceCost = (input.maintenanceRecords ?? []).filter((item) => item.includeInCost).reduce((sum, item) => sum + item.cost, 0);
   return input.price + addOnCost + maintenanceCost;
 }
+
+export function netCostAfterSale(input: {
+  totalCost: number;
+  status: string;
+  soldPrice?: number | null;
+}) {
+  if (input.status !== "SOLD") return input.totalCost;
+  return input.totalCost - (input.soldPrice ?? 0);
+}
+
+export function currentAssetAmount(input: {
+  status: string;
+  price: number;
+  soldPrice?: number | null;
+}) {
+  if (input.status === "SOLD" || input.status === "LOST") return 0;
+  return input.price;
+}

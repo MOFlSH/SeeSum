@@ -8,6 +8,8 @@ import { Icon } from "@/components/icon";
 import { LocationTreeSelect } from "@/components/location-tree-select";
 import { CustomSelect } from "@/components/custom-select";
 import { Skeleton } from "@/components/skeleton";
+import { assetSortOptions, groupAssetsByCategory, sortAssets, type AssetSortKey } from "@/lib/asset-sort";
+import { currentAssetAmount } from "@/lib/cost-utils";
 import { targetDailyCostFromGoal } from "@/lib/daily-cost-analysis";
 import { inclusiveDays } from "@/lib/date";
 import { currency, dailyCost, dateText, statusLabel, daysBetween, assetEndDate } from "@/lib/format";
@@ -53,7 +55,8 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
   const [view, setView] = useState<"card" | "list">("card");
   const [editing, setEditing] = useState<Asset | null>(null);
   const [open, setOpen] = useState(false);
-  const [filters, setFilters] = useState({ search: "", categoryId: "", status: "", tagId: "", locationId: "", includeLocationChildren: "true" });
+  const [filters, setFilters] = useState({ search: "", categoryId: "", status: "", tagId: "", locationId: "" });
+  const [sortKey, setSortKey] = useState<AssetSortKey>("purchase-desc");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [activeMenuAssetId, setActiveMenuAssetId] = useState<string | null>(null);
   const [menuPosition, setMenuPosition] = useState<{ x: number, y: number; alignRight: boolean; alignBottom: boolean } | null>(null);
@@ -120,7 +123,6 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
       categoryId: params.get("categoryId") ?? current.categoryId,
       tagId: params.get("tagId") ?? current.tagId,
       locationId: params.get("locationId") ?? current.locationId,
-      includeLocationChildren: params.get("includeLocationChildren") ?? current.includeLocationChildren,
       status: params.get("status") ?? current.status,
       search: params.get("search") ?? current.search
     }));
@@ -158,13 +160,24 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
     return () => {
       active = false;
     };
-  }, [subscription, deleted, debouncedSearch, filters.categoryId, filters.status, filters.tagId, filters.locationId, filters.includeLocationChildren]);
+  }, [subscription, deleted, debouncedSearch, filters.categoryId, filters.status, filters.tagId, filters.locationId]);
 
   const title = deleted ? "回收站" : subscription ? "订阅服务" : "所有资产";
   const summary = useMemo(() => ({
-    amount: assets.reduce((sum, asset) => sum + (asset.status === "SOLD" ? (asset.soldPrice ?? 0) : asset.price), 0),
+    amount: assets.reduce((sum, asset) => sum + currentAssetAmount(asset), 0),
     daily: assets.reduce((sum, asset) => sum + dailyCost(asset), 0)
   }), [assets]);
+  const sortedAssets = useMemo(() => sortAssets(assets, sortKey), [assets, sortKey]);
+  const groupedAssets = useMemo(() => groupAssetsByCategory(assets), [assets]);
+  const groupedView = sortKey === "category";
+  const cardItems = useMemo(() => groupedView
+    ? groupedAssets.flatMap((group) => [
+      { kind: "group" as const, id: group.id, name: group.name, count: group.assets.length },
+      ...group.assets.map((asset) => ({ kind: "asset" as const, asset }))
+    ])
+    : sortedAssets.map((asset) => ({ kind: "asset" as const, asset })),
+    [groupedAssets, groupedView, sortedAssets]);
+  const tableItems = cardItems;
 
   const activeCount = useMemo(() => assets.filter(a => a.status === "ACTIVE").length, [assets]);
   const retiredCount = useMemo(() => assets.filter(a => a.status === "RETIRED").length, [assets]);
@@ -209,7 +222,7 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
       <div className="overview-bar-card">
         <div className="overview-bar-main">
           <div className="overview-bar-main-stat">
-            <span className="overview-bar-label">金额合计</span>
+            <span className="overview-bar-label">当前资产金额</span>
             <strong className="overview-bar-number">{currency(summary.amount)}</strong>
           </div>
           <div className="overview-bar-secondary">
@@ -300,15 +313,11 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
             allowEmpty
             className="location-select"
           />
-          <label className="asset-location-children-toggle">
-            <input
-              type="checkbox"
-              checked={filters.includeLocationChildren !== "false"}
-              onChange={(event) => setFilters({ ...filters, includeLocationChildren: event.target.checked ? "true" : "false" })}
-              disabled={!filters.locationId}
-            />
-            包含子位置
-          </label>
+          <CustomSelect
+            value={sortKey}
+            onChange={(val) => setSortKey(val as AssetSortKey)}
+            options={assetSortOptions}
+          />
           <div className="segmented-control">
             <button 
               className={`segmented-btn ${view === "card" ? "active" : ""}`} 
@@ -330,7 +339,16 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
 
       {view === "card" ? (
         <div className="asset-grid">
-          {assets.map((asset) => {
+          {cardItems.map((item) => {
+            if (item.kind === "group") {
+              return (
+                <div className="asset-group-heading" key={`group-${item.id}`}>
+                  <strong>{item.name}</strong>
+                  <span>{item.count} 件</span>
+                </div>
+              );
+            }
+            const { asset } = item;
             const targetProgress = getTargetProgress(asset);
             const totalDays = daysBetween(asset.purchaseDate, assetEndDate(asset));
             
@@ -484,23 +502,36 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
           <table className="table">
             <thead><tr><th>资产</th><th>分类</th><th>状态</th><th>价格</th><th>购买日期</th><th>位置</th><th>日均</th><th>操作</th></tr></thead>
             <tbody>
-              {assets.map((asset) => (
-                <tr key={asset.id}>
-                  <td>
-                    <div className="asset-table-title">
-                      <Link href={`/assets/${asset.id}`}><AssetCover src={asset.coverImage} name={asset.name} categoryName={asset.category?.name} size="thumb" /></Link>
-                      <span><Link href={`/assets/${asset.id}`}>{asset.name}</Link><div className="mono">{asset.assetCode}</div></span>
-                    </div>
-                  </td>
-                  <td>{asset.category?.name ?? "-"}</td>
-                  <td><span className="pill">{statusLabel[asset.status]}</span></td>
-                  <td>{currency(asset.price)}</td>
-                  <td>{dateText(asset.purchaseDate)}</td>
-                  <td>{asset.location?.name ?? "-"}</td>
-                  <td>{currency(dailyCost(asset))}</td>
-                  <td><button className="btn secondary" onClick={() => deleted ? patchAsset(asset, "restore") : (setEditing(asset), setOpen(true))}>{deleted ? "恢复" : "编辑"}</button></td>
-                </tr>
-              ))}
+              {tableItems.map((item) => {
+                if (item.kind === "group") {
+                  return (
+                    <tr className="asset-table-group-row" key={`table-group-${item.id}`}>
+                      <td colSpan={8}>
+                        <strong>{item.name}</strong>
+                        <span>{item.count} 件</span>
+                      </td>
+                    </tr>
+                  );
+                }
+                const { asset } = item;
+                return (
+                  <tr key={asset.id}>
+                    <td>
+                      <div className="asset-table-title">
+                        <Link href={`/assets/${asset.id}`}><AssetCover src={asset.coverImage} name={asset.name} categoryName={asset.category?.name} size="thumb" /></Link>
+                        <span><Link href={`/assets/${asset.id}`}>{asset.name}</Link><div className="mono">{asset.assetCode}</div></span>
+                      </div>
+                    </td>
+                    <td>{asset.category?.name ?? "-"}</td>
+                    <td><span className="pill">{statusLabel[asset.status]}</span></td>
+                    <td>{currency(asset.price)}</td>
+                    <td>{dateText(asset.purchaseDate)}</td>
+                    <td>{asset.location?.name ?? "-"}</td>
+                    <td>{currency(dailyCost(asset))}</td>
+                    <td><button className="btn secondary" onClick={() => deleted ? patchAsset(asset, "restore") : (setEditing(asset), setOpen(true))}>{deleted ? "恢复" : "编辑"}</button></td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

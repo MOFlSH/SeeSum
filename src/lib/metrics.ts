@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { dailyCost } from "@/lib/format";
+import { currentAssetAmount } from "@/lib/cost-utils";
 
 export async function getDashboard() {
   const assets = await prisma.asset.findMany({
@@ -14,11 +15,7 @@ export async function getDashboard() {
   });
   const subscriptions = assets.filter((asset) => asset.isSubscription);
   const physicalAssets = assets.filter((asset) => !asset.isSubscription);
-  const currentHolding = physicalAssets.reduce((sum, asset) => {
-    if (asset.status === "LOST") return sum;
-    if (asset.status === "SOLD") return sum + (asset.soldPrice ?? 0);
-    return sum + asset.price;
-  }, 0);
+  const currentHolding = physicalAssets.reduce((sum, asset) => sum + currentAssetAmount(asset), 0);
   const cumulativePurchase = assets.reduce((sum, asset) => sum + asset.price, 0);
   const activeDailyCost = physicalAssets.filter((asset) => asset.status !== "LOST").reduce((sum, asset) => sum + dailyCost(asset), 0);
   const annualSubscription = subscriptions.reduce((sum, asset) => {

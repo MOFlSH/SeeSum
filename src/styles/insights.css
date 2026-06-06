@@ -123,7 +123,7 @@
 
 .overview-main {
   display: grid;
-  grid-template-columns: minmax(280px, 1fr) minmax(320px, 0.9fr);
+  grid-template-columns: minmax(280px, 1fr) minmax(420px, 0.9fr);
   gap: 28px;
   align-items: end;
   padding-bottom: 24px;
@@ -142,7 +142,7 @@
 
 .overview-secondary-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(126px, 1fr));
   gap: 12px;
 }
 
@@ -167,6 +167,7 @@
   font-size: 18px;
   line-height: 24px;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .status-strip {
