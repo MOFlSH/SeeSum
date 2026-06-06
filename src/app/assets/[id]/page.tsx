@@ -203,30 +203,37 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
       <div className="asset-section-head">
         <div>
           <span className="eyebrow">Timeline</span>
-          <h2>维护记录</h2>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <h2>维护记录</h2>
+            <AddRecordButton assetId={asset.id} assetName={asset.name} mode="maintenance" />
+          </div>
         </div>
         <div className="record-summary-row">
-          <span className="pill">{asset.maintenanceRecords.length} 次</span>
-          <span className="pill">总费用 {currency(maintenanceTotalCost)}</span>
+          <span className="pill">全部 {currency(maintenanceTotalCost)}</span>
           <span className="pill green">已计入 {currency(maintenanceCost)}</span>
+          <span className="pill gray">未计入 {currency(maintenanceTotalCost - maintenanceCost)}</span>
         </div>
       </div>
-      <div className="asset-timeline">
+      <div className="asset-timeline" style={{ display: "block" }}>
         {asset.maintenanceRecords.map((item, index) => (
-          <div className="record-list-item" key={item.id}>
-            <div className="record-list-main">
-              <div className="record-list-title">
-                <strong>{item.type}</strong>
-                <span className={`record-cost-badge ${item.includeInCost ? "counted" : ""}`}>{item.includeInCost ? "计入成本" : "未计入成本"}</span>
-              </div>
-              <div className="record-list-meta">
-                <span>{dateText(item.date)}</span>
+          <div className="addon-list-item" key={item.id}>
+            <div className="addon-info-left">
+              <strong className="addon-name">{item.type}</strong>
+              <div className="addon-meta-text">
                 {item.provider && <span>{item.provider}</span>}
-                {item.cost > 0 && <span>{currency(item.cost)}</span>}
+                <span>{safeDate(item.date)}</span>
               </div>
-              {item.description && <p>{item.description}</p>}
+              {item.description && <p className="addon-description">{item.description}</p>}
             </div>
-            <AssetRecordControls assetId={asset.id} assetName={asset.name} mode="maintenance" record={maintenanceClientRecords[index]} />
+            <div className="addon-cost-right">
+              <div className="addon-amount">{currency(item.cost)}</div>
+              <span className={`pill ${item.includeInCost ? "green" : "gray"}`}>
+                {item.includeInCost ? "计入成本" : "不计入成本"}
+              </span>
+            </div>
+            <div className="addon-actions">
+              <AssetRecordControls assetId={asset.id} assetName={asset.name} mode="maintenance" record={maintenanceClientRecords[index]} />
+            </div>
           </div>
         ))}
         {asset.maintenanceRecords.length === 0 && <div className="empty">暂无维护记录</div>}
