@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/icon";
 
 export function todayDate() {
@@ -51,6 +51,61 @@ export function DatePicker({ label, name, value, defaultValue = "", error, place
   const days = Array.from({ length: 42 }, (_, index) => new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + index));
   const years = Array.from({ length: 12 }, (_, index) => yearPageStart + index);
 
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties>({});
+
+  useEffect(() => {
+    function adjustPosition() {
+      if (open && popoverRef.current && triggerRef.current) {
+        const triggerRect = triggerRef.current.getBoundingClientRect();
+        const popoverRect = popoverRef.current.getBoundingClientRect();
+
+        const popoverWidth = popoverRect.width || 318;
+        const popoverHeight = popoverRect.height || 350;
+
+        const windowWidth = window.innerWidth;
+        const windowHeight = window.innerHeight;
+
+        const newStyle: React.CSSProperties = {};
+
+        // 1. Horizontal adjustment (prevent right side clipping)
+        const defaultRight = triggerRect.left + popoverWidth;
+        if (defaultRight > windowWidth) {
+          const overflowX = defaultRight - windowWidth + 16;
+          const maxShift = triggerRect.left - 16;
+          const shiftX = -Math.min(overflowX, maxShift);
+          newStyle.left = `${shiftX}px`;
+        } else {
+          newStyle.left = 0;
+        }
+
+        // 2. Vertical adjustment (prevent bottom side clipping by shifting upward)
+        const defaultBottom = triggerRect.bottom + popoverHeight + 8;
+        if (defaultBottom > windowHeight) {
+          newStyle.top = "auto";
+          newStyle.bottom = "calc(100% + 8px)";
+        } else {
+          newStyle.top = "calc(100% + 8px)";
+          newStyle.bottom = "auto";
+        }
+
+        setPopoverStyle(newStyle);
+      }
+    }
+
+    if (open) {
+      // Run immediately to position
+      adjustPosition();
+
+      // Listen to resize to keep correct layout
+      window.addEventListener("resize", adjustPosition);
+      return () => {
+        window.removeEventListener("resize", adjustPosition);
+      };
+    }
+  }, [open]);
+
   function update(nextValue: string) {
     setInternalValue(nextValue);
     onChange?.(nextValue);
@@ -76,12 +131,12 @@ export function DatePicker({ label, name, value, defaultValue = "", error, place
     <div className="field seesum-date-field">
       {label && <label>{label}</label>}
       <input name={name} required={required} type="hidden" value={selectedValue} />
-      <button className={`seesum-date-trigger ${open ? "active" : ""}`} onClick={() => { setOpen(!open); if (open) setMonthPickerOpen(false); }} type="button">
+      <button ref={triggerRef} className={`seesum-date-trigger ${open ? "active" : ""}`} onClick={() => { setOpen(!open); if (open) setMonthPickerOpen(false); }} type="button">
         <span>{displayDate(selectedValue, placeholder)}</span>
         <Icon name="calendar-2" size="card" />
       </button>
       {open && (
-        <div className="seesum-calendar-popover">
+        <div ref={popoverRef} style={popoverStyle} className="seesum-calendar-popover">
           <div className="seesum-calendar-head">
             <button
               className={`seesum-calendar-title ${monthPickerOpen ? "active" : ""}`}

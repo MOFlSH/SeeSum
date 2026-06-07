@@ -115,82 +115,105 @@ export function SubscriptionBillDrawer({
           </button>
         </header>
 
-        <form className="record-form" id={formId} onSubmit={submit}>
-          <div className="record-field">
-            <label>扣费金额</label>
-            <div className="record-money-input">
-              <span>¥</span>
-              <input
-                name="amount"
-                type="number"
-                step="0.01"
-                min="0"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                placeholder="0.00"
-                required
-                autoFocus
+        <form className="asset-drawer-form" id={formId} onSubmit={submit} style={{ flex: 1, overflowY: "auto", minHeight: 0, padding: "20px 24px" }}>
+          {/* Group 1: 账单配置 */}
+          <div className="form-section">
+            <h3 className="section-title">
+              <Icon name="coins-line" size="card" />
+              账单配置
+            </h3>
+            <div className="form-grid">
+              <div className="field">
+                <label>扣费金额</label>
+                <div className="record-money-input">
+                  <span>¥</span>
+                  <input
+                    name="amount"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                    placeholder="0.00"
+                    required
+                    autoFocus
+                  />
+                </div>
+                <span className="field-hint">支持小数，保存后会更新此服务的累计支出。</span>
+                {errors.amount && <span className="record-error">{errors.amount}</span>}
+              </div>
+
+              <DatePicker
+                error={errors.billDate}
+                label="扣费日期"
+                name="billDate"
+                onChange={setBillDate}
+                value={billDate}
+              />
+
+              <div className="field full">
+                <label>账单状态</label>
+                <CustomSelect
+                  value={status}
+                  onChange={(val) => setStatus(val as any)}
+                  options={statusOptions}
+                  className="full-width"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Group 2: 计费账期 */}
+          <div className="form-section">
+            <h3 className="section-title">
+              <Icon name="calendar-todo-line" size="card" />
+              计费账期
+            </h3>
+            <div className="form-grid">
+              <DatePicker
+                name="periodStart"
+                label="周期起始日期 (选填)"
+                onChange={setPeriodStart}
+                value={periodStart}
+              />
+              <DatePicker
+                name="periodEnd"
+                label="周期截止日期 (选填)"
+                onChange={setPeriodEnd}
+                value={periodEnd}
               />
             </div>
-            {errors.amount && <span className="record-error">{errors.amount}</span>}
           </div>
 
-          <DatePicker
-            error={errors.billDate}
-            label="扣费日期"
-            name="billDate"
-            onChange={setBillDate}
-            value={billDate}
-          />
+          {/* Group 3: 交易与备注 */}
+          <div className="form-section">
+            <h3 className="section-title">
+              <Icon name="bank-card-2-line" size="card" />
+              交易与备注
+            </h3>
+            <div className="form-grid">
+              <div className="field full">
+                <label>付款方式</label>
+                <input
+                  className="input"
+                  name="paymentMethod"
+                  value={paymentMethod}
+                  onChange={(e) => setPaymentMethod(e.target.value)}
+                  placeholder="例如 微信支付、支付宝、信用卡、Apple Pay"
+                />
+              </div>
 
-          <div className="record-field full">
-            <label>账单状态</label>
-            <CustomSelect
-              value={status}
-              onChange={(val) => setStatus(val as any)}
-              options={statusOptions}
-              className="full-width"
-            />
-          </div>
-
-          <div className="record-field">
-            <label>周期起始日期 (选填)</label>
-            <DatePicker
-              name="periodStart"
-              onChange={setPeriodStart}
-              value={periodStart}
-            />
-          </div>
-
-          <div className="record-field">
-            <label>周期截止日期 (选填)</label>
-            <DatePicker
-              name="periodEnd"
-              onChange={setPeriodEnd}
-              value={periodEnd}
-            />
-          </div>
-
-          <div className="record-field full">
-            <label>付款方式</label>
-            <input
-              className="input"
-              name="paymentMethod"
-              value={paymentMethod}
-              onChange={(e) => setPaymentMethod(e.target.value)}
-              placeholder="例如 微信支付、支付宝、信用卡、Apple Pay"
-            />
-          </div>
-
-          <div className="record-field full">
-            <label>备注说明</label>
-            <textarea
-              className="textarea"
-              name="note"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="补充说明该笔账单的交易详情..."
-            />
+              <div className="field full">
+                <label>备注说明</label>
+                <textarea
+                  className="textarea"
+                  name="note"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="补充说明该笔账单的交易详情..."
+                />
+              </div>
+            </div>
           </div>
 
           {errors.submit && <span className="record-error full">{errors.submit}</span>}
