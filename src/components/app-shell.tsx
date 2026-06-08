@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 import { Icon } from "@/components/icon";
+import { ThemeSwitcher } from "@/components/theme-switcher";
 
 const nav = [
   { href: "/", label: "资产总览", icon: "home-5" },
@@ -19,6 +21,21 @@ const nav = [
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const [section, setSection] = useState<string | null>(null);
+
+  useEffect(() => {
+    const syncSection = () => setSection(document.body.dataset.seesumSection ?? null);
+    syncSection();
+    const observer = new MutationObserver(syncSection);
+    observer.observe(document.body, { attributes: true, attributeFilter: ["data-seesum-section"] });
+    window.addEventListener("seesum-section-change", syncSection);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("seesum-section-change", syncSection);
+    };
+  }, [pathname]);
+
+  const activeSection = pathname.startsWith("/assets/") && section === "subscriptions" ? "/subscriptions" : null;
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -31,7 +48,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </Link>
         <nav className="nav-list">
           {nav.map((item) => {
-            const active = pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href));
+            const active = activeSection
+              ? item.href === activeSection
+              : pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href));
             return (
               <Link className={`nav-item ${active ? "active" : ""}`} href={item.href} key={item.href}>
                 <Icon name={item.icon} size="nav" />
@@ -40,6 +59,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             );
           })}
         </nav>
+        <ThemeSwitcher />
       </aside>
       <main className="main-area">
         <div className="main-area-container">{children}</div>

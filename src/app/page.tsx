@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { AssetCover } from "@/components/asset-cover";
 import { CategoryPie } from "@/components/charts";
+import { DashboardInsightsPanel } from "@/components/dashboard-insights-panel";
 import { TrendChartCard } from "@/components/trend-chart-card";
 import { Icon } from "@/components/icon";
-import { currency, dailyCost, dateText, reminderTypeLabel, statusLabel } from "@/lib/format";
+import { currency, statusLabel } from "@/lib/format";
 import { getDashboard } from "@/lib/metrics";
 
 export default async function DashboardPage() {
@@ -137,33 +138,7 @@ export default async function DashboardPage() {
             <div><span>本月</span><strong>{currency(data.metrics.monthSubscription)} / 月</strong></div>
           </div>
         </div>
-        <div className="insight-section">
-          <div className="insight-title"><Icon name="notification-3" size="card" />即将到期</div>
-          <div className="insight-list">
-            {data.reminders.map((item) => (
-              <div className="insight-item" key={item.id}>
-                <span><strong>{item.title}</strong><span className="muted" style={{ display: "block" }}>{reminderTypeLabel[item.type]} · {dateText(item.date)}</span></span>
-                <span className="pill">未处理</span>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="insight-section">
-          <div className="insight-title"><Icon name="calendar-check" size="card" />即将续费</div>
-          <div className="insight-list">
-            {data.subscriptions.slice(0, 5).map((asset) => (
-              <Link className="insight-item" href={`/assets/${asset.id}`} key={asset.id}>
-                <span><strong>{asset.name}</strong><span className="muted" style={{ display: "block" }}>{dateText(asset.nextRenewalDate)}</span></span>
-                <span className="pill">{currency(asset.price)}</span>
-              </Link>
-            ))}
-          </div>
-        </div>
-        <div className="insight-section">
-          <div className="insight-title"><Icon name="tools" size="card" />最近维护</div>
-          <p>详情页可继续添加维护记录与附加项，首页会聚合显示关键成本。</p>
-          <Link className="btn secondary btn-compact" href="/insights">查看洞悉</Link>
-        </div>
+        <DashboardInsightsPanel items={data.dashboardInsightItems} />
       </aside>
     </div>
   );

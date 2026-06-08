@@ -9,6 +9,11 @@ import { buildDailyCostAnalysis, type DailyCostPoint } from "@/lib/daily-cost-an
 import { currency } from "@/lib/format";
 import type { Asset, Category, Location, Tag } from "@/lib/types";
 
+const chartGrid = "var(--line)";
+const chartTick = { fill: "var(--weak)", fontSize: 12 };
+const chartPrimary = "var(--chart-primary)";
+const chartPrimaryStrong = "var(--chart-primary-strong)";
+
 const AssetDrawer = dynamic(() => import("@/components/asset-drawer").then((mod) => mod.AssetDrawer), { loading: () => null });
 
 type Props = {
@@ -77,25 +82,25 @@ export function DailyCostChart({ data, targetDailyCost }: { data: DailyCostPoint
       <AreaChart data={data} margin={{ top: 14, right: 18, left: 8, bottom: 0 }}>
         <defs>
           <linearGradient id="dailyCostWash" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="#7fa36f" stopOpacity={0.28} />
-            <stop offset="100%" stopColor="#7fa36f" stopOpacity={0.03} />
+            <stop offset="0%" stopColor={chartPrimary} stopOpacity={0.28} />
+            <stop offset="100%" stopColor={chartPrimary} stopOpacity={0.03} />
           </linearGradient>
         </defs>
-        <CartesianGrid stroke="rgba(31, 59, 25, 0.065)" strokeDasharray="4 9" vertical={false} />
-        <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fill: "#9ea594", fontSize: 12 }} minTickGap={28} />
+        <CartesianGrid stroke={chartGrid} strokeDasharray="4 9" vertical={false} />
+        <XAxis dataKey="name" tickLine={false} axisLine={false} tick={chartTick} minTickGap={28} />
         <YAxis
           scale="log"
           domain={[1, "auto"]}
           ticks={ticks}
           tickLine={false}
           axisLine={false}
-          tick={{ fill: "#9ea594", fontSize: 12 }}
+          tick={chartTick}
           tickFormatter={(value) => (value === 1 ? "0" : compactNumber(Number(value)))}
           width={40}
         />
         <Tooltip content={<DailyCostTooltip />} />
-        {targetDailyCost ? <ReferenceLine y={targetDailyCost} stroke="#7fa36f" strokeDasharray="4 7" strokeOpacity={0.72} label={{ value: `目标 ${moneyPerDay(targetDailyCost)}`, fill: "#6f8f62", fontSize: 11, position: "insideBottomRight", offset: 8 }} /> : null}
-        <Area type="monotone" dataKey="value" stroke="#6f8f62" strokeWidth={3} fill="url(#dailyCostWash)" dot={false} activeDot={{ r: 4, fill: "#1c3a13", stroke: "#fffffb", strokeWidth: 2 }} />
+        {targetDailyCost ? <ReferenceLine y={targetDailyCost} stroke={chartPrimary} strokeDasharray="4 7" strokeOpacity={0.72} label={{ value: `目标 ${moneyPerDay(targetDailyCost)}`, fill: chartPrimaryStrong, fontSize: 11, position: "insideBottomRight", offset: 8 }} /> : null}
+        <Area type="monotone" dataKey="value" stroke={chartPrimaryStrong} strokeWidth={3} fill="url(#dailyCostWash)" dot={false} activeDot={{ r: 4, fill: "var(--forest)", stroke: "var(--surface)", strokeWidth: 2 }} />
       </AreaChart>
     </ResponsiveContainer>
   );

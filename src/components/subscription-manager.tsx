@@ -8,6 +8,7 @@ import { Icon } from "@/components/icon";
 import { CustomSelect } from "@/components/custom-select";
 import { Skeleton } from "@/components/skeleton";
 import { currency, dailyCost, dateText, daysBetween } from "@/lib/format";
+import { estimateSubscriptionCosts, subscriptionCycleDays } from "@/lib/subscription-cost";
 import type { Asset, Category, Location, Tag } from "@/lib/types";
 
 const SubscriptionDrawer = dynamic(() => import("@/components/subscription-drawer").then((mod) => mod.SubscriptionDrawer), { loading: () => null });
@@ -25,14 +26,7 @@ function getSubscriptionProgress(asset: Asset) {
   const renewal = new Date(asset.nextRenewalDate);
   renewal.setHours(0, 0, 0, 0);
   
-  let cycleDays = 30;
-  switch (asset.billingCycle) {
-    case "MONTHLY": cycleDays = 30; break;
-    case "QUARTERLY": cycleDays = 90; break;
-    case "HALF_YEARLY": cycleDays = 180; break;
-    case "YEARLY": cycleDays = 365; break;
-    case "CUSTOM": default: cycleDays = 30; break;
-  }
+  const cycleDays = subscriptionCycleDays(asset) ?? 30;
   
   const remainingDays = Math.ceil((renewal.getTime() - today.getTime()) / 86400000);
   const elapsedDays = Math.max(0, cycleDays - remainingDays);
@@ -157,38 +151,9 @@ export function SubscriptionManager() {
       if (asset.status === "ACTIVE") {
         if (asset.billingCycle !== "ONE_TIME") {
           activeCount++;
-          
-          // Cost conversion
-          const price = asset.price;
-          let mCost = 0;
-          let aCost = 0;
-          
-          switch (asset.billingCycle) {
-            case "MONTHLY":
-              mCost = price;
-              aCost = price * 12;
-              break;
-            case "QUARTERLY":
-              mCost = price / 3;
-              aCost = price * 4;
-              break;
-            case "HALF_YEARLY":
-              mCost = price / 6;
-              aCost = price * 2;
-              break;
-            case "YEARLY":
-              mCost = price / 12;
-              aCost = price;
-              break;
-            case "CUSTOM":
-            default:
-              mCost = price;
-              aCost = price;
-              break;
-          }
-          
-          monthlySpend += mCost;
-          annualSpend += aCost;
+          const estimatedCosts = estimateSubscriptionCosts(asset);
+          monthlySpend += estimatedCosts.monthly ?? 0;
+          annualSpend += estimatedCosts.annual ?? 0;
 
           if (asset.autoRenew) {
             autoRenewCount++;
@@ -304,34 +269,67 @@ export function SubscriptionManager() {
         <button className="btn" onClick={() => { setEditing(null); setOpen(true); }}><Icon name="add" size="card" />新增订阅</button>
       </div>
 
-      {/* Youshu-style Subscription Overview Grid */}
-      <div className="subscription-overview-grid">
-        <div className="subscription-main-card">
-          <div className="subscription-main-val-container">
+      <div className="overview-bar-card subscription-overview-bar">
+        <div className="overview-bar-main">
+          <div className="overview-bar-main-stat">
             <span className="overview-bar-label">周期性预计支出</span>
-            <strong className="subscription-main-num">{currency(stats.monthlySpend)} <span style={{ fontSize: 16, fontWeight: 400, color: "var(--muted)" }}>/ 月</span></strong>
+            <strong className="overview-bar-number">{currency(stats.monthlySpend)}<span className="overview-bar-unit"> / 月</span></strong>
           </div>
-          <div className="subscription-main-subtext">
-            估算年度订阅总支出：<strong>{currency(stats.annualSpend)} / 年</strong>
+          <div className="overview-bar-secondary">
+            <div className="overview-bar-stat-item">
+              <span className="overview-bar-label">估算年支出</span>
+              <strong className="overview-bar-value">{currency(stats.annualSpend)}</strong>
+            </div>
+            <div className="overview-bar-stat-item">
+              <span className="overview-bar-label">订阅数量</span>
+              <strong className="overview-bar-value">{assets.length} <span className="overview-bar-unit">个</span></strong>
+            </div>
           </div>
         </div>
-        
-        <div className="subscription-stats-matrix">
-          <div className="subscription-stat-mini-card active-sub">
-            <span className="subscription-mini-label">活跃订阅</span>
-            <strong className="subscription-mini-value">{stats.activeCount} <span>个</span></strong>
+        <div className="overview-bar-status" role="group" aria-label="订阅状态筛选">
+          <div
+            className={`overview-bar-status-item ${filters.status === "ACTIVE" ? "active" : ""}`}
+            onClick={() => setFilters({ ...filters, status: filters.status === "ACTIVE" ? "" : "ACTIVE" })}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setFilters({ ...filters, status: filters.status === "ACTIVE" ? "" : "ACTIVE" }); } }}
+            aria-pressed={filters.status === "ACTIVE"}
+          >
+            <span className="overview-bar-dot active"></span>
+            <span className="overview-bar-status-text">活跃订阅 {stats.activeCount}</span>
           </div>
-          <div className="subscription-stat-mini-card upcoming-sub">
-            <span className="subscription-mini-label">即将续费 (30天内)</span>
-            <strong className="subscription-mini-value">{stats.upcomingCount} <span>个</span></strong>
+          <div
+            className={`overview-bar-status-item ${filters.status === "UPCOMING" ? "active" : ""}`}
+            onClick={() => setFilters({ ...filters, status: filters.status === "UPCOMING" ? "" : "UPCOMING" })}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setFilters({ ...filters, status: filters.status === "UPCOMING" ? "" : "UPCOMING" }); } }}
+            aria-pressed={filters.status === "UPCOMING"}
+          >
+            <span className="overview-bar-dot sold"></span>
+            <span className="overview-bar-status-text">即将续费 {stats.upcomingCount}</span>
           </div>
-          <div className="subscription-stat-mini-card">
-            <span className="subscription-mini-label">自动续费</span>
-            <strong className="subscription-mini-value">{stats.autoRenewCount} <span>个</span></strong>
+          <div
+            className={`overview-bar-status-item ${filters.autoRenew === "true" ? "active" : ""}`}
+            onClick={() => setFilters({ ...filters, autoRenew: filters.autoRenew === "true" ? "" : "true" })}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setFilters({ ...filters, autoRenew: filters.autoRenew === "true" ? "" : "true" }); } }}
+            aria-pressed={filters.autoRenew === "true"}
+          >
+            <span className="overview-bar-dot active"></span>
+            <span className="overview-bar-status-text">自动续费 {stats.autoRenewCount}</span>
           </div>
-          <div className="subscription-stat-mini-card">
-            <span className="subscription-mini-label">已停用服务</span>
-            <strong className="subscription-mini-value">{stats.retiredCount} <span>个</span></strong>
+          <div
+            className={`overview-bar-status-item ${filters.status === "RETIRED" ? "active" : ""}`}
+            onClick={() => setFilters({ ...filters, status: filters.status === "RETIRED" ? "" : "RETIRED" })}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setFilters({ ...filters, status: filters.status === "RETIRED" ? "" : "RETIRED" }); } }}
+            aria-pressed={filters.status === "RETIRED"}
+          >
+            <span className="overview-bar-dot retired"></span>
+            <span className="overview-bar-status-text">已停用 {stats.retiredCount}</span>
           </div>
         </div>
       </div>
@@ -437,7 +435,7 @@ export function SubscriptionManager() {
               }
             }
 
-            const estimatedAnnual = asset.price * (asset.billingCycle === "MONTHLY" ? 12 : asset.billingCycle === "QUARTERLY" ? 4 : asset.billingCycle === "HALF_YEARLY" ? 2 : 1);
+            const estimatedCosts = estimateSubscriptionCosts(asset);
 
             return (
               <article 
@@ -516,10 +514,8 @@ export function SubscriptionManager() {
                   <div className="asset-card-meta-row">
                     <span className="asset-card-purchase-info">
                       {isBuyout ? "一次性买断" : (asset.autoRenew ? "自动续费" : "手动续费")}
-                      {!isBuyout && ` · 年约 ${currency(estimatedAnnual)}`}
-                    </span>
-                    <span className="asset-card-location-info" style={{ background: "#f2f8eb", color: "#40752b" }}>
-                      软件服务
+                      {!isBuyout && estimatedCosts.annual !== null && ` · 年化 ${currency(estimatedCosts.annual)}`}
+                      {!isBuyout && asset.billingCycle === "CUSTOM" && estimatedCosts.monthly !== null && ` · 月化 ${currency(estimatedCosts.monthly)}`}
                     </span>
                   </div>
                   
@@ -534,9 +530,9 @@ export function SubscriptionManager() {
                   {!isBuyout && subProgress && asset.status === "ACTIVE" ? (
                     <div className="asset-card-progress-area">
                       <div className="asset-card-progress-track">
-                        <div className="asset-card-progress-bar" style={{ width: `${subProgress.percentage}%`, background: isUrgent ? "var(--danger)" : "#7fa36f" }}></div>
+                        <div className="asset-card-progress-bar" style={{ width: `${subProgress.percentage}%`, background: isUrgent ? "var(--danger)" : "var(--chart-primary)" }}></div>
                         <div className="asset-card-progress-pointer" style={{ left: `${subProgress.percentage}%` }}>
-                          <span className="pointer-triangle" style={{ borderTopColor: isUrgent ? "var(--danger)" : "#333" }}></span>
+                          <span className="pointer-triangle" style={{ borderTopColor: isUrgent ? "var(--danger)" : "var(--body-text)" }}></span>
                         </div>
                       </div>
                       <div className={`asset-card-progress-label ${isUrgent ? "urgent" : ""}`} style={{ color: isUrgent ? "var(--danger)" : "#8c8c8c", fontWeight: isUrgent ? 500 : 400 }}>
@@ -546,7 +542,7 @@ export function SubscriptionManager() {
                   ) : (
                     isBuyout && (
                       <div className="asset-card-progress-area" style={{ height: 26, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                        <span style={{ fontSize: 12, color: "#8c8c8c" }}>购买于 {dateText(asset.purchaseDate)}</span>
+                        <span style={{ fontSize: 12, color: "var(--muted)" }}>购买于 {dateText(asset.purchaseDate)}</span>
                       </div>
                     )
                   )}

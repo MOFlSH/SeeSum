@@ -142,34 +142,146 @@ export function addBillingCycle(date: Date, cycle: string): Date | null {
   }
 }
 
+type InitialSubscriptionBillInput = {
+  isSubscription?: boolean | null;
+  createInitialBill?: boolean | null;
+  price?: number | string | null;
+  billingCycle?: string | null;
+  purchaseDate?: Date | string | null;
+  nextRenewalDate?: Date | string | null;
+  paymentMethod?: string | null;
+};
+
+export function buildInitialSubscriptionBill(input: InitialSubscriptionBillInput) {
+  const amount = Number(input.price ?? 0);
+  const purchaseDate = toDate(input.purchaseDate);
+  if (!input.isSubscription || input.createInitialBill === false || amount <= 0 || !purchaseDate) {
+    return null;
+  }
+
+  const isBuyout = input.billingCycle === "ONE_TIME";
+  const periodEnd = isBuyout
+    ? null
+    : toDate(input.nextRenewalDate) ?? addBillingCycle(purchaseDate, input.billingCycle ?? "MONTHLY");
+
+  return {
+    billDate: purchaseDate,
+    amount,
+    currency: "CNY",
+    periodStart: isBuyout ? null : purchaseDate,
+    periodEnd,
+    status: "paid",
+    paymentMethod: input.paymentMethod || null,
+    note: "首笔账单（创建订阅时自动记录）"
+  };
+}
+
+type RenewalAssetLike = {
+  autoRenew?: boolean | null;
+  billingCycle?: string | null;
+  nextRenewalDate?: Date | string | null;
+};
+
+type RenewalBillLike = {
+  billDate: Date | string;
+  periodEnd?: Date | string | null;
+  status?: string | null;
+};
+
+function toDate(value?: Date | string | null) {
+  return value ? new Date(value) : null;
+}
+
+function isPaidBill(status?: string | null) {
+  return status === "paid";
+}
+
+export function resolveNextRenewalDateAfterBill(asset: RenewalAssetLike, bill: RenewalBillLike): Date | null {
+  if (!isPaidBill(bill.status)) return null;
+
+  const currentRenewal = toDate(asset.nextRenewalDate);
+  const periodEnd = toDate(bill.periodEnd);
+  if (periodEnd) {
+    if (!currentRenewal || periodEnd.getTime() > currentRenewal.getTime()) {
+      return periodEnd;
+    }
+    return null;
+  }
+
+  if (!asset.autoRenew) return null;
+  if (!currentRenewal) {
+    return addBillingCycle(new Date(bill.billDate), asset.billingCycle ?? "MONTHLY");
+  }
+  return addBillingCycle(currentRenewal, asset.billingCycle ?? "MONTHLY");
+}
+
+function customCycleDays(asset: any) {
+  if (!asset.purchaseDate || !asset.nextRenewalDate) return null;
+  const start = new Date(asset.purchaseDate);
+  const next = new Date(asset.nextRenewalDate);
+  start.setHours(0, 0, 0, 0);
+  next.setHours(0, 0, 0, 0);
+  const days = Math.ceil((next.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
+  return days > 0 ? days : null;
+}
+
+function daysBetweenDateValues(start?: Date | string | null, end?: Date | string | null) {
+  if (!start || !end) return null;
+  const from = new Date(start);
+  const to = new Date(end);
+  from.setHours(0, 0, 0, 0);
+  to.setHours(0, 0, 0, 0);
+  const days = Math.ceil((to.getTime() - from.getTime()) / (1000 * 60 * 60 * 24));
+  return days > 0 ? days : null;
+}
+
+function latestPaidServiceBill(bills: SubscriptionBill[]) {
+  return [...bills]
+    .filter((bill) => bill.status === "paid" && bill.periodStart && bill.periodEnd)
+    .sort((a, b) => new Date(b.periodEnd!).getTime() - new Date(a.periodEnd!).getTime())[0] ?? null;
+}
+
 /**
  * 统一金额精度格式化，计算年化成本、折算月费、累计支出（排除 refunded 状态的账单）、已订阅天数、距离续费天数
  */
 export function calculateMetrics(asset: any, bills: SubscriptionBill[]): SubscriptionDTO["metrics"] {
   const price = asset.price ?? 0;
   const cycle = asset.billingCycle ?? "MONTHLY";
+  const customDays = cycle.toUpperCase() === "CUSTOM" ? customCycleDays(asset) : null;
+  const currentBill = latestPaidServiceBill(bills);
+  const currentBillDays = currentBill ? daysBetweenDateValues(currentBill.periodStart, currentBill.periodEnd) : null;
 
   // 1. Annualized Cost
   let annualizedCost: number | null = null;
   if (cycle !== "ONE_TIME" && asset.subStatus !== "lifetime") {
-    switch (cycle.toUpperCase()) {
-      case "WEEKLY": annualizedCost = price * 52; break;
-      case "MONTHLY": annualizedCost = price * 12; break;
-      case "QUARTERLY": annualizedCost = price * 4; break;
-      case "HALF_YEARLY": annualizedCost = price * 2; break;
-      case "YEARLY": annualizedCost = price; break;
+    if (currentBill && currentBillDays) {
+      annualizedCost = ((currentBill.amount ?? 0) * 365) / currentBillDays;
+    } else {
+      switch (cycle.toUpperCase()) {
+        case "WEEKLY": annualizedCost = price * 52; break;
+        case "MONTHLY": annualizedCost = price * 12; break;
+        case "QUARTERLY": annualizedCost = price * 4; break;
+        case "HALF_YEARLY": annualizedCost = price * 2; break;
+        case "YEARLY": annualizedCost = price; break;
+        case "CUSTOM": annualizedCost = customDays ? (price * 365) / customDays : null; break;
+      }
     }
   }
 
   // 2. Monthly Equivalent
   let monthlyEquivalent: number | null = null;
   if (cycle !== "ONE_TIME" && asset.subStatus !== "lifetime") {
-    switch (cycle.toUpperCase()) {
-      case "WEEKLY": monthlyEquivalent = (price * 52) / 12; break;
-      case "MONTHLY": monthlyEquivalent = price; break;
-      case "QUARTERLY": monthlyEquivalent = price / 3; break;
-      case "HALF_YEARLY": monthlyEquivalent = price / 6; break;
-      case "YEARLY": monthlyEquivalent = price / 12; break;
+    if (annualizedCost !== null) {
+      monthlyEquivalent = annualizedCost / 12;
+    } else {
+      switch (cycle.toUpperCase()) {
+        case "WEEKLY": monthlyEquivalent = (price * 52) / 12; break;
+        case "MONTHLY": monthlyEquivalent = price; break;
+        case "QUARTERLY": monthlyEquivalent = price / 3; break;
+        case "HALF_YEARLY": monthlyEquivalent = price / 6; break;
+        case "YEARLY": monthlyEquivalent = price / 12; break;
+        case "CUSTOM": monthlyEquivalent = customDays ? ((price * 365) / customDays) / 12 : null; break;
+      }
     }
   }
 
@@ -241,6 +353,34 @@ async function syncReminderDate(tx: any, assetId: string, oldNextRenewalDate: Da
   }
 }
 
+async function refreshRenewalDateFromPaidBillPeriods(tx: any, subscriptionId: string) {
+  const sub = await tx.asset.findUnique({
+    where: { id: subscriptionId, isSubscription: true, deletedAt: null }
+  });
+  if (!sub) throw new Error("Subscription not found");
+
+  const latestPaidPeriod = await tx.subscriptionBill.findFirst({
+    where: {
+      assetId: subscriptionId,
+      status: "paid",
+      periodEnd: { not: null }
+    },
+    orderBy: { periodEnd: "desc" }
+  });
+  if (!latestPaidPeriod?.periodEnd) return;
+
+  const oldRenewal = sub.nextRenewalDate;
+  const nextDate = new Date(latestPaidPeriod.periodEnd);
+  const priceChanged = sub.price !== latestPaidPeriod.amount;
+  if (oldRenewal && oldRenewal.getTime() === nextDate.getTime() && !priceChanged) return;
+
+  await tx.asset.update({
+    where: { id: subscriptionId },
+    data: { nextRenewalDate: nextDate, price: latestPaidPeriod.amount }
+  });
+  await syncReminderDate(tx, subscriptionId, oldRenewal, nextDate);
+}
+
 /**
  * 映射数据库 Asset 实体为 SubscriptionDTO
  */
@@ -306,6 +446,16 @@ export const SubscriptionService = {
    * 获取 DTO 订阅信息
    */
   async getById(id: string): Promise<SubscriptionDTO | null> {
+    const existing = await prisma.asset.findUnique({
+      where: { id, isSubscription: true, deletedAt: null },
+      select: { id: true }
+    });
+    if (!existing) return null;
+
+    await prisma.$transaction(async (tx) => {
+      await refreshRenewalDateFromPaidBillPeriods(tx, id);
+    });
+
     const asset = await prisma.asset.findUnique({
       where: { id, isSubscription: true, deletedAt: null },
       include: {
@@ -313,7 +463,6 @@ export const SubscriptionService = {
         subscriptionBills: { orderBy: { billDate: "desc" } }
       }
     });
-    if (!asset) return null;
     return mapToDTO(asset);
   },
 
@@ -413,25 +562,14 @@ export const SubscriptionService = {
         }
       });
 
-      // 如果开启自动续费，则更新 nextRenewalDate 并同步提醒日期
-      if (sub.autoRenew) {
-        let nextDate: Date | null = null;
-        if (bill.periodEnd) {
-          nextDate = new Date(bill.periodEnd);
-        } else if (!sub.nextRenewalDate) {
-          nextDate = addBillingCycle(new Date(bill.billDate), sub.billingCycle ?? "MONTHLY");
-        } else {
-          nextDate = addBillingCycle(new Date(sub.nextRenewalDate), sub.billingCycle ?? "MONTHLY");
-        }
-
-        if (nextDate) {
-          const oldRenewal = sub.nextRenewalDate;
-          await tx.asset.update({
-            where: { id: subscriptionId },
-            data: { nextRenewalDate: nextDate }
-          });
-          await syncReminderDate(tx, subscriptionId, oldRenewal, nextDate);
-        }
+      const nextDate = resolveNextRenewalDateAfterBill(sub, bill);
+      if (nextDate) {
+        const oldRenewal = sub.nextRenewalDate;
+        await tx.asset.update({
+          where: { id: subscriptionId },
+          data: { nextRenewalDate: nextDate, price: bill.amount }
+        });
+        await syncReminderDate(tx, subscriptionId, oldRenewal, nextDate);
       }
     });
 
@@ -464,6 +602,7 @@ export const SubscriptionService = {
         where: { id: billId },
         data: updateData
       });
+      await refreshRenewalDateFromPaidBillPeriods(tx, subscriptionId);
     });
 
     return (await this.getById(subscriptionId))!;
@@ -480,6 +619,7 @@ export const SubscriptionService = {
       if (!bill) throw new Error("Bill not found or does not belong to subscription");
 
       await tx.subscriptionBill.delete({ where: { id: billId } });
+      await refreshRenewalDateFromPaidBillPeriods(tx, subscriptionId);
     });
 
     return (await this.getById(subscriptionId))!;

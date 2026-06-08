@@ -80,7 +80,7 @@
   border: 1px solid var(--line);
   border-radius: 16px;
   padding: 12px;
-  background: #fffffd;
+  background: var(--surface);
 }
 
 .taxonomy-category-icon {
@@ -113,7 +113,7 @@
 
 .taxonomy-status {
   border-radius: 999px;
-  background: #eee8df;
+  background: var(--surface-muted);
   color: var(--weak);
   font-size: 12px;
   padding: 3px 8px;
@@ -219,7 +219,7 @@
   align-items: center;
   gap: 7px;
   border: 1px solid color-mix(in srgb, var(--tag-color) 65%, var(--forest) 12%);
-  background: color-mix(in srgb, var(--tag-color) 88%, white);
+  background: color-mix(in srgb, var(--tag-color) 78%, var(--surface));
   color: var(--forest);
   border-radius: 999px;
   padding: 7px 10px 7px 12px;
@@ -251,7 +251,7 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 22px;
-  box-shadow: 0 22px 70px rgba(28, 58, 19, 0.16);
+  box-shadow: var(--shadow);
   padding: 20px;
 }
 
@@ -287,20 +287,20 @@
   place-items: center;
   border: 1px solid var(--line);
   border-radius: 14px;
-  background: #fffffd;
+  background: var(--control-surface);
   color: var(--body-text);
   min-height: 44px;
   padding: 0;
 }
 
 .taxonomy-option-grid button.active {
-  border-color: rgba(28, 58, 19, 0.34);
+  border-color: color-mix(in srgb, var(--forest) 34%, var(--line));
   background: var(--forest-soft);
   color: var(--forest);
 }
 
 .taxonomy-option-grid button:hover {
-  border-color: rgba(28, 58, 19, 0.18);
+  border-color: color-mix(in srgb, var(--forest) 18%, var(--line));
   background: var(--warm);
 }
 
@@ -314,13 +314,13 @@
   width: 34px;
   height: 34px;
   border-radius: 999px;
-  border: 2px solid #fffffb;
+  border: 2px solid var(--surface);
   box-shadow: 0 0 0 1px var(--line);
   justify-self: center;
 }
 
 .taxonomy-swatch-row button.active {
-  box-shadow: 0 0 0 2px rgba(28, 58, 19, 0.36);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--forest) 36%, transparent);
 }
 
 .taxonomy-swatch-row button:hover {
@@ -374,7 +374,7 @@
 
 .asset-tag-choice {
   border: 1px solid color-mix(in srgb, var(--tag-color) 65%, var(--forest) 10%);
-  background: color-mix(in srgb, var(--tag-color) 75%, white);
+  background: color-mix(in srgb, var(--tag-color) 70%, var(--surface));
   color: var(--body-text);
   border-radius: 999px;
   padding: 8px 11px;
@@ -389,6 +389,23 @@
   background: var(--forest);
   border-color: var(--forest);
   color: #fffffb;
+}
+
+html[data-mode="dark"] .taxonomy-tag-chip summary,
+html[data-mode="dark"] .asset-tag-choice {
+  border-color: color-mix(in srgb, var(--tag-color) 32%, var(--line));
+  background: color-mix(in srgb, var(--tag-color) 18%, var(--surface-muted-strong));
+  color: var(--body-text);
+}
+
+html[data-mode="dark"] .taxonomy-tag-chip em {
+  color: var(--muted);
+}
+
+html[data-mode="dark"] .asset-tag-choice.active {
+  background: var(--forest);
+  border-color: var(--forest);
+  color: var(--primary-contrast);
 }
 
 .asset-quick-tag {
@@ -464,7 +481,7 @@
   content: "";
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle at 18px 18px, rgba(231, 241, 220, 0.64), rgba(255, 255, 251, 0) 58%);
+  background: radial-gradient(circle at 18px 18px, color-mix(in srgb, var(--forest-soft) 76%, transparent), transparent 58%);
   opacity: 0;
   transition: opacity 160ms ease;
   pointer-events: none;
@@ -472,9 +489,9 @@
 
 .taxonomy-overview button:hover {
   transform: translateY(-2px);
-  border-color: rgba(28, 58, 19, 0.11);
-  background: #fffffd;
-  box-shadow: 0 18px 40px rgba(28, 58, 19, 0.062);
+  border-color: color-mix(in srgb, var(--forest) 14%, var(--line));
+  background: var(--surface-raised);
+  box-shadow: var(--shadow);
 }
 
 .taxonomy-overview button:hover::before {
@@ -483,12 +500,12 @@
 
 .taxonomy-overview button:active {
   transform: translateY(0);
-  border-color: rgba(28, 58, 19, 0.15);
-  box-shadow: 0 10px 24px rgba(28, 58, 19, 0.052);
+  border-color: color-mix(in srgb, var(--forest) 18%, var(--line));
+  box-shadow: var(--shadow);
 }
 
 .taxonomy-overview button:focus-visible {
-  outline: 2px solid rgba(28, 58, 19, 0.22);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 3px;
 }
 
@@ -568,7 +585,7 @@
 
 .location-tree-tools button {
   border: 1px solid var(--line);
-  background: #fffffd;
+  background: var(--control-surface);
   color: var(--muted);
   border-radius: 999px;
   padding: 5px 8px;
@@ -579,14 +596,14 @@
 
 .location-tree-tools button:hover {
   transform: translateY(-1px);
-  border-color: rgba(28, 58, 19, 0.16);
+  border-color: color-mix(in srgb, var(--forest) 18%, var(--line));
   background: var(--warm);
 }
 
 .location-tree-tools button.active {
   background: var(--forest-soft);
   color: var(--forest);
-  border-color: rgba(28, 58, 19, 0.16);
+  border-color: color-mix(in srgb, var(--forest) 18%, var(--line));
 }
 
 .location-tree-section-label {
@@ -604,7 +621,7 @@
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
-  border-left: 1px solid rgba(28, 58, 19, 0.08);
+  border-left: 1px solid var(--line);
   margin-left: 23px;
   overflow: hidden;
   transition: grid-template-rows 220ms ease, opacity 180ms ease;
@@ -643,12 +660,12 @@
 .location-tree-node:hover {
   background: var(--warm);
   transform: translateX(2px);
-  border-color: rgba(28, 58, 19, 0.08);
+  border-color: var(--line);
 }
 
 .location-tree-node.active {
   background: var(--forest-soft);
-  border-color: rgba(28, 58, 19, 0.14);
+  border-color: color-mix(in srgb, var(--forest) 18%, var(--line));
   box-shadow: inset 3px 0 0 var(--forest);
   color: var(--forest);
 }
@@ -687,7 +704,7 @@
 .location-tree-node:hover .location-node-icon,
 .location-child-card:hover .location-node-icon {
   transform: scale(1.04);
-  box-shadow: 0 6px 16px rgba(28, 58, 19, 0.08);
+  box-shadow: var(--shadow);
 }
 
 .location-node-name {
@@ -795,7 +812,7 @@
 .location-stat-grid > div {
   border: 1px solid var(--line);
   border-radius: 16px;
-  background: #fffffd;
+  background: var(--surface-muted);
   padding: 12px;
 }
 
@@ -830,7 +847,7 @@
   align-items: center;
   border: 1px solid var(--line);
   border-radius: 15px;
-  background: #fffffd;
+  background: var(--surface-muted);
   padding: 10px;
   text-align: left;
   transition: transform 170ms ease, box-shadow 170ms ease, border-color 170ms ease, background 170ms ease;
@@ -838,9 +855,9 @@
 
 .location-child-card:hover {
   transform: translateY(-2px);
-  border-color: rgba(28, 58, 19, 0.14);
-  background: #fffffb;
-  box-shadow: 0 16px 34px rgba(28, 58, 19, 0.06);
+  border-color: color-mix(in srgb, var(--forest) 16%, var(--line));
+  background: var(--surface-raised);
+  box-shadow: var(--shadow);
 }
 
 .location-child-card em {
@@ -856,9 +873,9 @@
   align-content: center;
   justify-items: start;
   min-height: 96px;
-  border: 1px dashed rgba(28, 58, 19, 0.13);
+  border: 1px dashed var(--line);
   border-radius: 16px;
-  background: #fffffd;
+  background: var(--surface-muted);
   color: var(--weak);
   padding: 16px;
 }
@@ -879,16 +896,16 @@
   align-items: center;
   border: 1px solid var(--line);
   border-radius: 15px;
-  background: #fffffd;
+  background: var(--surface);
   padding: 9px;
   transition: transform 170ms ease, box-shadow 170ms ease, border-color 170ms ease, background 170ms ease;
 }
 
 .location-asset-row:hover {
   transform: translateY(-1px);
-  border-color: rgba(28, 58, 19, 0.12);
-  background: #fffffb;
-  box-shadow: 0 14px 32px rgba(28, 58, 19, 0.05);
+  border-color: color-mix(in srgb, var(--forest) 14%, var(--line));
+  background: var(--surface-raised);
+  box-shadow: var(--shadow);
 }
 
 .location-asset-row a {
@@ -952,7 +969,7 @@
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
-  border: 1px solid rgba(28, 58, 19, 0.12);
+  border: 1px solid color-mix(in srgb, var(--forest) 14%, var(--line));
   border-radius: 15px;
   background: var(--forest-soft);
   color: var(--forest);
@@ -965,8 +982,8 @@
 }
 
 .location-bulk-bar button {
-  border: 1px solid rgba(28, 58, 19, 0.14);
-  background: #fffffb;
+  border: 1px solid color-mix(in srgb, var(--forest) 16%, var(--line));
+  background: var(--control-surface);
   color: var(--forest);
   border-radius: 999px;
   padding: 6px 10px;
@@ -977,7 +994,7 @@
 
 .location-bulk-bar button:hover {
   transform: translateY(-1px);
-  background: #fbfdf8;
+  background: var(--surface-raised);
 }
 
 @keyframes locationFadeUp {
@@ -1052,12 +1069,12 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  border: 1px solid rgba(28, 58, 19, 0.11);
+  border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--surface);
   color: var(--forest);
   padding: 0 14px;
-  box-shadow: 0 10px 24px rgba(28, 58, 19, 0.03);
+  box-shadow: var(--control-shadow);
 }
 
 .url-cover-input input {
@@ -1075,9 +1092,9 @@
   display: flex;
   gap: 12px;
   align-items: flex-start;
-  border: 1px dashed rgba(31, 59, 25, 0.15);
+  border: 1px dashed var(--line);
   border-radius: 18px;
-  background: rgba(255, 255, 251, 0.66);
+  background: var(--surface-muted);
   color: var(--forest);
   padding: 14px;
 }
@@ -1116,7 +1133,7 @@
   border: 1px solid rgba(155, 81, 71, 0.12);
   border-radius: 24px;
   background: var(--surface);
-  box-shadow: 0 24px 70px rgba(28, 58, 19, 0.13);
+  box-shadow: var(--shadow);
   padding: 22px;
 }
 
@@ -1126,7 +1143,7 @@
   display: grid;
   place-items: center;
   border-radius: 16px;
-  background: #f7ebe8;
+  background: color-mix(in srgb, var(--danger) 14%, var(--surface));
   color: var(--danger);
 }
 

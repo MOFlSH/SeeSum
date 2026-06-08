@@ -85,6 +85,7 @@ export type Asset = {
   addOns: AddOn[];
   attachments: Attachment[];
   reminders: Reminder[];
+  subscriptionBills?: SubscriptionBill[];
 };
 
 export type MaintenanceRecord = {
@@ -116,6 +117,14 @@ export type AddOn = {
 };
 export type Attachment = { id: string; fileName: string; filePath: string; fileType: string; fileSize: number; createdAt: string };
 export type Reminder = { id: string; title: string; type: string; date: string; status: string; asset?: Asset | null };
+export type SubscriptionBill = {
+  id?: string;
+  amount: number;
+  status?: string | null;
+  billDate?: string | null;
+  periodStart?: string | null;
+  periodEnd?: string | null;
+};
 
 export type TrashAssetRow = {
   id: string;

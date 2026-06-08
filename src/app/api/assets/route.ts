@@ -5,6 +5,7 @@ import { parseDate } from "@/lib/date";
 import { targetDailyCostFromGoal } from "@/lib/daily-cost-analysis";
 import { descendantLocationIds } from "@/lib/locations";
 import { prisma } from "@/lib/prisma";
+import { buildInitialSubscriptionBill } from "@/lib/subscription-service";
 
 async function nextAssetCode() {
   return `SS-${new Date().getFullYear()}-${randomUUID().slice(0, 8).toUpperCase()}`;
@@ -16,7 +17,25 @@ function assetListInclude(includeReminders = false) {
     location: { include: { parent: true } },
     tags: { include: { tag: true } }
   };
-  return includeReminders ? { ...base, reminders: { orderBy: { date: "asc" as const } } } : base;
+  return includeReminders ? {
+    ...base,
+    reminders: { orderBy: { date: "asc" as const } },
+    subscriptionBills: {
+      where: {
+        status: "paid",
+        periodStart: { not: null },
+        periodEnd: { not: null }
+      },
+      orderBy: { periodEnd: "desc" as const },
+      take: 1,
+      select: {
+        amount: true,
+        status: true,
+        periodStart: true,
+        periodEnd: true
+      }
+    }
+  } : base;
 }
 
 function assetDetailInclude() {
@@ -65,6 +84,17 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const body = await request.json();
   const price = Number(body.price ?? 0);
+  const purchaseDate = parseDate(body.purchaseDate);
+  const nextRenewalDate = parseDate(body.nextRenewalDate);
+  const initialSubscriptionBill = buildInitialSubscriptionBill({
+    isSubscription: Boolean(body.isSubscription),
+    createInitialBill: body.createInitialBill,
+    price,
+    billingCycle: body.billingCycle || null,
+    purchaseDate,
+    nextRenewalDate,
+    paymentMethod: body.paymentMethod || null
+  });
   const targetDailyCost = targetDailyCostFromGoal({
     targetType: body.targetType,
     targetValue: body.targetValue,
@@ -81,7 +111,7 @@ export async function POST(request: Request) {
         ? ((body.status === "cancelled" || body.status === "expired" || body.status === "RETIRED") ? "RETIRED" : "ACTIVE")
         : (body.status ?? "ACTIVE"),
       price,
-      purchaseDate: parseDate(body.purchaseDate),
+      purchaseDate,
       purchaseChannel: body.purchaseChannel || null,
       orderNumber: body.orderNumber || null,
       serialNumber: body.serialNumber || null,
@@ -96,7 +126,7 @@ export async function POST(request: Request) {
       lostDate: parseDate(body.lostDate),
       isSubscription: Boolean(body.isSubscription),
       billingCycle: body.billingCycle || null,
-      nextRenewalDate: parseDate(body.nextRenewalDate),
+      nextRenewalDate,
       autoRenew: Boolean(body.autoRenew),
       targetType: body.targetType || null,
       targetValue: body.targetValue ? Number(body.targetValue) : null,
@@ -111,6 +141,7 @@ export async function POST(request: Request) {
           status: "OPEN"
         }]
       } : undefined,
+      subscriptionBills: initialSubscriptionBill ? { create: [initialSubscriptionBill] } : undefined,
       maintenanceRecords: { create: (body.maintenanceRecords ?? []).map((item: any) => ({ date: parseDate(item.date) ?? new Date(), type: item.type, cost: Number(item.cost ?? 0), includeInCost: resolveIncludeInCost(item), provider: item.provider || null, description: item.description || null })) },
       addOns: { create: (body.addOns ?? []).map((item: any) => {
         const counted = resolveIncludeInCost(item);

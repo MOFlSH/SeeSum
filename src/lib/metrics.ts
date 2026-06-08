@@ -1,31 +1,60 @@
 import { prisma } from "@/lib/prisma";
 import { dailyCost } from "@/lib/format";
 import { currentAssetAmount } from "@/lib/cost-utils";
+import type { DashboardInsightItem } from "@/lib/dashboard-insight-dismissal";
+import { estimateSubscriptionCosts } from "@/lib/subscription-cost";
+
+const DAY = 86400000;
+const UPCOMING_WINDOW_DAYS = 30;
+
+function startOfToday() {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return today;
+}
+
+function daysUntil(value: Date, today = startOfToday()) {
+  const target = new Date(value);
+  target.setHours(0, 0, 0, 0);
+  return Math.ceil((target.getTime() - today.getTime()) / DAY);
+}
+
+function dateKey(value: Date) {
+  const year = value.getFullYear();
+  const month = String(value.getMonth() + 1).padStart(2, "0");
+  const day = String(value.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
 
 export async function getDashboard() {
   const assets = await prisma.asset.findMany({
     where: { deletedAt: null },
     include: { category: true }
   });
-  const reminders = await prisma.reminder.findMany({
-    where: { status: "OPEN" },
-    orderBy: { date: "asc" },
-    include: { asset: { select: { id: true, name: true } } },
-    take: 8
-  });
   const subscriptions = assets.filter((asset) => asset.isSubscription);
   const physicalAssets = assets.filter((asset) => !asset.isSubscription);
+  const today = startOfToday();
   const currentHolding = physicalAssets.reduce((sum, asset) => sum + currentAssetAmount(asset), 0);
   const cumulativePurchase = assets.reduce((sum, asset) => sum + asset.price, 0);
   const activeDailyCost = physicalAssets.filter((asset) => asset.status !== "LOST").reduce((sum, asset) => sum + dailyCost(asset), 0);
-  const annualSubscription = subscriptions.reduce((sum, asset) => {
-    if (asset.billingCycle === "MONTHLY") return sum + asset.price * 12;
-    if (asset.billingCycle === "QUARTERLY") return sum + asset.price * 4;
-    if (asset.billingCycle === "HALF_YEARLY") return sum + asset.price * 2;
-    if (asset.billingCycle === "YEARLY") return sum + asset.price;
-    return sum;
-  }, 0);
-  const monthSubscription = annualSubscription / 12;
+  const billableSubscriptions = subscriptions.filter((asset) => {
+    if (asset.status !== "ACTIVE") return false;
+    if (asset.billingCycle === "ONE_TIME") return false;
+    if (asset.subStatus === "cancelled" || asset.subStatus === "lifetime") return false;
+    return true;
+  });
+  const subscriptionSpend = billableSubscriptions.reduce(
+    (sum, asset) => {
+      const cost = estimateSubscriptionCosts(asset);
+      return {
+        annual: sum.annual + (cost.annual ?? 0),
+        monthly: sum.monthly + (cost.monthly ?? 0)
+      };
+    },
+    { annual: 0, monthly: 0 }
+  );
+  const annualSubscription = subscriptionSpend.annual;
+  const monthSubscription = subscriptionSpend.monthly;
   const categoryDistribution = Object.values(
     physicalAssets.reduce<Record<string, { name: string; value: number; count: number }>>((acc, asset) => {
       const key = asset.category?.name ?? "未分类";
@@ -45,6 +74,70 @@ export async function getDashboard() {
     }
     return b.createdAt.getTime() - a.createdAt.getTime();
   }).slice(0, 6);
+  const actionableSubscriptions = subscriptions.filter((asset) => {
+    if (!asset.nextRenewalDate) return false;
+    if (asset.billingCycle === "ONE_TIME") return false;
+    if (asset.subStatus === "cancelled" || asset.subStatus === "lifetime") return false;
+    return true;
+  });
+  const upcomingRenewals = actionableSubscriptions
+    .map((asset) => ({
+      id: `renewal-${asset.id}`,
+      assetId: asset.id,
+      title: asset.name,
+      type: "即将续费" as const,
+      amount: asset.price,
+      date: dateKey(asset.nextRenewalDate!),
+      daysRemaining: daysUntil(asset.nextRenewalDate!, today),
+      href: `/assets/${asset.id}`
+    }))
+    .filter((item) => item.daysRemaining >= 0 && item.daysRemaining <= UPCOMING_WINDOW_DAYS)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const expiringWarranties = physicalAssets
+    .filter((asset) => asset.status === "ACTIVE" && asset.warrantyExpireDate)
+    .map((asset) => ({
+      id: `warranty-${asset.id}`,
+      assetId: asset.id,
+      title: asset.name,
+      type: "保修到期" as const,
+      date: dateKey(asset.warrantyExpireDate!),
+      daysRemaining: daysUntil(asset.warrantyExpireDate!, today),
+      href: `/assets/${asset.id}`
+    }))
+    .filter((item) => item.daysRemaining >= 0 && item.daysRemaining <= UPCOMING_WINDOW_DAYS)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const overdueRenewals = actionableSubscriptions
+    .map((asset) => ({
+      id: `overdue-renewal-${asset.id}`,
+      assetId: asset.id,
+      title: asset.name,
+      type: "续费逾期" as const,
+      amount: asset.price,
+      date: dateKey(asset.nextRenewalDate!),
+      daysRemaining: daysUntil(asset.nextRenewalDate!, today),
+      href: `/assets/${asset.id}`
+    }))
+    .filter((item) => item.daysRemaining < 0)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const overdueWarranties = physicalAssets
+    .filter((asset) => asset.status === "ACTIVE" && asset.warrantyExpireDate)
+    .map((asset) => ({
+      id: `overdue-warranty-${asset.id}`,
+      assetId: asset.id,
+      title: asset.name,
+      type: "保修逾期" as const,
+      date: dateKey(asset.warrantyExpireDate!),
+      daysRemaining: daysUntil(asset.warrantyExpireDate!, today),
+      href: `/assets/${asset.id}`
+    }))
+    .filter((item) => item.daysRemaining < 0)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const dashboardItems: DashboardInsightItem[] = [
+    ...upcomingRenewals,
+    ...expiringWarranties,
+    ...overdueRenewals,
+    ...overdueWarranties
+  ];
   // 计算今年趋势 (仅展示今年已过去的月份)
   const currentYear = new Date().getFullYear();
   const currentMonth = new Date().getMonth(); // 0-indexed
@@ -122,8 +215,8 @@ export async function getDashboard() {
     highValueAssets,
     costRank,
     recentAssets,
-    reminders,
     subscriptions,
+    dashboardInsightItems: dashboardItems,
     thisYearTrend,
     allTrend
   };

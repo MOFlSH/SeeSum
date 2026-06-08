@@ -113,6 +113,8 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
       valueRating: valueRating > 0 ? Number(valueRating) : null,
       worthKeeping: worthKeeping || null,
     };
+    const shouldCreateFirstBill = !asset && createFirstBill && body.price > 0 && body.purchaseDate && body.purchaseDate <= todayDate();
+    body.createInitialBill = shouldCreateFirstBill;
 
     if (!isBuyout) {
       body.nextRenewalDate = payload.nextRenewalDate || null;
@@ -145,27 +147,6 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
         throw new Error(data?.error ?? "保存失败，请重试");
       }
       
-      const savedAsset = await res.json();
-      
-      // Auto-create first bill if selected
-      if (!asset && createFirstBill && body.price > 0 && body.purchaseDate && body.purchaseDate <= todayDate()) {
-        const billRes = await fetch(`/api/subscriptions/${savedAsset.id}/bills`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            billDate: new Date(`${body.purchaseDate}T00:00:00`).toISOString(),
-            amount: body.price,
-            currency: "CNY",
-            status: "paid",
-            paymentMethod: body.paymentMethod || null,
-            note: "首笔账单 (系统自动记录)"
-          })
-        });
-        if (!billRes.ok) {
-          console.error("Failed to create first bill automatically");
-        }
-      }
-
       onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : "保存失败，请重试");

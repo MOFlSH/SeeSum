@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
@@ -76,6 +76,17 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
   const [coverUrl, setCoverUrl] = useState("");
   const [urlError, setUrlError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    document.body.dataset.seesumSection = "subscriptions";
+    window.dispatchEvent(new Event("seesum-section-change"));
+    return () => {
+      if (document.body.dataset.seesumSection === "subscriptions") {
+        delete document.body.dataset.seesumSection;
+      }
+      window.dispatchEvent(new Event("seesum-section-change"));
+    };
+  }, []);
 
   useEffect(() => {
     function handleOutsideClick(event: MouseEvent) {
@@ -248,6 +259,35 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
 
   // Find reminder configuration
   const renewalReminder = asset.reminders?.find((r) => r.type === "SUBSCRIPTION_RENEWAL");
+  const renewalReminderText = renewalReminder ? `已开启 (提前 ${daysBetween(renewalReminder.date, subscription.nextRenewalDate)} 天提醒)` : "未设置提醒";
+  const subscriptionInfoItems: Array<{ label: string; value: ReactNode }> = [
+    { label: "当前状态", value: statusLabelMap[subscription.status] || subscription.status },
+    { label: "计费周期", value: cycleLabelMap[subscription.billingCycle] || subscription.billingCycle },
+    { label: "续费方式", value: subscription.autoRenew ? "自动续费" : "手动续费" },
+    { label: "开始日期", value: subscription.startDate ? dateText(subscription.startDate) : "-" },
+    { label: "下次续费日期", value: nextRenewalDateText || "-" },
+    { label: "下次扣费金额", value: currency(subscription.price) },
+    { label: "服务商 / 平台", value: subscription.provider || "-" },
+    { label: "续费提醒", value: renewalReminderText }
+  ];
+  const valueInfoItems: Array<{ label: string; value: ReactNode }> = [
+    { label: "使用频率", value: subscription.usageFrequency ? frequencyLabelMap[subscription.usageFrequency] : "-" },
+    { label: "保留建议", value: subscription.worthKeeping ? keepLabelMap[subscription.worthKeeping] : "-" },
+    {
+      label: "综合评分",
+      value: subscription.valueRating !== null && subscription.valueRating !== undefined ? (
+        <span className="sub-value-rating-stars">
+          {Array.from({ length: 5 }, (_, i) => (
+            <Icon
+              key={i}
+              name={i < (subscription.valueRating ?? 0) ? "star-fill" : "star-line"}
+              size={14}
+            />
+          ))}
+        </span>
+      ) : "-"
+    }
+  ];
 
   return (
     <div className="main-area-container">
@@ -258,11 +298,19 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
             <Icon name="arrow-left-s" size="tag" />
             返回订阅
           </Link>
-          <div style={{ display: "flex", alignItems: "center", gap: 14, marginTop: 8 }}>
+          <div className="subscription-hero-main">
             <input ref={coverInputRef} hidden type="file" accept="image/*" onChange={(event) => event.target.files?.[0] && uploadCover(event.target.files[0])} />
             <div
               className="subscription-cover-container"
               onClick={() => coverInputRef.current?.click()}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  coverInputRef.current?.click();
+                }
+              }}
               title="点击上传新图标"
             >
               <AssetCover src={asset.coverImage} name={subscription.name} categoryName="软件服务" size="large" />
@@ -270,21 +318,21 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
                 <Icon name="camera" size={14} />
               </div>
             </div>
-            <div>
-              <h1 style={{ margin: 0, fontSize: 24, fontWeight: 600 }}>{subscription.name}</h1>
+            <div className="subscription-hero-copy">
+              <h1>{subscription.name}</h1>
               {subscription.description && (
-                <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--muted)" }}>{subscription.description}</p>
+                <p>{subscription.description}</p>
               )}
-              <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <div className="subscription-hero-badges">
                 <span className={`sub-status-badge ${subscription.status}`}>
                   <span className="status-dot" style={{
                     width: 6,
                     height: 6,
                     borderRadius: "50%",
-                    background: subscription.status === "active" ? "#52c41a" :
+                    background: subscription.status === "active" ? "var(--status-active)" :
                                 subscription.status === "trialing" ? "#faad14" :
                                 subscription.status === "lifetime" ? "#1890ff" :
-                                subscription.status === "expired" ? "#f5222d" : "#bfbfbf"
+                                subscription.status === "expired" ? "var(--danger)" : "var(--status-retired)"
                   }} />
                   {statusLabelMap[subscription.status] || subscription.status}
                 </span>
@@ -392,22 +440,20 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
 
       {/* Metrics Grid */}
       <div className="grid cols-4" style={{ marginTop: 18, marginBottom: 24 }}>
-        <div className="card metric-card">
+        <div className="card metric-card subscription-metric-card">
           <div className="metric-label">周期费用</div>
-          <div className="metric-value">
-            {currency(subscription.price)}
-            <span style={{ fontSize: 13, fontWeight: 400, color: "var(--muted)", marginLeft: 4 }}>
-              / {cycleLabelMap[subscription.billingCycle] || subscription.billingCycle}
-            </span>
+          <div className="subscription-metric-value-row">
+            <div className="metric-value">{currency(subscription.price)}</div>
+            <span>{cycleLabelMap[subscription.billingCycle] || subscription.billingCycle}</span>
           </div>
           {!isLifetime && subscription.billingCycle !== "MONTHLY" && subscription.metrics.monthlyEquivalent !== null && (
             <p style={{ margin: "6px 0 0", fontSize: 12, color: "var(--weak)" }}>
-              折算月费 ¥{subscription.metrics.monthlyEquivalent.toFixed(1)} / 月
+              月化成本 {currency(subscription.metrics.monthlyEquivalent)} / 月
             </p>
           )}
         </div>
 
-        <div className="card metric-card">
+        <div className="card metric-card subscription-metric-card">
           <div className="metric-label">年化成本</div>
           <div className="metric-value">
             {subscription.metrics.annualizedCost !== null ? (
@@ -424,7 +470,7 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
           )}
         </div>
 
-        <div className="card metric-card">
+        <div className="card metric-card subscription-metric-card">
           <div className="metric-label">累计已付</div>
           <div className="metric-value">{currency(subscription.metrics.totalSpent)}</div>
           <p style={{ margin: "6px 0 0", fontSize: 12, color: "var(--weak)" }}>
@@ -432,7 +478,7 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
           </p>
         </div>
 
-        <div className="card metric-card">
+        <div className="card metric-card subscription-metric-card">
           <div className="metric-label">已使用天数</div>
           <div className="metric-value">
             {subscription.metrics.subscribedDays !== null ? `${subscription.metrics.subscribedDays} 天` : "-"}
@@ -446,163 +492,113 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
       </div>
 
       {/* Tabs */}
-      <div className="segmented-control" style={{ marginBottom: 20, alignSelf: "flex-start" }}>
-        <button className={`segmented-btn ${activeTab === "overview" ? "active" : ""}`} onClick={() => setActiveTab("overview")} type="button">
-          概览
-        </button>
-        <button className={`segmented-btn ${activeTab === "bills" ? "active" : ""}`} onClick={() => setActiveTab("bills")} type="button">
-          账单记录 ({subscription.bills.length})
-        </button>
-        <button className={`segmented-btn ${activeTab === "docs" ? "active" : ""}`} onClick={() => setActiveTab("docs")} type="button">
-          凭证与备注
-        </button>
+      <div className="asset-detail-tabs subscription-detail-tabs">
+        <nav className="asset-detail-tab-list" aria-label="订阅详情">
+          <button className={`asset-detail-tab ${activeTab === "overview" ? "active" : ""}`} onClick={() => setActiveTab("overview")} type="button">
+            概览
+          </button>
+          <button className={`asset-detail-tab ${activeTab === "bills" ? "active" : ""}`} onClick={() => setActiveTab("bills")} type="button">
+            账单记录 ({subscription.bills.length})
+          </button>
+          <button className={`asset-detail-tab ${activeTab === "docs" ? "active" : ""}`} onClick={() => setActiveTab("docs")} type="button">
+            凭证与备注
+          </button>
+        </nav>
       </div>
 
       {/* Tab Panels */}
       {activeTab === "overview" && (
-        <div className="dashboard-layout" style={{ gridTemplateColumns: "1fr 340px" }}>
-          {/* Left panel: renewal plan card */}
-          <div className="grid" style={{ contentVisibility: "auto" }}>
-            <section className="card" style={{ padding: 24 }}>
-              <h2 style={{ fontSize: 16, marginBottom: 16, fontWeight: 600 }}>期款与续费计划</h2>
-              <div className="grid cols-2" style={{ gap: "20px 30px" }}>
+        <div className="asset-overview-layout subscription-overview-layout">
+          <div className="asset-overview-main">
+            <section className="card asset-detail-section">
+              <div className="asset-section-head">
                 <div>
-                  <div style={{ fontSize: 13, color: "var(--muted)", marginBottom: 4 }}>计费周期</div>
-                  <strong style={{ fontSize: 15 }}>{cycleLabelMap[subscription.billingCycle] || subscription.billingCycle}</strong>
-                </div>
-                <div>
-                  <div style={{ fontSize: 13, color: "var(--muted)", marginBottom: 4 }}>下次扣费金额</div>
-                  <strong style={{ fontSize: 15 }}>{currency(subscription.price)}</strong>
-                </div>
-                <div>
-                  <div style={{ fontSize: 13, color: "var(--muted)", marginBottom: 4 }}>下次续费日期</div>
-                  <strong style={{ fontSize: 15 }}>{nextRenewalDateText || "-"}</strong>
-                </div>
-                <div>
-                  <div style={{ fontSize: 13, color: "var(--muted)", marginBottom: 4 }}>自动续费</div>
-                  <strong style={{ fontSize: 15 }}>{subscription.autoRenew ? "是" : "否"}</strong>
-                </div>
-                <div>
-                  <div style={{ fontSize: 13, color: "var(--muted)", marginBottom: 4 }}>服务商 / 平台</div>
-                  <strong style={{ fontSize: 15 }}>{subscription.provider || "-"}</strong>
-                </div>
-                <div>
-                  <div style={{ fontSize: 13, color: "var(--muted)", marginBottom: 4 }}>续费提醒</div>
-                  <strong style={{ fontSize: 15 }}>
-                    {renewalReminder ? `已开启 (提前 ${daysBetween(renewalReminder.date, subscription.nextRenewalDate)} 天提醒)` : "未设置提醒"}
-                  </strong>
+                  <span className="eyebrow">Subscription Profile</span>
+                  <h2>基础信息</h2>
                 </div>
               </div>
-            </section>
-          </div>
-
-          {/* Right panel: Evaluation, URL, and tags */}
-          <div className="grid" style={{ gap: 20 }}>
-            {/* Evaluation Card */}
-            <div className="sub-value-rating-card card">
-              <h3 style={{ margin: 0, fontSize: 14 }}>使用价值评估</h3>
-              <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 4 }}>
-                {subscription.usageFrequency && (
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span style={{ fontSize: 13, color: "var(--muted)" }}>使用频率</span>
-                    <span className="sub-value-tag">{frequencyLabelMap[subscription.usageFrequency]}</span>
+              <div className="asset-info-grid">
+                {subscriptionInfoItems.map((item) => (
+                  <div className="asset-info-item" key={item.label}>
+                    <span>{item.label}</span>
+                    <strong>{item.value}</strong>
                   </div>
-                )}
-
-                {subscription.worthKeeping && (
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span style={{ fontSize: 13, color: "var(--muted)" }}>保留建议</span>
-                    <span className="sub-value-tag" style={{
-                      background: subscription.worthKeeping === "keep" ? "#eef7e6" :
-                                  subscription.worthKeeping === "observe" ? "#fdf6ec" : "#fef0f0",
-                      color: subscription.worthKeeping === "keep" ? "#437d2b" :
-                             subscription.worthKeeping === "observe" ? "#e6a23c" : "#f56c6c",
-                    }}>
-                      {keepLabelMap[subscription.worthKeeping]}
-                    </span>
-                  </div>
-                )}
-
-                {subscription.valueRating !== null && subscription.valueRating !== undefined && (
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span style={{ fontSize: 13, color: "var(--muted)" }}>综合评分</span>
-                    <div className="sub-value-rating-stars">
-                      {Array.from({ length: 5 }, (_, i) => (
-                        <Icon
-                          key={i}
-                          name={i < (subscription.valueRating ?? 0) ? "star-fill" : "star-line"}
-                          size={14}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                )}
+                ))}
               </div>
-            </div>
-
-            {/* Quick links Card */}
-            {(subscription.serviceUrl || subscription.manageUrl) && (
-              <div className="card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
-                <h3 style={{ margin: 0, fontSize: 14 }}>快捷入口</h3>
-                <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 4 }}>
-                  {subscription.serviceUrl && (
-                    <a
-                      href={subscription.serviceUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn btn-light btn-compact"
-                      style={{ width: "100%", justifyContent: "center", textDecoration: "none" }}
-                    >
-                      <Icon name="links" size="card" />
-                      访问官方网站
-                    </a>
-                  )}
-                  {subscription.manageUrl && (
-                    <a
-                      href={subscription.manageUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn btn-light btn-compact"
-                      style={{ width: "100%", justifyContent: "center", textDecoration: "none" }}
-                    >
-                      <Icon name="settings-3" size="card" />
-                      管理订阅账户
-                    </a>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Tags Card */}
-            {subscription.tags.length > 0 && (
-              <div className="card" style={{ padding: 16 }}>
-                <h3 style={{ margin: 0, fontSize: 14, marginBottom: 10 }}>关联标签</h3>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {subscription.tags.length > 0 && (
+                <div className="asset-tag-row">
                   {subscription.tags.map((tag) => (
                     <span
                       key={tag.id}
-                      className="status-badge"
+                      className="pill green"
                       style={{
                         background: `${tag.color}18`,
                         color: tag.color,
-                        border: `1px solid ${tag.color}2c`,
+                        border: `1px solid ${tag.color}2c`
                       }}
                     >
                       {tag.name}
                     </span>
                   ))}
                 </div>
-              </div>
-            )}
+              )}
+            </section>
           </div>
+
+          <aside className="asset-overview-side">
+            <section className="card asset-detail-section">
+              <div className="asset-section-head">
+                <div>
+                  <span className="eyebrow">Value</span>
+                  <h2>使用价值评估</h2>
+                </div>
+              </div>
+              <div className="asset-info-grid compact subscription-side-info-grid">
+                {valueInfoItems.map((item) => (
+                  <div className="asset-info-item" key={item.label}>
+                    <span>{item.label}</span>
+                    <strong>{item.value}</strong>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {(subscription.serviceUrl || subscription.manageUrl) && (
+              <section className="card asset-detail-section">
+                <div className="asset-section-head">
+                  <div>
+                    <span className="eyebrow">Links</span>
+                    <h2>快捷入口</h2>
+                  </div>
+                </div>
+                <div className="subscription-link-stack">
+                  {subscription.serviceUrl && (
+                    <a href={subscription.serviceUrl} target="_blank" rel="noopener noreferrer" className="btn btn-light btn-compact">
+                      <Icon name="links" size="card" />
+                      访问官方网站
+                    </a>
+                  )}
+                  {subscription.manageUrl && (
+                    <a href={subscription.manageUrl} target="_blank" rel="noopener noreferrer" className="btn btn-light btn-compact">
+                      <Icon name="settings-3" size="card" />
+                      管理订阅账户
+                    </a>
+                  )}
+                </div>
+              </section>
+            )}
+          </aside>
         </div>
       )}
 
       {/* Tab: Bills */}
       {activeTab === "bills" && (
-        <section className="card" style={{ padding: 24 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-            <h2 style={{ fontSize: 16, margin: 0, fontWeight: 600 }}>扣费流水记录</h2>
+        <section className="card asset-detail-section">
+          <div className="asset-section-head">
+            <div>
+              <span className="eyebrow">Billing Timeline</span>
+              <h2>账单记录</h2>
+            </div>
             <button className="btn btn-compact secondary" onClick={() => { setEditingBill(null); setBillDrawerOpen(true); }} type="button">
               <Icon name="add" size="card" />
               记录扣费
@@ -610,17 +606,14 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
           </div>
 
           {subscription.bills.length === 0 ? (
-            <div style={{ padding: "40px 0", textAlign: "center", color: "var(--muted)", display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
-              <div style={{ opacity: 0.6 }}><Icon name="inbox" size={32} /></div>
-              <p style={{ margin: 0, fontSize: 14 }}>暂无扣费流水，点击「记录扣费」添加第一笔交易</p>
-            </div>
+            <div className="empty">暂无扣费流水，点击「记录扣费」添加第一笔交易</div>
           ) : (
-            <div className="sub-bills-timeline">
+            <div className="asset-timeline" style={{ display: "block" }}>
               {subscription.bills.map((bill) => (
-                <div key={bill.id} className="sub-bill-card">
-                  <div className="sub-bill-info">
-                    <div className="sub-bill-date-row">
-                      <span>{dateText(bill.billDate)}</span>
+                <div key={bill.id} className="addon-list-item">
+                  <div className="addon-info-left">
+                    <strong className="addon-name">{dateText(bill.billDate)}</strong>
+                    <div className="addon-meta-text">
                       <span className={`status-badge ${
                         bill.status === "paid" ? "active" :
                         bill.status === "upcoming" ? "retired" :
@@ -629,35 +622,22 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
                       }`}>
                         {statusOptions.find(o => o.value === bill.status)?.label || bill.status}
                       </span>
+                      {(bill.periodStart || bill.periodEnd) && (
+                        <span>
+                          服务周期：{bill.periodStart ? dateText(bill.periodStart) : "-"} 至 {bill.periodEnd ? dateText(bill.periodEnd) : "-"}
+                        </span>
+                      )}
+                      {bill.paymentMethod && <span>{bill.paymentMethod}</span>}
                     </div>
-
-                    {(bill.periodStart || bill.periodEnd) && (
-                      <span className="sub-bill-period">
-                        服务周期：{bill.periodStart ? dateText(bill.periodStart) : "-"} 至 {bill.periodEnd ? dateText(bill.periodEnd) : "-"}
-                      </span>
-                    )}
-
-                    {bill.paymentMethod && (
-                      <span className="sub-bill-method">付款渠道/方式：{bill.paymentMethod}</span>
-                    )}
-
-                    {bill.note && (
-                      <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--muted)", fontStyle: "italic" }}>
-                        💬 {bill.note}
-                      </p>
-                    )}
+                    {bill.note && <p className="addon-description">{bill.note}</p>}
                   </div>
 
-                  <div className="sub-bill-amount-actions">
-                    <span className="sub-bill-price">{currency(bill.amount)}</span>
-                    <div className="sub-bill-actions">
-                      <button className="sub-bill-action-btn" onClick={() => { setEditingBill(bill); setBillDrawerOpen(true); }} type="button">
-                        编辑
-                      </button>
-                      <button className="sub-bill-action-btn delete" onClick={() => deleteBill(bill.id)} type="button">
-                        删除
-                      </button>
-                    </div>
+                  <div className="addon-cost-right">
+                    <div className="addon-amount">{currency(bill.amount)}</div>
+                  </div>
+                  <div className="addon-actions">
+                    <button className="record-icon-btn" onClick={() => { setEditingBill(bill); setBillDrawerOpen(true); }} type="button">编辑</button>
+                    <button className="record-icon-btn danger" onClick={() => deleteBill(bill.id)} type="button">删除</button>
                   </div>
                 </div>
               ))}
@@ -668,36 +648,27 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
 
       {/* Tab: Documents / Notes */}
       {activeTab === "docs" && (
-        <div className="grid" style={{ gap: 24 }}>
+        <div className="asset-tab-stack">
           {/* Notes Card */}
-          <section className="card" style={{ padding: 24 }}>
-            <h2 style={{ fontSize: 16, marginBottom: 12, fontWeight: 600 }}>备注说明</h2>
-            {asset.notes ? (
-              <div style={{
-                background: "var(--snow)",
-                border: "1px solid var(--line)",
-                borderRadius: 14,
-                padding: "16px 20px",
-                fontSize: 14,
-                lineHeight: 1.6,
-                whiteSpace: "pre-wrap",
-                color: "var(--body-text)"
-              }}>
-                {asset.notes}
+          <section className="card asset-detail-section">
+            <div className="asset-section-head">
+              <div>
+                <span className="eyebrow">Notes</span>
+                <h2>备注</h2>
               </div>
-            ) : (
-              <p style={{ margin: 0, fontStyle: "italic", fontSize: 14, color: "var(--muted)" }}>暂无备注信息。</p>
-            )}
-            <p style={{ margin: "8px 0 0", fontSize: 12, color: "var(--weak)", display: "flex", alignItems: "center", gap: 4 }}>
-              <Icon name="information" size="tag" />
-              可在编辑服务面板中修改此备注。
-            </p>
+            </div>
+            <div className="asset-notes">
+              {asset.notes ? asset.notes : <span className="muted">暂无备注。可在编辑订阅中补充账号、授权码、使用规则或其他说明。</span>}
+            </div>
           </section>
 
           {/* Attachments Card */}
-          <section className="card" style={{ padding: 24 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-              <h2 style={{ fontSize: 16, margin: 0, fontWeight: 600 }}>附件与凭证</h2>
+          <section className="card asset-detail-section">
+            <div className="asset-section-head">
+              <div>
+                <span className="eyebrow">Files</span>
+                <h2>附件与凭证</h2>
+              </div>
               <div>
                 <input ref={fileInputRef} hidden type="file" onChange={(e) => e.target.files?.[0] && uploadFile(e.target.files[0])} />
                 <button className="btn btn-compact secondary" disabled={uploading} onClick={() => fileInputRef.current?.click()} type="button">
