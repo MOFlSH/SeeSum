@@ -1,5 +1,6 @@
 import { PrismaClient, Asset, SubscriptionBill, Tag, AssetTag } from "@prisma/client";
 import { z } from "zod";
+import { daysBetween, positiveDaysBetween } from "./date";
 import { prisma } from "./prisma";
 
 // Zod schemas for validation
@@ -215,26 +216,6 @@ export function resolveNextRenewalDateAfterBill(asset: RenewalAssetLike, bill: R
   return addBillingCycle(currentRenewal, asset.billingCycle ?? "MONTHLY");
 }
 
-function customCycleDays(asset: any) {
-  if (!asset.purchaseDate || !asset.nextRenewalDate) return null;
-  const start = new Date(asset.purchaseDate);
-  const next = new Date(asset.nextRenewalDate);
-  start.setHours(0, 0, 0, 0);
-  next.setHours(0, 0, 0, 0);
-  const days = Math.ceil((next.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
-  return days > 0 ? days : null;
-}
-
-function daysBetweenDateValues(start?: Date | string | null, end?: Date | string | null) {
-  if (!start || !end) return null;
-  const from = new Date(start);
-  const to = new Date(end);
-  from.setHours(0, 0, 0, 0);
-  to.setHours(0, 0, 0, 0);
-  const days = Math.ceil((to.getTime() - from.getTime()) / (1000 * 60 * 60 * 24));
-  return days > 0 ? days : null;
-}
-
 function latestPaidServiceBill(bills: SubscriptionBill[]) {
   return [...bills]
     .filter((bill) => bill.status === "paid" && bill.periodStart && bill.periodEnd)
@@ -247,9 +228,9 @@ function latestPaidServiceBill(bills: SubscriptionBill[]) {
 export function calculateMetrics(asset: any, bills: SubscriptionBill[]): SubscriptionDTO["metrics"] {
   const price = asset.price ?? 0;
   const cycle = asset.billingCycle ?? "MONTHLY";
-  const customDays = cycle.toUpperCase() === "CUSTOM" ? customCycleDays(asset) : null;
+  const customDays = cycle.toUpperCase() === "CUSTOM" ? positiveDaysBetween(asset.purchaseDate, asset.nextRenewalDate) : null;
   const currentBill = latestPaidServiceBill(bills);
-  const currentBillDays = currentBill ? daysBetweenDateValues(currentBill.periodStart, currentBill.periodEnd) : null;
+  const currentBillDays = currentBill ? positiveDaysBetween(currentBill.periodStart, currentBill.periodEnd) : null;
 
   // 1. Annualized Cost
   let annualizedCost: number | null = null;
@@ -297,10 +278,7 @@ export function calculateMetrics(asset: any, bills: SubscriptionBill[]): Subscri
   // 4. Subscribed Days
   let subscribedDays: number | null = null;
   if (asset.purchaseDate) {
-    const start = new Date(asset.purchaseDate);
-    const end = new Date();
-    const diff = end.getTime() - start.getTime();
-    subscribedDays = Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)));
+    subscribedDays = daysBetween(asset.purchaseDate);
   }
 
   // 5. Days until renewal
@@ -623,5 +601,20 @@ export const SubscriptionService = {
     });
 
     return (await this.getById(subscriptionId))!;
+  },
+
+  async softDelete(id: string) {
+    return prisma.$transaction(async (tx) => {
+      const subscription = await tx.asset.findFirst({
+        where: { id, isSubscription: true, deletedAt: null },
+        select: { id: true }
+      });
+      if (!subscription) throw new Error("Subscription not found");
+
+      return tx.asset.update({
+        where: { id },
+        data: { deletedAt: new Date() }
+      });
+    });
   }
 };

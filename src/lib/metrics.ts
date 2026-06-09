@@ -26,16 +26,220 @@ function dateKey(value: Date) {
   return `${year}-${month}-${day}`;
 }
 
-export async function getDashboard() {
-  const assets = await prisma.asset.findMany({
-    where: { deletedAt: null },
-    include: { category: true }
+type DashboardAsset = Awaited<ReturnType<typeof loadDashboardAssets>>[number];
+
+type StatusCountRow = { status: string; count: number };
+type CategoryDistributionRow = { categoryId: string | null; value: number; count: number };
+type CategoryNameRow = { id: string; name: string };
+
+async function loadDashboardAssets() {
+  return prisma.asset.findMany({
+    where: { deletedAt: null, isSubscription: false },
+    select: {
+      id: true,
+      assetCode: true,
+      name: true,
+      status: true,
+      price: true,
+      purchaseDate: true,
+      warrantyExpireDate: true,
+      coverImage: true,
+      soldDate: true,
+      soldPrice: true,
+      retiredDate: true,
+      lostDate: true,
+      isSubscription: true,
+      billingCycle: true,
+      nextRenewalDate: true,
+      subStatus: true,
+      createdAt: true,
+      updatedAt: true,
+      category: { select: { id: true, name: true, color: true } }
+    }
   });
-  const subscriptions = assets.filter((asset) => asset.isSubscription);
-  const physicalAssets = assets.filter((asset) => !asset.isSubscription);
+}
+
+async function loadDashboardSubscriptions() {
+  return prisma.asset.findMany({
+    where: { deletedAt: null, isSubscription: true },
+    select: {
+      id: true,
+      name: true,
+      status: true,
+      price: true,
+      purchaseDate: true,
+      isSubscription: true,
+      billingCycle: true,
+      nextRenewalDate: true,
+      subStatus: true,
+      subscriptionBills: {
+        where: { status: "paid", periodStart: { not: null }, periodEnd: { not: null } },
+        select: { amount: true, status: true, periodStart: true, periodEnd: true },
+        orderBy: { periodEnd: "desc" }
+      }
+    }
+  });
+}
+
+async function loadTrendAssets() {
+  return prisma.asset.findMany({
+    where: { deletedAt: null },
+    select: { price: true, purchaseDate: true }
+  });
+}
+
+async function loadRecentAssets() {
+  return prisma.asset.findMany({
+    where: { deletedAt: null },
+    orderBy: [{ purchaseDate: "desc" }, { createdAt: "desc" }],
+    take: 6,
+    select: {
+      id: true,
+      name: true,
+      status: true,
+      price: true,
+      purchaseDate: true,
+      coverImage: true,
+      createdAt: true,
+      category: { select: { id: true, name: true, color: true } }
+    }
+  });
+}
+
+async function loadHighValueAssets() {
+  return prisma.asset.findMany({
+    where: { deletedAt: null, isSubscription: false },
+    orderBy: { price: "desc" },
+    take: 5,
+    select: {
+      id: true,
+      name: true,
+      status: true,
+      price: true,
+      purchaseDate: true,
+      coverImage: true,
+      category: { select: { id: true, name: true, color: true } }
+    }
+  });
+}
+
+function cumulativeValueAtMonthEnds(assets: Pick<DashboardAsset, "purchaseDate" | "price">[], monthEnds: Date[], formatName: (date: Date, index: number) => string) {
+  const sorted = assets
+    .filter((asset) => asset.purchaseDate)
+    .sort((a, b) => a.purchaseDate!.getTime() - b.purchaseDate!.getTime());
+  let running = 0;
+  let assetIndex = 0;
+
+  return monthEnds.map((date, index) => {
+    while (assetIndex < sorted.length && sorted[assetIndex].purchaseDate!.getTime() <= date.getTime()) {
+      running += sorted[assetIndex].price;
+      assetIndex++;
+    }
+    return { name: formatName(date, index), value: running };
+  });
+}
+
+function allTrendMonthEnds(assets: Pick<DashboardAsset, "purchaseDate">[]) {
+  const purchaseDates = assets.map((asset) => asset.purchaseDate).filter((date): date is Date => !!date);
+  const maxDate = new Date();
+  let minDate = new Date(maxDate);
+  if (purchaseDates.length > 0) {
+    minDate = new Date(Math.min(...purchaseDates.map((date) => date.getTime())));
+  } else {
+    minDate.setMonth(minDate.getMonth() - 11);
+  }
+
+  const totalMonths = (maxDate.getFullYear() - minDate.getFullYear()) * 12 + (maxDate.getMonth() - minDate.getMonth());
+  let step = 1;
+  if (totalMonths > 60) {
+    step = 6;
+  } else if (totalMonths > 36) {
+    step = 3;
+  } else if (totalMonths > 18) {
+    step = 2;
+  }
+
+  const monthEnds: Date[] = [];
+  const temp = new Date(minDate.getFullYear(), minDate.getMonth(), 1);
+  while (temp < maxDate) {
+    monthEnds.push(new Date(temp.getFullYear(), temp.getMonth() + 1, 0));
+    temp.setMonth(temp.getMonth() + step);
+  }
+
+  const currentLastDay = new Date(maxDate.getFullYear(), maxDate.getMonth() + 1, 0);
+  const last = monthEnds[monthEnds.length - 1];
+  if (!last || last.getFullYear() !== currentLastDay.getFullYear() || last.getMonth() !== currentLastDay.getMonth()) {
+    monthEnds.push(currentLastDay);
+  }
+
+  return monthEnds;
+}
+
+export function buildMetricSummary(input: {
+  currentHolding: number;
+  cumulativePurchase: number;
+  activeDailyCost: number;
+  annualSubscription: number;
+  monthSubscription: number;
+  statusCounts: StatusCountRow[];
+}) {
+  const countFor = (status: string) => input.statusCounts.find((row) => row.status === status)?.count ?? 0;
+  const activeCount = countFor("ACTIVE");
+  const retiredCount = countFor("RETIRED");
+  const soldCount = countFor("SOLD");
+  const lostCount = countFor("LOST");
+
+  return {
+    currentHolding: input.currentHolding,
+    cumulativePurchase: input.cumulativePurchase,
+    activeDailyCost: input.activeDailyCost,
+    assetCount: activeCount + retiredCount + soldCount + lostCount,
+    activeCount,
+    retiredCount,
+    soldCount,
+    lostCount,
+    annualSubscription: input.annualSubscription,
+    monthSubscription: input.monthSubscription
+  };
+}
+
+export function buildCategoryDistribution(groupedRows: CategoryDistributionRow[], categories: CategoryNameRow[]) {
+  const categoryNames = new Map(categories.map((category) => [category.id, category.name]));
+  return groupedRows.map((row) => ({
+    name: row.categoryId ? categoryNames.get(row.categoryId) ?? "未分类" : "未分类",
+    value: row.value,
+    count: row.count
+  }));
+}
+
+export async function getDashboard() {
+  const [
+    physicalAssets,
+    subscriptions,
+    trendAssets,
+    recentAssets,
+    highValueAssets,
+    cumulativePurchaseAggregate,
+    currentHoldingAggregate,
+    statusGroups,
+    categoryGroups
+  ] = await Promise.all([
+    loadDashboardAssets(),
+    loadDashboardSubscriptions(),
+    loadTrendAssets(),
+    loadRecentAssets(),
+    loadHighValueAssets(),
+    prisma.asset.aggregate({ where: { deletedAt: null }, _sum: { price: true } }),
+    prisma.asset.aggregate({ where: { deletedAt: null, isSubscription: false, status: { in: ["ACTIVE", "RETIRED"] } }, _sum: { price: true } }),
+    prisma.asset.groupBy({ by: ["status"], where: { deletedAt: null, isSubscription: false }, _count: { _all: true } }),
+    prisma.asset.groupBy({ by: ["categoryId"], where: { deletedAt: null, isSubscription: false }, _sum: { price: true }, _count: { _all: true } })
+  ]);
+
+  const categoryIds = categoryGroups.map((row) => row.categoryId).filter((id): id is string => !!id);
+  const categoryRows = categoryIds.length > 0
+    ? await prisma.category.findMany({ where: { id: { in: categoryIds } }, select: { id: true, name: true } })
+    : [];
   const today = startOfToday();
-  const currentHolding = physicalAssets.reduce((sum, asset) => sum + currentAssetAmount(asset), 0);
-  const cumulativePurchase = assets.reduce((sum, asset) => sum + asset.price, 0);
   const activeDailyCost = physicalAssets.filter((asset) => asset.status !== "LOST").reduce((sum, asset) => sum + dailyCost(asset), 0);
   const billableSubscriptions = subscriptions.filter((asset) => {
     if (asset.status !== "ACTIVE") return false;
@@ -55,25 +259,19 @@ export async function getDashboard() {
   );
   const annualSubscription = subscriptionSpend.annual;
   const monthSubscription = subscriptionSpend.monthly;
-  const categoryDistribution = Object.values(
-    physicalAssets.reduce<Record<string, { name: string; value: number; count: number }>>((acc, asset) => {
-      const key = asset.category?.name ?? "未分类";
-      acc[key] ??= { name: key, value: 0, count: 0 };
-      acc[key].value += asset.price;
-      acc[key].count += 1;
-      return acc;
-    }, {})
+  const metrics = buildMetricSummary({
+    currentHolding: currentHoldingAggregate._sum.price ?? 0,
+    cumulativePurchase: cumulativePurchaseAggregate._sum.price ?? 0,
+    activeDailyCost,
+    annualSubscription,
+    monthSubscription,
+    statusCounts: statusGroups.map((row) => ({ status: row.status, count: row._count._all }))
+  });
+  const categoryDistribution = buildCategoryDistribution(
+    categoryGroups.map((row) => ({ categoryId: row.categoryId, value: row._sum.price ?? 0, count: row._count._all })),
+    categoryRows
   );
-  const highValueAssets = [...physicalAssets].sort((a, b) => b.price - a.price).slice(0, 5);
   const costRank = [...physicalAssets].sort((a, b) => dailyCost(b) - dailyCost(a)).slice(0, 5);
-  const recentAssets = [...assets].sort((a, b) => {
-    const dateA = a.purchaseDate ? a.purchaseDate.getTime() : 0;
-    const dateB = b.purchaseDate ? b.purchaseDate.getTime() : 0;
-    if (dateB !== dateA) {
-      return dateB - dateA;
-    }
-    return b.createdAt.getTime() - a.createdAt.getTime();
-  }).slice(0, 6);
   const actionableSubscriptions = subscriptions.filter((asset) => {
     if (!asset.nextRenewalDate) return false;
     if (asset.billingCycle === "ONE_TIME") return false;
@@ -138,79 +336,21 @@ export async function getDashboard() {
     ...overdueRenewals,
     ...overdueWarranties
   ];
-  // 计算今年趋势 (仅展示今年已过去的月份)
   const currentYear = new Date().getFullYear();
-  const currentMonth = new Date().getMonth(); // 0-indexed
-  const thisYearTrend = Array.from({ length: currentMonth + 1 }).map((_, index) => {
-    const date = new Date(currentYear, index + 1, 0); // last day of month
-    const value = assets
-      .filter((asset) => asset.purchaseDate && asset.purchaseDate <= date)
-      .reduce((sum, asset) => sum + asset.price, 0);
-    return { name: `${index + 1}月`, value };
-  });
-
-  // 计算全部历史趋势
-  const purchaseDates = assets.map((a) => a.purchaseDate).filter((d): d is Date => !!d);
-  let minDate = new Date();
-  if (purchaseDates.length > 0) {
-    minDate = new Date(Math.min(...purchaseDates.map((d) => d.getTime())));
-  } else {
-    minDate.setMonth(minDate.getMonth() - 11);
-  }
-
-  const maxDate = new Date();
-  const totalMonths = (maxDate.getFullYear() - minDate.getFullYear()) * 12 + (maxDate.getMonth() - minDate.getMonth());
-
-  // 动态步长采样逻辑
-  let step = 1;
-  if (totalMonths > 60) {
-    step = 6;
-  } else if (totalMonths > 36) {
-    step = 3;
-  } else if (totalMonths > 18) {
-    step = 2;
-  }
-
-  const allTrend: { name: string; value: number }[] = [];
-  const temp = new Date(minDate.getFullYear(), minDate.getMonth(), 1);
-
-  while (temp < maxDate) {
-    const lastDayOfMonth = new Date(temp.getFullYear(), temp.getMonth() + 1, 0);
-    const value = assets
-      .filter((asset) => asset.purchaseDate && asset.purchaseDate <= lastDayOfMonth)
-      .reduce((sum, asset) => sum + asset.price, 0);
-
-    const yearShort = lastDayOfMonth.getFullYear().toString().slice(-2);
-    const monthLabel = lastDayOfMonth.getMonth() + 1;
-    const name = `${yearShort}年${monthLabel}月`;
-    allTrend.push({ name, value });
-
-    temp.setMonth(temp.getMonth() + step);
-  }
-
-  // 确保最后一个点一定是当前月份
-  const currentLastDay = new Date(maxDate.getFullYear(), maxDate.getMonth() + 1, 0);
-  const lastPointName = `${maxDate.getFullYear().toString().slice(-2)}年${maxDate.getMonth() + 1}月`;
-  if (allTrend.length === 0 || allTrend[allTrend.length - 1].name !== lastPointName) {
-    const value = assets
-      .filter((asset) => asset.purchaseDate && asset.purchaseDate <= currentLastDay)
-      .reduce((sum, asset) => sum + asset.price, 0);
-    allTrend.push({ name: lastPointName, value });
-  }
+  const currentMonth = new Date().getMonth();
+  const thisYearTrend = cumulativeValueAtMonthEnds(
+    trendAssets,
+    Array.from({ length: currentMonth + 1 }, (_, index) => new Date(currentYear, index + 1, 0)),
+    (_, index) => `${index + 1}月`
+  );
+  const allTrend = cumulativeValueAtMonthEnds(
+    trendAssets,
+    allTrendMonthEnds(trendAssets),
+    (date) => `${date.getFullYear().toString().slice(-2)}年${date.getMonth() + 1}月`
+  );
 
   return {
-    metrics: {
-      currentHolding,
-      cumulativePurchase,
-      activeDailyCost,
-      assetCount: physicalAssets.length,
-      activeCount: physicalAssets.filter((asset) => asset.status === "ACTIVE").length,
-      retiredCount: physicalAssets.filter((asset) => asset.status === "RETIRED").length,
-      soldCount: physicalAssets.filter((asset) => asset.status === "SOLD").length,
-      lostCount: physicalAssets.filter((asset) => asset.status === "LOST").length,
-      annualSubscription,
-      monthSubscription
-    },
+    metrics,
     categoryDistribution,
     highValueAssets,
     costRank,

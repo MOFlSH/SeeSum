@@ -1,3 +1,5 @@
+import { positiveDaysBetween } from "@/lib/date";
+
 type SubscriptionCostInput = {
   price: number;
   billingCycle?: string | null;
@@ -11,23 +13,13 @@ type SubscriptionCostInput = {
   }>;
 };
 
-function daysBetweenDates(start?: Date | string | null, end?: Date | string | null) {
-  if (!start || !end) return null;
-  const from = new Date(start);
-  const to = new Date(end);
-  from.setHours(0, 0, 0, 0);
-  to.setHours(0, 0, 0, 0);
-  const days = Math.ceil((to.getTime() - from.getTime()) / 86400000);
-  return days > 0 ? days : null;
-}
-
 export function subscriptionCycleDays(asset: SubscriptionCostInput) {
   switch (asset.billingCycle) {
     case "MONTHLY": return 30;
     case "QUARTERLY": return 90;
     case "HALF_YEARLY": return 180;
     case "YEARLY": return 365;
-    case "CUSTOM": return daysBetweenDates(asset.purchaseDate, asset.nextRenewalDate);
+    case "CUSTOM": return positiveDaysBetween(asset.purchaseDate, asset.nextRenewalDate);
     default: return null;
   }
 }
@@ -44,7 +36,7 @@ export function estimateSubscriptionCosts(asset: SubscriptionCostInput) {
   }
 
   const latestBill = latestPaidServiceBill(asset);
-  const latestBillDays = latestBill ? daysBetweenDates(latestBill.periodStart, latestBill.periodEnd) : null;
+  const latestBillDays = latestBill ? positiveDaysBetween(latestBill.periodStart, latestBill.periodEnd) : null;
   if (latestBill && latestBillDays) {
     const annual = (latestBill.amount * 365) / latestBillDays;
     const roundedAnnual = Math.round(annual * 100) / 100;

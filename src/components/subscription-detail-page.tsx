@@ -1,16 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { AssetCover } from "@/components/asset-cover";
 import { AttachmentDeleteButton } from "@/components/attachment-delete-button";
 import { SubscriptionBillDrawer } from "@/components/subscription-bill-drawer";
 import { SubscriptionDrawer } from "@/components/subscription-drawer";
-import { currency, dateText } from "@/lib/format";
+import { useSubscriptionDetailActions } from "@/components/use-subscription-detail-actions";
+import { billingCycleLabel, currency, dateText } from "@/lib/format";
+import { daysBetween } from "@/lib/date";
 import type { Asset, Category, Location, Tag } from "@/lib/types";
-import type { SubscriptionDTO, SubscriptionBillDTO } from "@/lib/subscription-service";
+import type { SubscriptionDTO } from "@/lib/subscription-service";
 
 type Props = {
   subscription: SubscriptionDTO;
@@ -25,15 +26,6 @@ const statusLabelMap: Record<string, string> = {
   cancelled: "已取消",
   expired: "已过期",
   lifetime: "永久权益"
-};
-
-const cycleLabelMap: Record<string, string> = {
-  MONTHLY: "每月",
-  QUARTERLY: "每季度",
-  HALF_YEARLY: "每半年",
-  YEARLY: "每年",
-  ONE_TIME: "一次性买断",
-  CUSTOM: "自定义周期"
 };
 
 const frequencyLabelMap: Record<string, string> = {
@@ -59,195 +51,44 @@ const statusOptions = [
 ];
 
 export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
-  const router = useRouter();
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const coverInputRef = useRef<HTMLInputElement>(null);
-  const moreMenuRef = useRef<HTMLDivElement>(null);
-
-  const [activeTab, setActiveTab] = useState<"overview" | "bills" | "docs">("overview");
-  const [editingSub, setEditingSub] = useState(false);
-  const [billDrawerOpen, setBillDrawerOpen] = useState(false);
-  const [editingBill, setEditingBill] = useState<SubscriptionBillDTO | null>(null);
-  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [toast, setToast] = useState("");
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [urlDrawerOpen, setUrlDrawerOpen] = useState(false);
-  const [coverUrl, setCoverUrl] = useState("");
-  const [urlError, setUrlError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    document.body.dataset.seesumSection = "subscriptions";
-    window.dispatchEvent(new Event("seesum-section-change"));
-    return () => {
-      if (document.body.dataset.seesumSection === "subscriptions") {
-        delete document.body.dataset.seesumSection;
-      }
-      window.dispatchEvent(new Event("seesum-section-change"));
-    };
-  }, []);
-
-  useEffect(() => {
-    function handleOutsideClick(event: MouseEvent) {
-      if (moreMenuRef.current && !moreMenuRef.current.contains(event.target as Node)) {
-        setMoreMenuOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
-  }, []);
-
-  function showToast(msg: string) {
-    setToast(msg);
-    setTimeout(() => setToast(""), 2000);
-  }
-
-  async function updateStatus(newStatus: string) {
-    setMoreMenuOpen(false);
-    try {
-      const res = await fetch(`/api/subscriptions/${subscription.id}`, {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ status: newStatus })
-      });
-      if (!res.ok) {
-        throw new Error("更新状态失败");
-      }
-      showToast(`状态已更新为：${statusLabelMap[newStatus]}`);
-      router.refresh();
-    } catch (e: any) {
-      showToast(e.message || "更新状态失败");
-    }
-  }
-
-  async function deleteSubscription() {
-    setDeleteOpen(false);
-    try {
-      const res = await fetch(`/api/subscriptions/${subscription.id}`, {
-        method: "DELETE"
-      });
-      if (!res.ok) {
-        throw new Error("删除失败");
-      }
-      showToast("订阅服务已移至回收站");
-      router.push("/subscriptions");
-      router.refresh();
-    } catch (e: any) {
-      showToast(e.message || "删除失败");
-    }
-  }
-
-  async function uploadFile(file: File) {
-    setUploading(true);
-    try {
-      const data = new FormData();
-      data.append("assetId", subscription.id);
-      data.append("purpose", "attachment");
-      data.append("file", file);
-
-      const res = await fetch("/api/upload", {
-        method: "POST",
-        body: data
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => null);
-        throw new Error(err?.error ?? "上传失败");
-      }
-      showToast("附件上传成功");
-      router.refresh();
-    } catch (e: any) {
-      showToast(e.message || "上传失败");
-    } finally {
-      setUploading(false);
-    }
-  }
-
-  async function uploadCover(file: File) {
-    if (!file.type.startsWith("image/")) {
-      showToast("订阅图标需要上传图片");
-      return;
-    }
-    setBusy(true);
-    try {
-      const data = new FormData();
-      data.append("assetId", subscription.id);
-      data.append("purpose", "cover");
-      data.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: data });
-      const result = await res.json();
-      if (res.ok) {
-        await fetch(`/api/assets/${subscription.id}`, {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ action: "cover", coverImage: result.thumbnailPath ?? result.originalPath })
-        });
-        showToast("订阅图标已更新");
-        router.refresh();
-      } else {
-        showToast(result.error ?? "上传失败");
-      }
-    } catch (e: any) {
-      showToast(e.message || "上传失败");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function uploadCoverFromUrl(url: string) {
-    const nextUrl = url.trim();
-    if (!nextUrl) {
-      setUrlError("请输入图片 URL。");
-      return;
-    }
-    if (!/^https?:\/\//i.test(nextUrl)) {
-      setUrlError("URL 需要以 http:// 或 https:// 开头。");
-      return;
-    }
-    setBusy(true);
-    setUrlError("");
-    try {
-      const data = new FormData();
-      data.append("assetId", subscription.id);
-      data.append("purpose", "cover");
-      data.append("url", nextUrl);
-      const res = await fetch("/api/upload", { method: "POST", body: data });
-      const cover = await res.json();
-      if (res.ok && cover.thumbnailPath) {
-        await fetch(`/api/assets/${subscription.id}`, {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ action: "cover", coverImage: cover.thumbnailPath })
-        });
-        setUrlDrawerOpen(false);
-        setCoverUrl("");
-        showToast("URL 图标已更新");
-        router.refresh();
-      } else {
-        setUrlError(cover.error ?? "无法从 URL 上传图标。");
-      }
-    } catch (e: any) {
-      setUrlError(e.message || "无法从 URL 上传图标。");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function deleteBill(billId: string) {
-    if (!confirm("确认删除这条账单记录？")) return;
-    try {
-      const res = await fetch(`/api/subscriptions/${subscription.id}/bills/${billId}`, {
-        method: "DELETE"
-      });
-      if (!res.ok) {
-        throw new Error("删除失败");
-      }
-      showToast("账单记录已删除");
-      router.refresh();
-    } catch (e: any) {
-      showToast(e.message || "删除失败");
-    }
-  }
+  const {
+    activeTab,
+    setActiveTab,
+    editingSub,
+    setEditingSub,
+    billDrawerOpen,
+    editingBill,
+    setEditingBill,
+    moreMenuOpen,
+    setMoreMenuOpen,
+    uploading,
+    toast,
+    deleteOpen,
+    setDeleteOpen,
+    urlDrawerOpen,
+    setUrlDrawerOpen,
+    coverUrl,
+    setCoverUrl,
+    urlError,
+    busy,
+    fileInputRef,
+    coverInputRef,
+    moreMenuRef,
+    showToast,
+    updateStatus,
+    deleteSubscription,
+    uploadFile,
+    uploadCover,
+    uploadCoverFromUrl,
+    deleteBill,
+    refresh,
+    openNewBillDrawer,
+    openEditBillDrawer,
+    closeBillDrawer
+  } = useSubscriptionDetailActions({
+    subscriptionId: subscription.id,
+    statusLabels: statusLabelMap
+  });
 
   // Renewal text evaluation
   const isLifetime = subscription.status === "lifetime";
@@ -259,10 +100,10 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
 
   // Find reminder configuration
   const renewalReminder = asset.reminders?.find((r) => r.type === "SUBSCRIPTION_RENEWAL");
-  const renewalReminderText = renewalReminder ? `已开启 (提前 ${daysBetween(renewalReminder.date, subscription.nextRenewalDate)} 天提醒)` : "未设置提醒";
+  const renewalReminderText = renewalReminder ? `已开启 (提前 ${daysBetween(renewalReminder.date, subscription.nextRenewalDate) ?? 0} 天提醒)` : "未设置提醒";
   const subscriptionInfoItems: Array<{ label: string; value: ReactNode }> = [
     { label: "当前状态", value: statusLabelMap[subscription.status] || subscription.status },
-    { label: "计费周期", value: cycleLabelMap[subscription.billingCycle] || subscription.billingCycle },
+    { label: "计费周期", value: billingCycleLabel[subscription.billingCycle] || subscription.billingCycle },
     { label: "续费方式", value: subscription.autoRenew ? "自动续费" : "手动续费" },
     { label: "开始日期", value: subscription.startDate ? dateText(subscription.startDate) : "-" },
     { label: "下次续费日期", value: nextRenewalDateText || "-" },
@@ -355,7 +196,7 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
 
         {/* Action button panel */}
         <div style={{ display: "flex", gap: 8, alignSelf: "flex-end", position: "relative" }}>
-          <button className="btn" onClick={() => { setEditingBill(null); setBillDrawerOpen(true); }} type="button">
+          <button className="btn" onClick={openNewBillDrawer} type="button">
             <Icon name="add" size="card" />
             记录扣费
           </button>
@@ -444,7 +285,7 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
           <div className="metric-label">周期费用</div>
           <div className="subscription-metric-value-row">
             <div className="metric-value">{currency(subscription.price)}</div>
-            <span>{cycleLabelMap[subscription.billingCycle] || subscription.billingCycle}</span>
+            <span>{billingCycleLabel[subscription.billingCycle] || subscription.billingCycle}</span>
           </div>
           {!isLifetime && subscription.billingCycle !== "MONTHLY" && subscription.metrics.monthlyEquivalent !== null && (
             <p style={{ margin: "6px 0 0", fontSize: 12, color: "var(--weak)" }}>
@@ -599,7 +440,7 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
               <span className="eyebrow">Billing Timeline</span>
               <h2>账单记录</h2>
             </div>
-            <button className="btn btn-compact secondary" onClick={() => { setEditingBill(null); setBillDrawerOpen(true); }} type="button">
+            <button className="btn btn-compact secondary" onClick={openNewBillDrawer} type="button">
               <Icon name="add" size="card" />
               记录扣费
             </button>
@@ -636,7 +477,7 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
                     <div className="addon-amount">{currency(bill.amount)}</div>
                   </div>
                   <div className="addon-actions">
-                    <button className="record-icon-btn" onClick={() => { setEditingBill(bill); setBillDrawerOpen(true); }} type="button">编辑</button>
+                    <button className="record-icon-btn" onClick={() => openEditBillDrawer(bill)} type="button">编辑</button>
                     <button className="record-icon-btn danger" onClick={() => deleteBill(bill.id)} type="button">删除</button>
                   </div>
                 </div>
@@ -709,7 +550,7 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
           onClose={() => setEditingSub(false)}
           onSaved={() => {
             setEditingSub(false);
-            router.refresh();
+            refresh();
           }}
         />
       )}
@@ -720,13 +561,10 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
           subscriptionId={subscription.id}
           subscriptionName={subscription.name}
           initialBill={editingBill}
-          onClose={() => {
-            setBillDrawerOpen(false);
-            setEditingBill(null);
-          }}
+          onClose={closeBillDrawer}
           onSaved={(msg) => {
             showToast(msg);
-            router.refresh();
+            refresh();
           }}
         />
       )}
@@ -777,10 +615,7 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
                     autoFocus
                     placeholder="https://example.com/cover.jpg"
                     value={coverUrl}
-                    onChange={(event) => {
-                      setCoverUrl(event.target.value);
-                      if (urlError) setUrlError("");
-                    }}
+                    onChange={(event) => setCoverUrl(event.target.value)}
                   />
                 </div>
                 {urlError && <span className="record-error">{urlError}</span>}
@@ -807,11 +642,3 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
   );
 }
 
-// Helpers for reminder time calculation
-function daysBetween(start?: string | Date | null, end?: string | Date | null) {
-  if (!start || !end) return 0;
-  const from = new Date(start);
-  const to = new Date(end);
-  const diff = to.getTime() - from.getTime();
-  return Math.max(0, Math.round(diff / 86400000));
-}

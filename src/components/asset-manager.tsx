@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useEffect, useMemo, useState, useRef } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AssetCover } from "@/components/asset-cover";
 import { Icon } from "@/components/icon";
 import { LocationTreeSelect } from "@/components/location-tree-select";
@@ -13,14 +13,12 @@ import { currentAssetAmount } from "@/lib/cost-utils";
 import { targetDailyCostFromGoal } from "@/lib/daily-cost-analysis";
 import { inclusiveDays } from "@/lib/date";
 import { currency, dailyCost, dateText, statusLabel, daysBetween, assetEndDate } from "@/lib/format";
+import { abortRequest, isAbortError } from "@/lib/request-abort";
+import { useContextMenu } from "@/lib/use-context-menu";
 import type { Asset, Category, Location, Tag } from "@/lib/types";
 
 const AssetDrawer = dynamic(() => import("@/components/asset-drawer").then((mod) => mod.AssetDrawer), { loading: () => null });
 const SubscriptionDrawer = dynamic(() => import("@/components/subscription-drawer").then((mod) => mod.SubscriptionDrawer), { loading: () => null });
-
-function isCurrentRequest(isCurrent?: () => boolean) {
-  return isCurrent?.() ?? true;
-}
 
 function getTargetProgress(asset: Asset) {
   if (!asset.purchaseDate) return null;
@@ -58,63 +56,7 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
   const [filters, setFilters] = useState({ search: "", categoryId: "", status: "", tagId: "", locationId: "" });
   const [sortKey, setSortKey] = useState<AssetSortKey>("purchase-desc");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [activeMenuAssetId, setActiveMenuAssetId] = useState<string | null>(null);
-  const [menuPosition, setMenuPosition] = useState<{ x: number, y: number; alignRight: boolean; alignBottom: boolean } | null>(null);
-  const touchTimerRef = useRef<NodeJS.Timeout | null>(null);
-
-  const handleContextMenu = (e: React.MouseEvent, assetId: string) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    
-    const alignRight = e.clientX + 135 > window.innerWidth;
-    const alignBottom = e.clientY + 170 > window.innerHeight;
-    
-    setMenuPosition({ x, y, alignRight, alignBottom });
-    setActiveMenuAssetId(assetId);
-  };
-
-  const handleTouchStart = (e: React.TouchEvent, assetId: string) => {
-    const touch = e.touches[0];
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = touch.clientX - rect.left;
-    const y = touch.clientY - rect.top;
-    const clientX = touch.clientX;
-    const clientY = touch.clientY;
-    
-    if (touchTimerRef.current) clearTimeout(touchTimerRef.current);
-    touchTimerRef.current = setTimeout(() => {
-      e.preventDefault();
-      
-      const alignRight = clientX + 135 > window.innerWidth;
-      const alignBottom = clientY + 170 > window.innerHeight;
-      
-      setMenuPosition({ x, y, alignRight, alignBottom });
-      setActiveMenuAssetId(assetId);
-    }, 600);
-  };
-
-  const handleTouchMove = () => {
-    if (touchTimerRef.current) {
-      clearTimeout(touchTimerRef.current);
-      touchTimerRef.current = null;
-    }
-  };
-
-  const handleTouchEnd = () => {
-    if (touchTimerRef.current) {
-      clearTimeout(touchTimerRef.current);
-      touchTimerRef.current = null;
-    }
-  };
-
-  useEffect(() => {
-    const handleGlobalClick = () => setActiveMenuAssetId(null);
-    window.addEventListener("click", handleGlobalClick);
-    return () => window.removeEventListener("click", handleGlobalClick);
-  }, []);
+  const contextMenu = useContextMenu();
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -133,16 +75,16 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
     return () => window.clearTimeout(timer);
   }, [filters.search]);
 
-  async function load(isCurrent?: () => boolean) {
+  async function load(signal?: AbortSignal) {
     try {
       const query = new URLSearchParams({ deleted: String(deleted), subscription: String(subscription), ...filters, search: debouncedSearch });
-      const assetRes = await fetch(`/api/assets?${query}`);
-      if (!isCurrentRequest(isCurrent)) return;
+      const assetRes = await fetch(`/api/assets?${query}`, { signal });
       const nextAssets = await assetRes.json();
-      if (!isCurrentRequest(isCurrent)) return;
+      if (signal?.aborted) return;
       setAssets(nextAssets);
       setLoading(false);
     } catch (error) {
+      if (isAbortError(error, signal)) return;
       console.error(error);
     }
   }
@@ -155,10 +97,10 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
   useEffect(() => { loadMeta(); }, []);
 
   useEffect(() => {
-    let active = true;
-    load(() => active);
+    const controller = new AbortController();
+    load(controller.signal);
     return () => {
-      active = false;
+      abortRequest(controller);
     };
   }, [subscription, deleted, debouncedSearch, filters.categoryId, filters.status, filters.tagId, filters.locationId]);
 
@@ -356,11 +298,11 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
               <article 
                 className="card asset-card" 
                 key={asset.id}
-                onContextMenu={(e) => handleContextMenu(e, asset.id)}
-                onTouchStart={(e) => handleTouchStart(e, asset.id)}
-                onTouchMove={handleTouchMove}
-                onTouchEnd={handleTouchEnd}
-                style={{ zIndex: activeMenuAssetId === asset.id ? 100 : undefined }}
+                onContextMenu={(e) => contextMenu.onContextMenu(e, asset.id)}
+                onTouchStart={(e) => contextMenu.onTouchStart(e, asset.id)}
+                onTouchMove={contextMenu.onTouchMove}
+                onTouchEnd={contextMenu.onTouchEnd}
+                style={{ zIndex: contextMenu.activeId === asset.id ? 100 : undefined }}
               >
                 {/* 第一行：左上角缩略图，右上角状态胶囊 */}
                 <div className="asset-card-header-row">
@@ -379,20 +321,20 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
                 </div>
 
                 {/* 浮动右键/长按弹出菜单 */}
-                {activeMenuAssetId === asset.id && (
+                {contextMenu.activeId === asset.id && (
                   <div 
                     className="asset-dropdown-menu"
                     onClick={(e) => e.stopPropagation()}
                     style={{
                       position: "absolute",
-                      left: menuPosition ? `${menuPosition.alignRight ? menuPosition.x - 135 : menuPosition.x}px` : undefined,
-                      top: menuPosition ? `${menuPosition.alignBottom ? menuPosition.y - 170 : menuPosition.y}px` : undefined,
+                      left: contextMenu.position ? `${contextMenu.position.alignRight ? contextMenu.position.x - 135 : contextMenu.position.x}px` : undefined,
+                      top: contextMenu.position ? `${contextMenu.position.alignBottom ? contextMenu.position.y - 170 : contextMenu.position.y}px` : undefined,
                       right: "auto",
                       width: "135px",
                       zIndex: 1000
                     }}
                   >
-                    <Link href={`/assets/${asset.id}`} onClick={() => setActiveMenuAssetId(null)} className="asset-dropdown-item">
+                    <Link href={`/assets/${asset.id}`} onClick={contextMenu.close} className="asset-dropdown-item">
                       <Icon name="eye" size={13} />
                       <span>查看详情</span>
                     </Link>
@@ -400,14 +342,14 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
                       <>
                         <button 
                           className="asset-dropdown-item" 
-                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); patchAsset(asset, "restore"); setActiveMenuAssetId(null); }}
+                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); patchAsset(asset, "restore"); contextMenu.close(); }}
                         >
                           <Icon name="refresh" size={13} />
                           <span>恢复资产</span>
                         </button>
                         <button 
                           className="asset-dropdown-item delete" 
-                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); deleteForever(asset); setActiveMenuAssetId(null); }}
+                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); deleteForever(asset); contextMenu.close(); }}
                         >
                           <Icon name="delete-bin-6" size={13} />
                           <span>永久删除</span>
@@ -417,7 +359,7 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
                       <>
                         <button 
                           className="asset-dropdown-item" 
-                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); setEditing(asset); setOpen(true); setActiveMenuAssetId(null); }}
+                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); setEditing(asset); setOpen(true); contextMenu.close(); }}
                         >
                           <Icon name="pencil" size={13} />
                           <span>编辑资产</span>
@@ -428,7 +370,7 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
                             e.preventDefault(); 
                             e.stopPropagation(); 
                             const newStatus = asset.status === "ACTIVE" ? "RETIRED" : "ACTIVE";
-                            setActiveMenuAssetId(null);
+                            contextMenu.close();
                             updateStatus(asset, newStatus);
                           }}
                         >
@@ -437,7 +379,7 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
                         </button>
                         <button 
                           className="asset-dropdown-item delete" 
-                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); patchAsset(asset, "trash"); setActiveMenuAssetId(null); }}
+                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); patchAsset(asset, "trash"); contextMenu.close(); }}
                         >
                           <Icon name="delete-bin-6" size={13} />
                           <span>移至回收站</span>

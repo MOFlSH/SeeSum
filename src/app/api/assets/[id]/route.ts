@@ -4,6 +4,8 @@ import { parseDate } from "@/lib/date";
 import { targetDailyCostFromGoal } from "@/lib/daily-cost-analysis";
 import { prisma } from "@/lib/prisma";
 
+const assetStatuses = new Set(["ACTIVE", "RETIRED", "SOLD", "LOST"]);
+
 function assetDetailInclude() {
   return {
     category: true,
@@ -84,62 +86,101 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
 export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
   const body = await request.json();
-  if (body.action === "trash") {
-    return NextResponse.json(await prisma.asset.update({ where: { id }, data: { deletedAt: new Date() } }));
-  }
-  if (body.action === "status") {
-    return NextResponse.json(await prisma.asset.update({ where: { id }, data: { status: body.status } }));
-  }
-  if (body.action === "restore") {
-    return NextResponse.json(await prisma.asset.update({ where: { id }, data: { deletedAt: null } }));
-  }
   if (body.action === "targetDailyCost") {
     const value = body.targetDailyCost === null || body.targetDailyCost === "" ? null : Number(body.targetDailyCost);
     if (value !== null && (!Number.isFinite(value) || value <= 0)) {
       return NextResponse.json({ error: "Invalid targetDailyCost" }, { status: 400 });
     }
-    return NextResponse.json(await prisma.asset.update({
-      where: { id },
-      data: value === null
-        ? { targetDailyCost: null, targetType: null, targetValue: null, targetUnit: null }
-        : { targetDailyCost: value, targetType: "DAILY_COST", targetValue: value, targetUnit: "DAY" }
-    }));
   }
-  if (body.action === "maintenance") {
-    return NextResponse.json(await prisma.maintenanceRecord.create({
-      data: {
-        assetId: id,
-        date: parseDate(body.date) ?? new Date(),
-        type: body.type,
-        cost: Number(body.cost ?? 0),
-        includeInCost: resolveIncludeInCost(body),
-        provider: body.provider || null,
-        description: body.description || null,
-        attachment: body.attachment || null
+  if (body.action === "status" && !assetStatuses.has(body.status)) {
+    return NextResponse.json({ error: "Invalid status" }, { status: 400 });
+  }
+
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const findAsset = () => tx.asset.findUnique({ where: { id } });
+      const findActiveAsset = () => tx.asset.findFirst({ where: { id, deletedAt: null }, select: { id: true } });
+      const requireActiveAsset = async () => {
+        const asset = await findActiveAsset();
+        if (!asset) throw new Error("ASSET_NOT_FOUND");
+      };
+      const updateActiveAsset = async (data: Record<string, unknown>) => {
+        const update = await tx.asset.updateMany({ where: { id, deletedAt: null }, data });
+        if (update.count === 0) throw new Error("ASSET_NOT_FOUND");
+        return findAsset();
+      };
+
+      if (body.action === "trash") {
+        const update = await tx.asset.updateMany({ where: { id, deletedAt: null }, data: { deletedAt: new Date() } });
+        const asset = await findAsset();
+        if (!asset) throw new Error("ASSET_NOT_FOUND");
+        return update.count === 0 ? asset : findAsset();
       }
-    }));
-  }
-  if (body.action === "addon") {
-    const counted = resolveIncludeInCost(body);
-    return NextResponse.json(await prisma.addOn.create({
-      data: {
-        assetId: id,
-        name: body.name,
-        type: body.type || null,
-        amount: Number(body.amount ?? 0),
-        purchaseDate: parseDate(body.purchaseDate),
-        purchaseChannel: body.purchaseChannel || null,
-        orderNumber: body.orderNumber || null,
-        ...syncAddOnIncludeFlags(counted),
-        description: body.description || null,
-        attachment: body.attachment || null
+      if (body.action === "status") {
+        return updateActiveAsset({ status: body.status });
       }
-    }));
+      if (body.action === "restore") {
+        const update = await tx.asset.updateMany({ where: { id, deletedAt: { not: null } }, data: { deletedAt: null } });
+        const asset = await findAsset();
+        if (!asset) throw new Error("ASSET_NOT_FOUND");
+        return update.count === 0 ? asset : findAsset();
+      }
+      if (body.action === "targetDailyCost") {
+        const value = body.targetDailyCost === null || body.targetDailyCost === "" ? null : Number(body.targetDailyCost);
+        return updateActiveAsset(value === null
+          ? { targetDailyCost: null, targetType: null, targetValue: null, targetUnit: null }
+          : { targetDailyCost: value, targetType: "DAILY_COST", targetValue: value, targetUnit: "DAY" }
+        );
+      }
+      if (body.action === "maintenance") {
+        await requireActiveAsset();
+        return tx.maintenanceRecord.create({
+          data: {
+            assetId: id,
+            date: parseDate(body.date) ?? new Date(),
+            type: body.type,
+            cost: Number(body.cost ?? 0),
+            includeInCost: resolveIncludeInCost(body),
+            provider: body.provider || null,
+            description: body.description || null,
+            attachment: body.attachment || null
+          }
+        });
+      }
+      if (body.action === "addon") {
+        await requireActiveAsset();
+        const counted = resolveIncludeInCost(body);
+        return tx.addOn.create({
+          data: {
+            assetId: id,
+            name: body.name,
+            type: body.type || null,
+            amount: Number(body.amount ?? 0),
+            purchaseDate: parseDate(body.purchaseDate),
+            purchaseChannel: body.purchaseChannel || null,
+            orderNumber: body.orderNumber || null,
+            ...syncAddOnIncludeFlags(counted),
+            description: body.description || null,
+            attachment: body.attachment || null
+          }
+        });
+      }
+      if (body.action === "cover") {
+        return updateActiveAsset({ coverImage: body.coverImage });
+      }
+
+      throw new Error("UNSUPPORTED_ACTION");
+    });
+    return NextResponse.json(result);
+  } catch (error) {
+    if (error instanceof Error && error.message === "ASSET_NOT_FOUND") {
+      return NextResponse.json({ error: "Asset not found" }, { status: 404 });
+    }
+    if (error instanceof Error && error.message === "UNSUPPORTED_ACTION") {
+      return NextResponse.json({ error: "Unsupported action" }, { status: 400 });
+    }
+    throw error;
   }
-  if (body.action === "cover") {
-    return NextResponse.json(await prisma.asset.update({ where: { id }, data: { coverImage: body.coverImage } }));
-  }
-  return NextResponse.json({ error: "Unsupported action" }, { status: 400 });
 }
 
 export async function DELETE(_: Request, context: { params: Promise<{ id: string }> }) {

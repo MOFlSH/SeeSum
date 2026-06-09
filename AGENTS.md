@@ -56,6 +56,19 @@ npm run build
 - Schema 变更后运行 `npm run db:generate`。
 - 本地 SQLite 需要新增列时运行 `npm run db:push`。
 
+## 审查报告 v2 后的当前约定
+
+- `docs/SeeSum 项目全面审查报告 v2.md` 中的低风险优化已有部分落地，后续开发不要重复引入旧模式。
+- 日期计算已统一到 `src/lib/date.ts`：通用天数差使用 `daysBetween(...)`，需要正数周期天数时使用 `positiveDaysBetween(...)`，作为成本分母时使用 `heldDays(...)` 或 `inclusiveDays(...)`。不要在组件、服务或成本模块中再手写新的 `daysBetween` 变体。
+- 计费周期中文标签统一使用 `src/lib/format.ts` 导出的 `billingCycleLabel`。不要在订阅列表、订阅详情或表单中新增局部 `cycleLabels` / `cycleLabelMap`。
+- 资产与订阅卡片的右键/长按菜单逻辑已抽到 `src/lib/use-context-menu.ts`。新增列表卡片菜单时复用 `useContextMenu()`，不要在组件内复制触摸定时器、菜单定位和全局点击关闭逻辑。
+- 列表筛选请求已使用 `AbortController` 取消过期请求；取消请求属于正常控制流。捕获请求错误时使用 `src/lib/request-abort.ts` 中的 `isAbortError(...)` 过滤预期取消，不要把正常 abort 打到 `console.error`。
+- 订阅详情 API 的读取、更新、删除应继续走 `src/lib/subscription-service.ts` 的 `SubscriptionService`。新增订阅相关写操作优先放入 Service 层并配套 Zod 校验与事务，不要在 route 中重新写一套直接 Prisma 更新。
+- `src/app/api/assets/[id]/route.ts` 的 PATCH action 已加入事务和 `updateMany` 状态保护。继续扩展 action 时，要保持输入校验、事务边界和 deletedAt 条件，不要恢复到无事务的直接 `asset.update`。
+- 首页聚合 `src/lib/metrics.ts` 已将总金额、当前持有、状态计数和分类分布下推到 Prisma `aggregate` / `groupBy`；排行、趋势、提醒等仍使用窄字段 `select`。修改首页指标时继续只读取实际使用字段，并避免在每个趋势点里反复 `filter + reduce` 全资产列表。
+- 下列报告建议尚未完全完成：拆分 `Asset` God Model、合并或删除空工具文件、彻底拆分 `getDashboard()`、继续拆分 `subscription-detail-page.tsx` 的渲染区块、将所有资产 PATCH action 迁移到 Service 层、补全组件级测试。相关改动应作为独立任务小步推进。
+- 订阅详情页的交互状态和副作用已抽到 `src/components/use-subscription-detail-actions.ts`。后续修改上传、状态更新、账单 drawer、toast、删除确认等交互时优先改 hook；页面组件本体尽量只保留布局和渲染。
+
 ## 资产成本规则
 
 - 总投入成本 = 原始购买价 + 已计入成本的附加项金额 + 已计入成本的维护费用。

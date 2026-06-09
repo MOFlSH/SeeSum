@@ -1,4 +1,4 @@
-import { endDateForStatus, inclusiveDays } from "@/lib/date";
+import { daysBetween as calendarDaysBetween, endDateForStatus, inclusiveDays } from "@/lib/date";
 import { netCostAfterSale } from "@/lib/cost-utils";
 
 export const statusLabel: Record<string, string> = {
@@ -67,10 +67,7 @@ export function dateText(value?: string | Date | null) {
 }
 
 export function daysBetween(start?: string | Date | null, end: Date = new Date()) {
-  if (!start) return 1;
-  const from = new Date(start);
-  const diff = end.getTime() - from.getTime();
-  return Math.max(1, Math.ceil(diff / 86400000));
+  return Math.max(1, calendarDaysBetween(start, end) ?? 1);
 }
 
 export function assetEndDate(asset: { status: string; soldDate?: Date | string | null; retiredDate?: Date | string | null; lostDate?: Date | string | null }) {

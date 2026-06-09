@@ -1,4 +1,4 @@
-const DAY = 86400000;
+export const DAY_MS = 86400000;
 
 export function parseDate(value?: string | null) {
   if (!value) return null;
@@ -18,11 +18,32 @@ export function endDateForStatus(input: {
   return new Date();
 }
 
-export function inclusiveDays(start?: Date | string | null, end: Date = new Date()) {
-  if (!start) return 0;
+export function daysBetween(start?: Date | string | null, end?: Date | string | null) {
+  if (!start) return null;
   const from = new Date(start);
+  const to = end ? new Date(end) : new Date();
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return null;
+  from.setHours(0, 0, 0, 0);
+  to.setHours(0, 0, 0, 0);
+  return Math.max(0, Math.ceil((to.getTime() - from.getTime()) / DAY_MS));
+}
+
+export function positiveDaysBetween(start?: Date | string | null, end?: Date | string | null) {
+  const days = end ? daysBetween(start, end) : null;
+  return days && days > 0 ? days : null;
+}
+
+export function heldDays(start?: Date | string | null, end?: Date | string | null) {
+  return Math.max(1, daysBetween(start, end ?? new Date()) ?? 1);
+}
+
+export function inclusiveDays(start?: Date | string | null, end: Date | string = new Date()) {
+  if (!start) return 1;
+  const from = new Date(start);
+  if (Number.isNaN(from.getTime())) return 1;
   from.setHours(0, 0, 0, 0);
   const to = new Date(end);
+  if (Number.isNaN(to.getTime())) return 1;
   to.setHours(0, 0, 0, 0);
-  return Math.max(1, Math.floor((to.getTime() - from.getTime()) / DAY) + 1);
+  return Math.max(1, Math.floor((to.getTime() - from.getTime()) / DAY_MS) + 1);
 }
