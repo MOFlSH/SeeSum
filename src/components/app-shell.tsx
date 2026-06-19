@@ -11,6 +11,7 @@ const nav = [
   { href: "/assets", label: "所有资产", icon: "box-3" },
   { href: "/timeline", label: "资产时间线", icon: "time" },
   { href: "/subscriptions", label: "订阅服务", icon: "repeat-2" },
+  { href: "/games", label: "游戏库", icon: "gamepad" },
   { href: "/reminders", label: "提醒中心", icon: "notification-3" },
   { href: "/insights", label: "趋势分析", icon: "line-chart" },
   { href: "/locations", label: "位置管理", icon: "map-pin-2" },

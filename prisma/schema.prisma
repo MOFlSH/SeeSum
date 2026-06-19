@@ -221,7 +221,7 @@ model SubscriptionBill {
   id            String    @id @default(cuid())
   assetId       String
   asset         Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
-  
+
   billDate      DateTime  // 扣费日期
   amount        Float     @default(0) // 扣费金额
   currency      String    @default("CNY") // 货币
@@ -230,10 +230,159 @@ model SubscriptionBill {
   status        String    @default("paid") // upcoming, paid, failed, refunded, skipped
   paymentMethod String?   // 付款方式
   note          String?   // 备注说明
-  
+
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @default(now()) @updatedAt
 
   @@index([assetId, billDate])
   @@index([assetId, status])
+}
+
+// ===== 游戏管理 =====
+
+enum GameStatus {
+  WISHLIST     // 想玩
+  BACKLOG      // 已拥有未开始
+  PLAYING      // 在玩
+  FINISHED     // 已通关
+  COMPLETED    // 全收集 / 白金 / 全成就
+  PAUSED       // 暂停
+  DROPPED      // 弃坑
+  ARCHIVED     // 归档
+  SOLD         // 已卖出，仅卡带 / 光盘
+}
+
+enum GameMediaFormat {
+  Digital              // 数字版
+  Cartridge            // 卡带
+  Disc                 // 光盘
+  SubscriptionIncluded // 订阅库
+  Borrowed             // 借用
+  Gift                 // 礼物
+}
+
+model Game {
+  id              String           @id @default(cuid())
+  title           String
+  originalTitle   String?
+  sortTitle       String?
+  description     String?
+  coverImage      String?
+  heroImage       String?
+  externalCoverUrl String?          // 外部原始封面 URL，仅用于刷新或重试
+  imageSyncedAt   DateTime?        // 图片缓存时间
+
+  platform        String           // Steam / Switch / PS5 / Xbox / Epic / GOG / AppStore / Other
+  store           String?          // 购买商店
+  mediaFormat     GameMediaFormat  @default(Digital)
+  status          GameStatus       @default(BACKLOG)
+
+  price           Float            @default(0)
+  currency        String           @default("CNY")
+  purchaseDate    DateTime?
+  purchaseChannel String?
+  orderNumber     String?
+  region          String?          // CN / HK / JP / US / EU 等
+
+  soldDate        DateTime?
+  soldPrice       Float?
+  soldChannel     String?
+
+  developer       String?
+  publisher       String?
+  releaseDate     DateTime?
+  genres          String?          // 逗号分隔的类型列表
+
+  playtimeMinutes Int              @default(0)
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  lastPlayedAt    DateTime?
+
+  rating          Int?             // 1-5
+  worthKeeping    String?          // keep / observe / archive
+  notes           String?
+
+  deletedAt       DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  addOns          GameAddOn[]
+  externalLinks   GameExternalLink[]
+
+  @@index([deletedAt])
+  @@index([status])
+  @@index([platform])
+  @@index([mediaFormat])
+  @@index([updatedAt])
+  @@index([purchaseDate])
+}
+
+model GameAddOn {
+  id              String    @id @default(cuid())
+  gameId          String
+  name            String
+  type            String?   // DLC / SeasonPass / Expansion / Upgrade / InGamePurchase / PhysicalBonus / Other
+  amount          Float     @default(0)
+  purchaseDate    DateTime?
+  purchaseChannel String?
+  orderNumber     String?
+  includeInCost   Boolean   @default(true)
+  description     String?
+  attachment      String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime? @updatedAt
+  game            Game      @relation(fields: [gameId], references: [id], onDelete: Cascade)
+
+  @@index([gameId, createdAt])
+}
+
+model GameExternalLink {
+  id            String    @id @default(cuid())
+  gameId        String
+  source        String    // steam / igdb / rawg / giantbomb / mobygames / nintendo / manual
+  externalId    String?
+  url           String?
+  lastSyncedAt  DateTime?
+  rawSnapshot   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @default(now()) @updatedAt
+  game          Game      @relation(fields: [gameId], references: [id], onDelete: Cascade)
+
+  @@index([gameId, source])
+  @@index([source, externalId])
+}
+
+// 游戏元数据缓存：避免反复打外部 API
+model GameMetadataCache {
+  id          String   @id @default(cuid())
+  source      String   // steam / rawg / igdb
+  cacheKey    String   // 通常是搜索关键词或 externalId
+  payload     String   // JSON 序列化后的候选结果
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+
+  @@index([source, cacheKey])
+  @@index([expiresAt])
+}
+
+// 外部数据源本地配置（PRD 6.14.4）
+// 保存用户在设置页填写的 Steam Web API Key、RAWG Key、IGDB Client ID/Secret 等
+model IntegrationSetting {
+  id              String   @id @default(cuid())
+  provider        String   // steam / rawg / igdb
+  key             String   // steamWebApiKey / steamId64 / rawgApiKey / igdbClientId / igdbClientSecret / igdbAccessToken
+  valueEncrypted  String   // AES-GCM 加密后的值
+  valuePreview    String?  // 掩码预览，例如 abcd...wxyz
+  source          String   @default("ui") // ui / env
+  lastTestedAt    DateTime?
+  lastStatus      String?  // ok / missing / invalid / failed / untested
+  lastErrorType   String?  // CONFIG_MISSING / UNAUTHORIZED / RATE_LIMITED / NETWORK_TIMEOUT / PROVIDER_UNAVAILABLE / INVALID_RESPONSE
+  lastErrorMessage String?
+  expiresAt       DateTime? // token 过期时间，仅 IGDB token
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @default(now()) @updatedAt
+
+  @@unique([provider, key])
+  @@index([provider])
 }

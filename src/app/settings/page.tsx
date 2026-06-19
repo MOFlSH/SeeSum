@@ -10,6 +10,14 @@ export default function SettingsPage() {
       </div>
       <div className="grid cols-2">
         <CurrencySettings />
+        <Link className="card" href="/settings/game-integrations" style={{ textDecoration: "none", color: "inherit" }}>
+          <h2>游戏数据源</h2>
+          <p>管理 Steam Web API、RAWG、IGDB 的本地 API 配置，用于游戏搜索、封面补全和 Steam 库导入。</p>
+          <div className="button-row">
+            <span className="pill green"><Icon name="gamepad-line" size="tag" />游戏管理</span>
+            <span className="btn secondary btn-compact"><Icon name="arrow-right-s-line" size="card" />前往配置</span>
+          </div>
+        </Link>
         <div className="card">
           <h2>数据备份</h2>
           <p>导出 JSON 备份，包含资产、分类、标签、位置、附件索引与维护记录。</p>

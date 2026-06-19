@@ -61,6 +61,24 @@ CREATE INDEX IF NOT EXISTS "Reminder_assetId_idx" ON "Reminder"("assetId");
 CREATE TABLE IF NOT EXISTS "SubscriptionBill" ("id" TEXT NOT NULL PRIMARY KEY, "assetId" TEXT NOT NULL, "billDate" DATETIME NOT NULL, "amount" REAL NOT NULL DEFAULT 0, "currency" TEXT NOT NULL DEFAULT 'CNY', "periodStart" DATETIME, "periodEnd" DATETIME, "status" TEXT NOT NULL DEFAULT 'paid', "paymentMethod" TEXT, "note" TEXT, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, CONSTRAINT "SubscriptionBill_assetId_fkey" FOREIGN KEY ("assetId") REFERENCES "Asset" ("id") ON DELETE CASCADE ON UPDATE CASCADE);
 CREATE INDEX IF NOT EXISTS "SubscriptionBill_assetId_billDate_idx" ON "SubscriptionBill"("assetId", "billDate");
 CREATE INDEX IF NOT EXISTS "SubscriptionBill_assetId_status_idx" ON "SubscriptionBill"("assetId", "status");
+CREATE TABLE IF NOT EXISTS "Game" ("id" TEXT NOT NULL PRIMARY KEY, "title" TEXT NOT NULL, "originalTitle" TEXT, "sortTitle" TEXT, "description" TEXT, "coverImage" TEXT, "heroImage" TEXT, "externalCoverUrl" TEXT, "imageSyncedAt" DATETIME, "platform" TEXT NOT NULL, "store" TEXT, "mediaFormat" TEXT NOT NULL DEFAULT 'Digital', "status" TEXT NOT NULL DEFAULT 'BACKLOG', "price" REAL NOT NULL DEFAULT 0, "currency" TEXT NOT NULL DEFAULT 'CNY', "purchaseDate" DATETIME, "purchaseChannel" TEXT, "orderNumber" TEXT, "region" TEXT, "soldDate" DATETIME, "soldPrice" REAL, "soldChannel" TEXT, "developer" TEXT, "publisher" TEXT, "releaseDate" DATETIME, "genres" TEXT, "playtimeMinutes" INTEGER NOT NULL DEFAULT 0, "startedAt" DATETIME, "finishedAt" DATETIME, "lastPlayedAt" DATETIME, "rating" INTEGER, "worthKeeping" TEXT, "notes" TEXT, "deletedAt" DATETIME, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL);
+CREATE TABLE IF NOT EXISTS "GameAddOn" ("id" TEXT NOT NULL PRIMARY KEY, "gameId" TEXT NOT NULL, "name" TEXT NOT NULL, "type" TEXT, "amount" REAL NOT NULL DEFAULT 0, "purchaseDate" DATETIME, "purchaseChannel" TEXT, "orderNumber" TEXT, "includeInCost" BOOLEAN NOT NULL DEFAULT true, "description" TEXT, "attachment" TEXT, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME, CONSTRAINT "GameAddOn_gameId_fkey" FOREIGN KEY ("gameId") REFERENCES "Game" ("id") ON DELETE CASCADE ON UPDATE CASCADE);
+CREATE TABLE IF NOT EXISTS "GameExternalLink" ("id" TEXT NOT NULL PRIMARY KEY, "gameId" TEXT NOT NULL, "source" TEXT NOT NULL, "externalId" TEXT, "url" TEXT, "lastSyncedAt" DATETIME, "rawSnapshot" TEXT, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL, CONSTRAINT "GameExternalLink_gameId_fkey" FOREIGN KEY ("gameId") REFERENCES "Game" ("id") ON DELETE CASCADE ON UPDATE CASCADE);
+CREATE TABLE IF NOT EXISTS "GameMetadataCache" ("id" TEXT NOT NULL PRIMARY KEY, "source" TEXT NOT NULL, "cacheKey" TEXT NOT NULL, "payload" TEXT NOT NULL, "expiresAt" DATETIME NOT NULL, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL);
+CREATE TABLE IF NOT EXISTS "IntegrationSetting" ("id" TEXT NOT NULL PRIMARY KEY, "provider" TEXT NOT NULL, "key" TEXT NOT NULL, "valueEncrypted" TEXT NOT NULL, "valuePreview" TEXT, "source" TEXT NOT NULL DEFAULT 'ui', "lastTestedAt" DATETIME, "lastStatus" TEXT, "lastErrorType" TEXT, "lastErrorMessage" TEXT, "expiresAt" DATETIME, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL);
+CREATE INDEX IF NOT EXISTS "Game_deletedAt_idx" ON "Game"("deletedAt");
+CREATE INDEX IF NOT EXISTS "Game_status_idx" ON "Game"("status");
+CREATE INDEX IF NOT EXISTS "Game_platform_idx" ON "Game"("platform");
+CREATE INDEX IF NOT EXISTS "Game_mediaFormat_idx" ON "Game"("mediaFormat");
+CREATE INDEX IF NOT EXISTS "Game_updatedAt_idx" ON "Game"("updatedAt");
+CREATE INDEX IF NOT EXISTS "Game_purchaseDate_idx" ON "Game"("purchaseDate");
+CREATE INDEX IF NOT EXISTS "GameAddOn_gameId_createdAt_idx" ON "GameAddOn"("gameId", "createdAt");
+CREATE INDEX IF NOT EXISTS "GameExternalLink_gameId_source_idx" ON "GameExternalLink"("gameId", "source");
+CREATE INDEX IF NOT EXISTS "GameExternalLink_source_externalId_idx" ON "GameExternalLink"("source", "externalId");
+CREATE INDEX IF NOT EXISTS "GameMetadataCache_source_cacheKey_idx" ON "GameMetadataCache"("source", "cacheKey");
+CREATE INDEX IF NOT EXISTS "GameMetadataCache_expiresAt_idx" ON "GameMetadataCache"("expiresAt");
+CREATE UNIQUE INDEX IF NOT EXISTS "IntegrationSetting_provider_key_key" ON "IntegrationSetting"("provider", "key");
+CREATE INDEX IF NOT EXISTS "IntegrationSetting_provider_idx" ON "IntegrationSetting"("provider");
 `);
 
 for (const sql of [
@@ -115,5 +133,9 @@ const newAssetColumns = [
 for (const col of newAssetColumns) {
   addColumnIfNotExists("Asset", col.name, col.type);
 }
+
+// 游戏表新增字段：外部封面 URL 与图片缓存时间
+addColumnIfNotExists("Game", "externalCoverUrl", "TEXT");
+addColumnIfNotExists("Game", "imageSyncedAt", "DATETIME");
 
 db.close();

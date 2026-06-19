@@ -2,6 +2,7 @@ node_modules
 .next
 data/*.db
 data/*.db-journal
+data/seesum-secret.key
 uploads/*
 !.gitkeep
 .env.local

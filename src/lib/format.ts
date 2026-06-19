@@ -24,6 +24,37 @@ export const billingCycleLabel: Record<string, string> = {
   CUSTOM: "自定义周期"
 };
 
+export const gameStatusLabel: Record<string, string> = {
+  WISHLIST: "想玩",
+  BACKLOG: "已拥有未开始",
+  PLAYING: "在玩",
+  FINISHED: "已通关",
+  COMPLETED: "全收集",
+  PAUSED: "暂停",
+  DROPPED: "弃坑",
+  ARCHIVED: "归档",
+  SOLD: "已卖出"
+};
+
+export const gameMediaFormatLabel: Record<string, string> = {
+  Digital: "数字版",
+  Cartridge: "卡带",
+  Disc: "光盘",
+  SubscriptionIncluded: "订阅库",
+  Borrowed: "借用",
+  Gift: "礼物"
+};
+
+export const gameAddOnTypeLabel: Record<string, string> = {
+  DLC: "DLC",
+  SeasonPass: "季票",
+  Expansion: "扩展内容",
+  Upgrade: "升级包",
+  InGamePurchase: "内购",
+  PhysicalBonus: "实体限定",
+  Other: "其他"
+};
+
 let serverCookies: (() => any) | undefined;
 if (typeof window === "undefined") {
   try {
