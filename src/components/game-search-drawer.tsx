@@ -5,6 +5,7 @@ import { Icon } from "@/components/icon";
 import { CustomSelect } from "@/components/custom-select";
 import { DatePicker, isoDate, todayDate } from "@/components/date-picker";
 import { abortRequest, isAbortError } from "@/lib/request-abort";
+import { proxiedCoverUrl } from "@/lib/cover-proxy";
 import type { GameMediaFormat, GameStatus } from "@/lib/types";
 import type {
   GameMetadataSource,
@@ -505,8 +506,8 @@ function SearchStep({
               type="button"
             >
               <div className="game-search-result-cover" style={{ width: 48, aspectRatio: "3 / 4", borderRadius: 6, overflow: "hidden", background: "var(--surface-muted)", flexShrink: 0 }}>
-                {candidate.coverUrl ? (
-                  <img src={candidate.coverUrl} alt={candidate.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} loading="lazy" />
+                {proxiedCoverUrl(candidate.coverUrl) ? (
+                  <img src={proxiedCoverUrl(candidate.coverUrl) ?? undefined} alt={candidate.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} loading="lazy" />
                 ) : (
                   <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--weak)" }}>
                     <Icon name="gamepad" size={18} />
@@ -593,8 +594,8 @@ function ConfirmStep({
       {/* 候选预览 */}
       <div className="form-section" style={{ display: "flex", gap: 14, padding: 16, marginBottom: 16, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 14 }}>
         <div style={{ width: 72, aspectRatio: "3 / 4", borderRadius: 8, overflow: "hidden", background: "var(--surface-muted)", flexShrink: 0 }}>
-          {candidate.coverUrl ? (
-            <img src={candidate.coverUrl} alt={candidate.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          {proxiedCoverUrl(candidate.coverUrl) ? (
+            <img src={proxiedCoverUrl(candidate.coverUrl) ?? undefined} alt={candidate.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
           ) : (
             <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--weak)" }}>
               <Icon name="gamepad" size={24} />

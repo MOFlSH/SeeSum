@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CustomSelect } from "@/components/custom-select";
 import { Icon } from "@/components/icon";
 import { timelineEventTypeLabel, type TimelineEventType, type TimelineSort } from "@/lib/timeline";
+import { gameStatusLabel } from "@/lib/format";
 
 type TimelineCategoryOption = {
   id: string;
@@ -17,18 +18,33 @@ type TimelineFilterToolbarProps = {
   selectedType: TimelineEventType | "all";
   selectedCategoryId: string;
   selectedStatus: string;
+  selectedPlatform: string;
+  selectedGameStatus: string;
   sort: TimelineSort;
   search: string;
   categories: TimelineCategoryOption[];
+  platforms: string[];
 };
 
-const eventTypes: Array<TimelineEventType | "all"> = ["all", "purchase", "sold", "retired", "lost"];
-const statusOptions = [
+const eventTypes: Array<TimelineEventType | "all"> = ["all", "purchase", "sold", "retired", "lost", "acquired", "started", "finished", "gameSold"];
+const assetStatusOptions = [
   { value: "all", label: "全部状态" },
   { value: "ACTIVE", label: "服役中" },
   { value: "SOLD", label: "已卖出" },
   { value: "RETIRED", label: "已退役" },
   { value: "LOST", label: "丢失" }
+];
+const gameStatusOptions = [
+  { value: "all", label: "全部游戏状态" },
+  { value: "WISHLIST", label: gameStatusLabel.WISHLIST },
+  { value: "BACKLOG", label: gameStatusLabel.BACKLOG },
+  { value: "PLAYING", label: gameStatusLabel.PLAYING },
+  { value: "FINISHED", label: gameStatusLabel.FINISHED },
+  { value: "COMPLETED", label: gameStatusLabel.COMPLETED },
+  { value: "PAUSED", label: gameStatusLabel.PAUSED },
+  { value: "DROPPED", label: gameStatusLabel.DROPPED },
+  { value: "ARCHIVED", label: gameStatusLabel.ARCHIVED },
+  { value: "SOLD", label: gameStatusLabel.SOLD }
 ];
 
 export function TimelineFilterToolbar({
@@ -37,13 +53,18 @@ export function TimelineFilterToolbar({
   selectedType,
   selectedCategoryId,
   selectedStatus,
+  selectedPlatform,
+  selectedGameStatus,
   sort,
   search,
-  categories
+  categories,
+  platforms
 }: TimelineFilterToolbarProps) {
   const [type, setType] = useState(selectedType);
   const [categoryId, setCategoryId] = useState(selectedCategoryId);
   const [status, setStatus] = useState(selectedStatus);
+  const [platform, setPlatform] = useState(selectedPlatform);
+  const [gameStatus, setGameStatus] = useState(selectedGameStatus);
   const [sortValue, setSortValue] = useState(sort);
 
   return (
@@ -66,7 +87,7 @@ export function TimelineFilterToolbar({
         />
       </label>
       <label>
-        <span>分类</span>
+        <span>资产分类</span>
         <CustomSelect
           name="categoryId"
           value={categoryId}
@@ -75,12 +96,30 @@ export function TimelineFilterToolbar({
         />
       </label>
       <label>
-        <span>状态</span>
+        <span>资产状态</span>
         <CustomSelect
           name="status"
           value={status}
           onChange={setStatus}
-          options={statusOptions}
+          options={assetStatusOptions}
+        />
+      </label>
+      <label>
+        <span>游戏平台</span>
+        <CustomSelect
+          name="platform"
+          value={platform}
+          onChange={setPlatform}
+          options={[{ value: "all", label: "全部平台" }, ...platforms.map((p) => ({ value: p, label: p }))]}
+        />
+      </label>
+      <label>
+        <span>游戏状态</span>
+        <CustomSelect
+          name="gameStatus"
+          value={gameStatus}
+          onChange={setGameStatus}
+          options={gameStatusOptions}
         />
       </label>
       <label>
@@ -96,8 +135,8 @@ export function TimelineFilterToolbar({
         />
       </label>
       <label className="timeline-search">
-        <span>搜索资产名称</span>
-        <input className="input" name="search" placeholder="名称 / 编号 / 序列号" defaultValue={search} />
+        <span>搜索名称</span>
+        <input className="input" name="search" placeholder="资产名称 / 游戏名称" defaultValue={search} />
       </label>
       <div className="timeline-toolbar-actions">
         <button className="btn" type="submit"><Icon name="filter-3" size="card" />筛选</button>

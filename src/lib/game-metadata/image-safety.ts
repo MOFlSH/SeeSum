@@ -11,6 +11,22 @@ const MAX_IMAGE_BYTES = 8 * 1024 * 1024; // 8MB
 const IMAGE_FETCH_TIMEOUT_MS = 8000;
 
 /**
+ * 部分图床（如 indienova 的 hive.indienova.com）启用了防盗链，
+ * 不带正确 Referer 时返回 403。根据图片域名返回合适的请求头。
+ */
+export function buildImageRequestHeaders(url: string): Record<string, string> {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    if (host === "hive.indienova.com" || host.endsWith(".indienova.com")) {
+      return { Referer: "https://indienova.com/gamedb" };
+    }
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
+/**
  * 校验 URL 是否为安全的图片 URL
  * - 只允许 http/https
  * - 禁止内网地址、localhost、file URL
@@ -43,7 +59,9 @@ export async function downloadGameImage(url: string): Promise<ImageDownloadResul
     return { ok: false, error: "无效或不受支持的图片 URL" };
   }
 
-  const remote = await fetchSafeRemoteUrl(url);
+  const remote = await fetchSafeRemoteUrl(url, {
+    headers: buildImageRequestHeaders(url)
+  });
   if (!remote.ok) {
     return { ok: false, error: remote.error };
   }

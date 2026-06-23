@@ -5,6 +5,9 @@ const http = require("node:http");
 const net = require("node:net");
 const path = require("node:path");
 const { spawn, spawnSync } = require("node:child_process");
+const { assertSupportedNodeVersion } = require("./check-node-version.cjs");
+
+assertSupportedNodeVersion();
 
 const root = path.resolve(__dirname, "..");
 const host = "127.0.0.1";

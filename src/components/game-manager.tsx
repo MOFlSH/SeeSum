@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/skeleton";
 import { calculateGameMetrics, formatPlaytime, isPhysicalMedia } from "@/lib/game-cost";
 import { currency, dateText, gameMediaFormatLabel, gameStatusLabel } from "@/lib/format";
 import { abortRequest, isAbortError } from "@/lib/request-abort";
+import { proxiedCoverUrl } from "@/lib/cover-proxy";
 import { useContextMenu } from "@/lib/use-context-menu";
 import type { Game, GameMediaFormat, GameStatus } from "@/lib/types";
 
@@ -291,8 +292,8 @@ export function GameManager() {
                 style={{ zIndex: contextMenu.activeId === game.id ? 100 : undefined }}
               >
                 <Link href={`/games/${game.id}`} className="game-card-cover">
-                  {game.coverImage ? (
-                    <img src={game.coverImage} alt={game.title} loading="lazy" decoding="async" />
+                  {proxiedCoverUrl(game.coverImage) ? (
+                    <img src={proxiedCoverUrl(game.coverImage) ?? undefined} alt={game.title} loading="lazy" decoding="async" />
                   ) : (
                     <div className="game-card-cover-fallback">
                       <Icon name="gamepad" size={32} />
@@ -420,8 +421,8 @@ export function GameManager() {
                     <td>
                       <div className="asset-table-title">
                         <Link href={`/games/${game.id}`}>
-                          {game.coverImage ? (
-                            <img src={game.coverImage} alt={game.title} style={{ width: 40, height: 50, objectFit: "cover", borderRadius: 4 }} />
+                          {proxiedCoverUrl(game.coverImage) ? (
+                            <img src={proxiedCoverUrl(game.coverImage) ?? undefined} alt={game.title} style={{ width: 40, height: 50, objectFit: "cover", borderRadius: 4 }} />
                           ) : (
                             <div style={{ width: 40, height: 50, borderRadius: 4, background: "var(--surface-muted)", display: "flex", alignItems: "center", justifyContent: "center" }}>
                               <Icon name="gamepad" size={18} />

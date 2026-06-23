@@ -1187,7 +1187,7 @@ html[data-mode="dark"] .subscription-stat-mini-card.upcoming-sub {
 
 .timeline-toolbar {
   display: grid;
-  grid-template-columns: repeat(6, minmax(130px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
   gap: 12px;
   align-items: end;
   padding: 16px;
@@ -1318,6 +1318,10 @@ html[data-mode="dark"] .subscription-stat-mini-card.upcoming-sub {
 .timeline-event-card.sold { border-left-color: #7c9497; }
 .timeline-event-card.retired { border-left-color: #a3a79d; }
 .timeline-event-card.lost { border-left-color: #bf7969; }
+.timeline-event-card.acquired { border-left-color: #6b9f78; }
+.timeline-event-card.started { border-left-color: #5dab6f; }
+.timeline-event-card.finished { border-left-color: #82b366; }
+.timeline-event-card.gameSold { border-left-color: #7c9497; }
 
 .timeline-event-main {
   min-width: 0;
@@ -1354,6 +1358,40 @@ html[data-mode="dark"] .subscription-stat-mini-card.upcoming-sub {
 .timeline-event-pill.sold { background: #e2ebec; color: #38565a; }
 .timeline-event-pill.retired { background: #eceee8; color: #5b6156; }
 .timeline-event-pill.lost { background: #f4dfd8; color: #8c493f; }
+.timeline-event-pill.acquired { background: var(--forest-soft); color: var(--forest); }
+.timeline-event-pill.started { background: #dff0d8; color: #3d6b30; }
+.timeline-event-pill.finished { background: #e0ecd8; color: #4e7a42; }
+.timeline-event-pill.gameSold { background: #e2ebec; color: #38565a; }
+
+/* Game timeline cover */
+.timeline-game-cover {
+  width: 48px;
+  aspect-ratio: 3 / 4;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface-muted);
+}
+
+.timeline-game-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.timeline-game-cover .game-card-cover-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--weak);
+  background: var(--surface-muted);
+}
+
+.timeline-game-platform {
+  font-weight: 500;
+  color: var(--body-text);
+}
 
 html[data-mode="dark"] .timeline-event-pill.purchase {
   background: color-mix(in srgb, var(--status-active) 22%, var(--surface-muted-strong));
@@ -1373,6 +1411,30 @@ html[data-mode="dark"] .timeline-event-pill.retired {
 html[data-mode="dark"] .timeline-event-pill.lost {
   background: color-mix(in srgb, var(--status-lost) 24%, var(--surface-muted-strong));
   color: var(--text);
+}
+
+html[data-mode="dark"] .timeline-event-pill.acquired {
+  background: color-mix(in srgb, var(--status-active) 22%, var(--surface-muted-strong));
+  color: var(--text);
+}
+
+html[data-mode="dark"] .timeline-event-pill.started {
+  background: color-mix(in srgb, var(--status-active) 30%, var(--surface-muted-strong));
+  color: var(--text);
+}
+
+html[data-mode="dark"] .timeline-event-pill.finished {
+  background: color-mix(in srgb, var(--forest) 24%, var(--surface-muted-strong));
+  color: var(--text);
+}
+
+html[data-mode="dark"] .timeline-event-pill.gameSold {
+  background: color-mix(in srgb, var(--status-sold) 22%, var(--surface-muted-strong));
+  color: var(--text);
+}
+
+html[data-mode="dark"] .timeline-game-cover {
+  background: var(--surface-muted);
 }
 
 .timeline-event-meta {

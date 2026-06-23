@@ -103,6 +103,17 @@ function unique(values: string[]): string[] {
   return Array.from(new Set(values));
 }
 
+/**
+ * 剥离 indienova 图床的缩略图后缀，还原高清原图 URL。
+ *
+ * 搜索 API 返回的封面 URL 带有 _rect200 后缀（200x200 缩略图），
+ * 详情页封面带有 _gcoverWp 后缀，hero 图带有 _webp 后缀。
+ * 去掉这些后缀后即为原始高清图片。
+ */
+function normalizeCoverUrl(url: string): string {
+  return url.replace(/_(?:rect\d+|gcoverWp|webp)(?=$|[?#])/i, "");
+}
+
 function splitOriginalTitle(value: string): {
   title: string;
   year: string | null;
@@ -400,7 +411,7 @@ export function parseIndienovaSuggestions(
         genres: [],
         developers: [],
         publishers: [],
-        coverUrl: clean(cover) || null,
+        coverUrl: normalizeCoverUrl(clean(cover) || "") || null,
         heroUrl: null,
         storeUrl: `${DETAIL_BASE_URL}${encodeURIComponent(slug)}`,
         description: null,
@@ -421,13 +432,15 @@ export function parseIndienovaGameDetails(
   const intro = sectionFromId(html, "tabs-intro");
   const devpub = sectionFromId(html, "tabs-devpub");
   const imageUrls = extractAttributeUrls(html, "src");
-  const coverUrl =
+  const rawCoverUrl =
     imageUrls.find((url) => /(?:gcoverWp|_gcover|\/cover\/)/i.test(url)) ??
     null;
-  const heroUrl =
+  const coverUrl = rawCoverUrl ? normalizeCoverUrl(rawCoverUrl) : null;
+  const rawHeroUrl =
     extractBackerHero(html) ??
     imageUrls.find((url) => /_webp(?:$|[?#])/i.test(url)) ??
     null;
+  const heroUrl = rawHeroUrl ? normalizeCoverUrl(rawHeroUrl) : null;
   const liveDevelopers = classElementAnchors(devpub, "ul", "devs");
   const livePublishers = classElementAnchors(devpub, "ul", "pubs");
   const publisherFallback = classElementAnchors(

@@ -230,28 +230,30 @@
 .game-hero {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 22px;
+  gap: 32px;
   align-items: start;
-  padding: 24px;
+  padding: 28px 30px;
   border-radius: 26px;
   background: var(--surface-gradient-card);
 }
 
 .game-hero-main {
   min-width: 0;
-  display: flex;
-  gap: 22px;
+  display: grid;
+  grid-template-columns: 156px minmax(0, 1fr);
+  gap: 28px;
   align-items: flex-start;
 }
 
 /* 游戏封面 - 竖向大图 */
 .game-hero-cover {
-  flex: 0 0 120px;
-  width: 120px;
+  width: 156px;
   aspect-ratio: 3 / 4;
-  border-radius: 14px;
+  border-radius: 18px;
   overflow: hidden;
   background: var(--surface-muted);
+  border: 1px solid var(--line);
+  box-shadow: var(--control-shadow);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -277,26 +279,94 @@
 .game-hero-copy {
   min-width: 0;
   display: grid;
-  gap: 8px;
-  flex: 1;
+  align-content: start;
+  gap: 10px;
+  padding-top: 2px;
 }
 
 .game-hero-copy h1 {
   margin: 0;
-  max-width: 760px;
-  font-size: 30px;
-  line-height: 36px;
+  max-width: 820px;
+  font-size: clamp(30px, 2.1vw, 40px);
+  line-height: 1.16;
   font-weight: 650;
+  letter-spacing: -0.025em;
   color: var(--text);
+  text-wrap: balance;
+}
+
+.game-hero-copy .asset-back-link {
+  width: fit-content;
+  margin-bottom: 2px;
+}
+
+.game-hero-copy .asset-hero-badges {
+  margin: 0 0 2px;
+}
+
+.game-hero-id {
+  margin-top: 2px;
+  color: var(--weak);
+  letter-spacing: 0.08em;
 }
 
 .game-hero-original-title {
   margin: 0;
-  font-size: 14px;
+  max-width: 760px;
+  font-size: 15px;
+  line-height: 1.55;
   color: var(--muted);
   font-family: var(--font-form);
   font-weight: 400;
   font-synthesis-weight: none;
+}
+
+.game-hero-description {
+  max-width: 720px;
+  margin: 2px 0 0;
+  color: var(--body-text);
+  font-family: var(--font-form);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.game-hero-copy .asset-hero-meta {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.game-detail-actions {
+  width: max-content;
+  max-width: 100%;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.game-detail-actions .btn {
+  min-height: 40px;
+  justify-content: center;
+  padding-inline: 16px;
+  white-space: nowrap;
+}
+
+.game-detail-actions .game-detail-action-primary {
+  min-width: 96px;
+}
+
+.game-detail-actions .game-detail-action-danger {
+  min-width: 88px;
+}
+
+.game-detail-more-menu .asset-action-menu-panel {
+  width: 204px;
+}
+
+.game-detail-more-menu .asset-action-menu-item:disabled {
+  cursor: wait;
+  opacity: 0.65;
 }
 
 /* ==========================================
@@ -385,17 +455,39 @@
 
   .game-hero {
     grid-template-columns: 1fr;
+    padding: 24px;
   }
 
   .game-hero-main {
-    flex-direction: column;
+    grid-template-columns: 128px minmax(0, 1fr);
+    gap: 22px;
+  }
+
+  .game-hero-cover {
+    width: 128px;
+  }
+
+  .game-detail-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 680px) {
+  .game-hero-main {
+    grid-template-columns: 96px minmax(0, 1fr);
     gap: 16px;
   }
 
   .game-hero-cover {
-    flex: 0 0 auto;
-    width: 100px;
+    width: 96px;
+    border-radius: 14px;
   }
+
+  .game-hero-copy h1 {
+    font-size: 26px;
+  }
+
 }
 
 @media (max-width: 560px) {
@@ -419,6 +511,45 @@
 
   .game-card-stat strong {
     font-size: 12px;
+  }
+
+  .game-hero {
+    padding: 20px;
+  }
+
+  .game-hero-main {
+    grid-template-columns: 1fr;
+  }
+
+  .game-hero-cover {
+    width: 112px;
+  }
+
+  .game-detail-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .game-detail-actions .btn {
+    width: 100%;
+  }
+
+  .game-detail-actions .game-detail-action-primary {
+    grid-column: 1 / -1;
+  }
+
+  .game-detail-more-menu {
+    min-width: 0;
+  }
+
+  .game-detail-more-menu > .btn {
+    width: 100%;
+  }
+
+  .game-detail-more-menu .asset-action-menu-panel,
+  .game-detail-more-menu .asset-action-menu-panel.right {
+    left: 0;
+    right: auto;
   }
 }
 

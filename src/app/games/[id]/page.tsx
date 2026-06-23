@@ -6,6 +6,7 @@ import { Icon } from "@/components/icon";
 import { GameService } from "@/lib/game-service";
 import { calculateGameMetrics, formatPlaytime, isPhysicalMedia } from "@/lib/game-cost";
 import { currency, dateText, gameMediaFormatLabel, gameStatusLabel } from "@/lib/format";
+import { proxiedCoverUrl } from "@/lib/cover-proxy";
 import { toPlain } from "@/lib/serialize";
 import type { Game, GameAddOn } from "@/lib/types";
 
@@ -73,8 +74,8 @@ export default async function GameDetailPage({ params }: { params: Promise<{ id:
       <div className="game-hero card">
         <div className="game-hero-main">
           <div className="game-hero-cover">
-            {game.coverImage ? (
-              <img src={game.coverImage} alt={game.title} />
+            {proxiedCoverUrl(game.coverImage) ? (
+              <img src={proxiedCoverUrl(game.coverImage) ?? undefined} alt={game.title} />
             ) : (
               <div className="game-hero-cover-fallback">
                 <Icon name="gamepad" size={56} />
@@ -91,10 +92,10 @@ export default async function GameDetailPage({ params }: { params: Promise<{ id:
               <span className="pill">{gameMediaFormatLabel[game.mediaFormat] ?? game.mediaFormat}</span>
               {game.region && <span className="pill">{game.region}</span>}
             </div>
-            <div className="eyebrow">{game.id.slice(-8).toUpperCase()}</div>
+            <div className="eyebrow game-hero-id">{game.id.slice(-8).toUpperCase()}</div>
             <h1>{game.title}</h1>
             {game.originalTitle && <p className="game-hero-original-title">{game.originalTitle}</p>}
-            <p>{game.description ?? "没有关于此游戏的描述。"}</p>
+            <p className="game-hero-description">{game.description ?? "没有关于此游戏的描述。"}</p>
             <div className="asset-hero-meta">
               <span><Icon name="calendar-line" size="tag" />{safeDate(game.purchaseDate)}</span>
               <span><Icon name="wallet" size="tag" />{currency(metrics.totalInvested)}</span>

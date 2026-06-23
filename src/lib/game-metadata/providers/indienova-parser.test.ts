@@ -97,11 +97,11 @@ test("parseIndienovaGameDetails extracts core metadata and images from the compa
   assert.deepEqual(candidate?.publishers, ["Nintendo"]);
   assert.equal(
     candidate?.coverUrl,
-    "https://hive.indienova.com/cover.jpg_gcoverWp"
+    "https://hive.indienova.com/cover.jpg"
   );
   assert.equal(
     candidate?.heroUrl,
-    "https://hive.indienova.com/hero.jpg_webp"
+    "https://hive.indienova.com/hero.jpg"
   );
   assert.equal(
     candidate?.description,
@@ -163,7 +163,7 @@ test("parseIndienovaGameDetails supports current desktop page structures and ent
   );
   assert.equal(
     candidate?.heroUrl,
-    "https://hive.indienova.com/zelda-hero.jpg_webp"
+    "https://hive.indienova.com/zelda-hero.jpg"
   );
 });
 

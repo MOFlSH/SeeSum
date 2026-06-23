@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { Icon } from "@/components/icon";
 import { isPhysicalMedia } from "@/lib/game-cost";
@@ -15,7 +15,9 @@ type Props = {
 
 export function GameDetailActions({ game }: Props) {
   const router = useRouter();
+  const actionsRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [confirmingSell, setConfirmingSell] = useState(false);
   const [sellDate, setSellDate] = useState("");
@@ -29,7 +31,16 @@ export function GameDetailActions({ game }: Props) {
   const hasExternalLinks = (game.externalLinks?.length ?? 0) > 0;
   const canRetryCover = !!game.externalCoverUrl;
 
+  useEffect(() => {
+    function closeOnOutside(event: MouseEvent) {
+      if (!actionsRef.current?.contains(event.target as Node)) setMoreMenuOpen(false);
+    }
+    document.addEventListener("mousedown", closeOnOutside);
+    return () => document.removeEventListener("mousedown", closeOnOutside);
+  }, []);
+
   async function patchStatus(status: GameStatus) {
+    setMoreMenuOpen(false);
     await fetch(`/api/games/${game.id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
@@ -39,6 +50,7 @@ export function GameDetailActions({ game }: Props) {
   }
 
   async function handleSyncMetadata() {
+    setMoreMenuOpen(false);
     setSyncing(true);
     setActionError(null);
     try {
@@ -60,6 +72,7 @@ export function GameDetailActions({ game }: Props) {
   }
 
   async function handleRetryCover() {
+    setMoreMenuOpen(false);
     setRetryingCover(true);
     setActionError(null);
     try {
@@ -103,44 +116,62 @@ export function GameDetailActions({ game }: Props) {
 
   return (
     <>
-      <div className="asset-detail-actions">
-        <button className="btn secondary" onClick={() => setEditing(true)}>
+      <div className="asset-detail-actions game-detail-actions" ref={actionsRef}>
+        <button className="btn game-detail-action-primary" onClick={() => setEditing(true)}>
           <Icon name="pencil" size="card" />
           编辑
         </button>
-        {game.status !== "PLAYING" && (
-          <button className="btn secondary" onClick={() => patchStatus("PLAYING")}>
-            <Icon name="play" size="card" />
-            标记为在玩
+
+        <div className="asset-action-menu game-detail-more-menu">
+          <button
+            aria-expanded={moreMenuOpen}
+            aria-haspopup="menu"
+            className="btn secondary"
+            onClick={() => setMoreMenuOpen((open) => !open)}
+            type="button"
+          >
+            <Icon name="more" size="card" />
+            更多
           </button>
-        )}
-        {game.status !== "FINISHED" && (
-          <button className="btn secondary" onClick={() => patchStatus("FINISHED")}>
-            <Icon name="check" size="card" />
-            标记为已通关
-          </button>
-        )}
-        {canSell && (
-          <button className="btn secondary" onClick={() => setConfirmingSell(true)}>
-            <Icon name="money-cny-circle" size="card" />
-            卖出回血
-          </button>
-        )}
-        {hasExternalLinks && (
-          <button className="btn secondary" onClick={handleSyncMetadata} disabled={syncing}>
-            <Icon name={syncing ? "loader-4" : "refresh"} size="card" className={syncing ? "seesum-spinner" : undefined} />
-            {syncing ? "同步中" : "同步元数据"}
-          </button>
-        )}
-        {canRetryCover && (
-          <button className="btn secondary" onClick={handleRetryCover} disabled={retryingCover}>
-            <Icon name={retryingCover ? "loader-4" : "image"} size="card" className={retryingCover ? "seesum-spinner" : undefined} />
-            {retryingCover ? "下载中" : "重试封面"}
-          </button>
-        )}
-        <button className="btn secondary danger" onClick={() => setConfirmingDelete(true)}>
+          {moreMenuOpen && (
+            <div className="asset-action-menu-panel right" role="menu">
+              {game.status !== "PLAYING" && (
+                <button className="asset-action-menu-item" onClick={() => patchStatus("PLAYING")} role="menuitem" type="button">
+                  <Icon name="play" size="card" />
+                  标记为在玩
+                </button>
+              )}
+              {game.status !== "FINISHED" && (
+                <button className="asset-action-menu-item" onClick={() => patchStatus("FINISHED")} role="menuitem" type="button">
+                  <Icon name="check" size="card" />
+                  标记为已通关
+                </button>
+              )}
+              {canSell && (
+                <button className="asset-action-menu-item" onClick={() => { setMoreMenuOpen(false); setConfirmingSell(true); }} role="menuitem" type="button">
+                  <Icon name="money-cny-circle" size="card" />
+                  卖出回血
+                </button>
+              )}
+              {hasExternalLinks && (
+                <button className="asset-action-menu-item" onClick={handleSyncMetadata} disabled={syncing} role="menuitem" type="button">
+                  <Icon name={syncing ? "loader-4" : "refresh"} size="card" className={syncing ? "seesum-spinner" : undefined} />
+                  {syncing ? "同步中" : "同步元数据"}
+                </button>
+              )}
+              {canRetryCover && (
+                <button className="asset-action-menu-item" onClick={handleRetryCover} disabled={retryingCover} role="menuitem" type="button">
+                  <Icon name={retryingCover ? "loader-4" : "image"} size="card" className={retryingCover ? "seesum-spinner" : undefined} />
+                  {retryingCover ? "下载中" : "重试封面"}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <button className="btn secondary danger-ghost game-detail-action-danger" onClick={() => setConfirmingDelete(true)}>
           <Icon name="delete-bin-6" size="card" />
-          移至回收站
+          删除
         </button>
       </div>
 

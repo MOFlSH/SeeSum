@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { DatePicker, isoDate, todayDate } from "@/components/date-picker";
 import { Icon } from "@/components/icon";
 import { CustomSelect } from "@/components/custom-select";
+import { proxiedCoverUrl } from "@/lib/cover-proxy";
 import type { Game, GameMediaFormat, GameStatus } from "@/lib/types";
 
 type Props = {
@@ -240,7 +241,7 @@ export function GameForm({ game, onClose, onSaved }: Props) {
             />
             {coverImage && (
               <div className="game-cover-preview" style={{ marginTop: 8 }}>
-                <img src={coverImage} alt="封面预览" style={{ width: 80, height: 100, objectFit: "cover", borderRadius: 6, border: "1px solid var(--line)" }} />
+                <img src={proxiedCoverUrl(coverImage) ?? undefined} alt="封面预览" style={{ width: 80, height: 100, objectFit: "cover", borderRadius: 6, border: "1px solid var(--line)" }} />
               </div>
             )}
           </div>

@@ -1,6 +1,6 @@
 export function abortRequest(controller: AbortController) {
   if (!controller.signal.aborted) {
-    controller.abort("seesum-request-cancelled");
+    controller.abort();
   }
 }
 

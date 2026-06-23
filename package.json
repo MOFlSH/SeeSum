@@ -2,16 +2,21 @@
   "name": "seesum",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=24 <25"
+  },
   "scripts": {
-    "dev": "next dev --port 7334",
-    "dev:open": "node scripts/start-server.cjs",
-    "build": "prisma generate && next build",
-    "start": "next start",
+    "check:node": "node scripts/check-node-version.cjs",
+    "test:node": "node --test scripts/check-node-version.test.cjs",
+    "dev": "npm run check:node && next dev --port 7334",
+    "dev:open": "npm run check:node && node scripts/start-server.cjs",
+    "build": "npm run check:node && prisma generate && next build",
+    "start": "npm run check:node && next start",
     "lint": "next lint",
-    "db:generate": "prisma generate",
-    "db:push": "node prisma/init-db.cjs",
-    "db:seed": "tsx prisma/seed.ts",
-    "setup": "npm install && npm run db:push && npm run db:seed"
+    "db:generate": "npm run check:node && prisma generate",
+    "db:push": "npm run check:node && node prisma/init-db.cjs",
+    "db:seed": "npm run check:node && tsx prisma/seed.ts",
+    "setup": "npm run check:node && npm install && npm run db:push && npm run db:seed"
   },
   "dependencies": {
     "@prisma/adapter-better-sqlite3": "^7.8.0",
