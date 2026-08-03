@@ -21,20 +21,14 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>(asset?.tags.map((item) => item.tag.id) ?? []);
   const [categoryId, setCategoryId] = useState<string>(asset?.category?.id ?? meta.categories.find((c) => c.name === "软件服务")?.id ?? "");
   const [status, setStatus] = useState<string>(asset?.subStatus ?? (asset?.status === "RETIRED" ? "expired" : "active"));
+  const [subscriptionSource, setSubscriptionSource] = useState<string>(asset?.subscriptionSource ?? "");
   
   // Custom subscription states
   const [price, setPrice] = useState<number>(asset?.price ?? 0);
   const [startDate, setStartDate] = useState<string>(isoDate(asset?.purchaseDate) || (!asset ? todayDate() : ""));
   const [createFirstBill, setCreateFirstBill] = useState<boolean>(true);
 
-  // Collapsible Value Evaluation states
-  const [usageFrequency, setUsageFrequency] = useState<string>(asset?.usageFrequency ?? "");
-  const [worthKeeping, setWorthKeeping] = useState<string>(asset?.worthKeeping ?? "");
-  const [valueRating, setValueRating] = useState<number>(asset?.valueRating ?? 0);
   const [notes, setNotes] = useState<string>(asset?.notes ?? "");
-  const [showEvaluation, setShowEvaluation] = useState<boolean>(
-    !!(asset?.usageFrequency || asset?.worthKeeping || asset?.valueRating)
-  );
 
   // Calculate if a renewal reminder was already set
   const initialReminder = asset?.reminders?.find(r => r.type === "SUBSCRIPTION_RENEWAL");
@@ -48,15 +42,11 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
     setSelectedTagIds(asset?.tags.map((item) => item.tag.id) ?? []);
     setCategoryId(asset?.category?.id ?? meta.categories.find((c) => c.name === "软件服务")?.id ?? "");
     setStatus(asset?.subStatus ?? (asset?.status === "RETIRED" ? "expired" : "active"));
+    setSubscriptionSource(asset?.subscriptionSource ?? "");
     setPrice(asset?.price ?? 0);
     setStartDate(isoDate(asset?.purchaseDate) || (!asset ? todayDate() : ""));
     
-    // Value evaluation states
-    setUsageFrequency(asset?.usageFrequency ?? "");
-    setWorthKeeping(asset?.worthKeeping ?? "");
-    setValueRating(asset?.valueRating ?? 0);
     setNotes(asset?.notes ?? "");
-    setShowEvaluation(!!(asset?.usageFrequency || asset?.worthKeeping || asset?.valueRating));
 
     const initialReminder = asset?.reminders?.find(r => r.type === "SUBSCRIPTION_RENEWAL");
     setReminderEnabled(!!initialReminder);
@@ -100,6 +90,7 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
       startDate: payload.purchaseDate || null,
       purchaseChannel: payload.provider || null,
       provider: payload.provider || null,
+      subscriptionSource: subscriptionSource || null,
       orderNumber: payload.paymentMethod || null,
       paymentMethod: payload.paymentMethod || null,
       serviceUrl: payload.serviceUrl || null,
@@ -109,9 +100,6 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
       billingCycle: billingCycle,
       tagIds,
       autoRenew: !isBuyout && payload.autoRenew === "on",
-      usageFrequency: usageFrequency || null,
-      valueRating: valueRating > 0 ? Number(valueRating) : null,
-      worthKeeping: worthKeeping || null,
     };
     const shouldCreateFirstBill = !asset && createFirstBill && body.price > 0 && body.purchaseDate && body.purchaseDate <= todayDate();
     body.createInitialBill = shouldCreateFirstBill;
@@ -285,6 +273,25 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
             <input className="input" name="provider" defaultValue={asset?.purchaseChannel ?? ""} placeholder="例如 Apple App Store, 官方网站" />
           </div>
           <div className="field">
+            <label>订阅来源</label>
+            <CustomSelect
+              name="subscriptionSource"
+              value={subscriptionSource}
+              onChange={setSubscriptionSource}
+              options={[
+                { value: "", label: "未指定" },
+                { value: "official", label: "官网自购" },
+                { value: "app_store", label: "Apple App Store" },
+                { value: "google_play", label: "Google Play" },
+                { value: "third_party", label: "第三方平台" },
+                { value: "bundled", label: "随设备 / 套餐权益" },
+                { value: "gift", label: "赠送 / 兑换" },
+                { value: "other", label: "其他来源" }
+              ]}
+              className="full-width"
+            />
+          </div>
+          <div className="field">
             <label>付款方式</label>
             <input className="input" name="paymentMethod" defaultValue={asset?.paymentMethod ?? asset?.orderNumber ?? ""} placeholder="例如 微信支付、支付宝、信用卡" />
           </div>
@@ -419,73 +426,7 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
         </div>
       </div>
 
-      {/* Group 6: Collapsible Value Evaluation */}
-      <div className="form-section collapsible-section">
-        <button
-          type="button"
-          className="section-collapse-header"
-          onClick={() => setShowEvaluation(!showEvaluation)}
-        >
-          <span className="section-title-text">
-            <Icon name="heart-pulse" size="card" />
-            使用价值评估 (选填)
-          </span>
-          <Icon name={showEvaluation ? "arrow-down-s" : "arrow-right-s"} size="card" />
-        </button>
-        {showEvaluation && (
-          <div className="form-grid" style={{ marginTop: 12 }}>
-            <div className="field">
-              <label>使用频率</label>
-              <CustomSelect
-                name="usageFrequency"
-                value={usageFrequency}
-                onChange={setUsageFrequency}
-                options={[
-                  { value: "", label: "选择使用频率" },
-                  { value: "daily", label: "每天使用" },
-                  { value: "weekly", label: "每周使用" },
-                  { value: "monthly", label: "每月使用" },
-                  { value: "rarely", label: "偶尔使用" },
-                  { value: "unused", label: "闲置 / 未使用" }
-                ]}
-                className="full-width"
-              />
-            </div>
-            <div className="field">
-              <label>保留建议</label>
-              <CustomSelect
-                name="worthKeeping"
-                value={worthKeeping}
-                onChange={setWorthKeeping}
-                options={[
-                  { value: "", label: "选择建议保留" },
-                  { value: "keep", label: "建议保留" },
-                  { value: "observe", label: "观察中 / 待决定" },
-                  { value: "cancel", label: "建议取消" }
-                ]}
-                className="full-width"
-              />
-            </div>
-            <div className="field full">
-              <label>综合评分</label>
-              <div style={{ display: "flex", gap: 6, alignItems: "center", height: 38 }}>
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <button
-                    key={star}
-                    type="button"
-                    onClick={() => setValueRating(star === valueRating ? 0 : star)}
-                    style={{ background: "none", border: "none", padding: 4, cursor: "pointer", color: star <= valueRating ? "#faad14" : "#bfbfbf" }}
-                  >
-                    <Icon name={star <= valueRating ? "star-fill" : "star-line"} size={20} />
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Group 7: Notes (General memo) */}
+      {/* Notes (General memo) */}
       <div className="form-section">
         <h3 className="section-title">
           <Icon name="chat-3" size="card" />

@@ -72,6 +72,7 @@ export type Asset = {
   createdAt: string;
   updatedAt: string;
   subStatus?: string | null;
+  subscriptionSource?: string | null;
   paymentMethod?: string | null;
   serviceUrl?: string | null;
   manageUrl?: string | null;

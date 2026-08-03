@@ -148,6 +148,7 @@ export async function POST(request: Request) {
         return { name: item.name, type: item.type || null, amount: Number(item.amount ?? 0), purchaseDate: parseDate(item.purchaseDate), purchaseChannel: item.purchaseChannel || null, orderNumber: item.orderNumber || null, ...syncAddOnIncludeFlags(counted), description: item.description || null };
       }) },
       subStatus: body.status || null, // 对于订阅，前端传的 status 会作为 subStatus
+      subscriptionSource: body.subscriptionSource || null,
       paymentMethod: body.paymentMethod || null,
       serviceUrl: body.serviceUrl || null,
       manageUrl: body.manageUrl || null,

@@ -16,6 +16,7 @@ test("calculateMetrics estimates custom-cycle annualized and monthly costs from 
 
   assert.equal(metrics.annualizedCost, 80.78);
   assert.equal(metrics.monthlyEquivalent, 6.73);
+  assert.equal(metrics.dailyEquivalent, 0.22);
 });
 
 test("calculateMetrics uses the latest paid bill period for annualized and monthly costs", () => {
@@ -48,6 +49,21 @@ test("calculateMetrics uses the latest paid bill period for annualized and month
   assert.equal(metrics.totalSpent, 915);
   assert.equal(metrics.annualizedCost, 99.93);
   assert.equal(metrics.monthlyEquivalent, 8.33);
+  assert.equal(metrics.dailyEquivalent, 0.27);
+});
+
+test("calculateMetrics derives lifetime daily cost from paid amount and used days", () => {
+  const metrics = calculateMetrics(
+    {
+      price: 365,
+      billingCycle: "ONE_TIME",
+      purchaseDate: new Date(Date.now() - 364 * 86400000),
+      subStatus: "lifetime"
+    },
+    [{ amount: 365, status: "paid" } as any]
+  );
+
+  assert.equal(metrics.dailyEquivalent, 1);
 });
 
 test("resolveNextRenewalDateAfterBill moves manual paid subscriptions to the paid period end", () => {

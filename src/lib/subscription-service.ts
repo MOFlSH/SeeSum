@@ -7,11 +7,13 @@ import { prisma } from "./prisma";
 export const subscriptionStatusSchema = z.enum(["trialing", "active", "paused", "cancelled", "expired", "lifetime"]);
 export const usageFrequencySchema = z.enum(["daily", "weekly", "monthly", "rarely", "unused"]);
 export const worthKeepingSchema = z.enum(["keep", "observe", "cancel"]);
+export const subscriptionSourceSchema = z.enum(["app_store", "google_play", "official", "third_party", "bundled", "gift", "other"]);
 export const billStatusSchema = z.enum(["upcoming", "paid", "failed", "refunded", "skipped"]);
 
 export type SubscriptionStatus = z.infer<typeof subscriptionStatusSchema>;
 export type UsageFrequency = z.infer<typeof usageFrequencySchema>;
 export type WorthKeeping = z.infer<typeof worthKeepingSchema>;
+export type SubscriptionSource = z.infer<typeof subscriptionSourceSchema>;
 export type SubscriptionBillStatus = z.infer<typeof billStatusSchema>;
 
 // DTOs
@@ -40,6 +42,7 @@ export type SubscriptionDTO = {
   nextRenewalDate?: string | null; // nextRenewalDate
   autoRenew: boolean;
   provider?: string | null; // purchaseChannel
+  subscriptionSource?: SubscriptionSource | null;
   paymentMethod?: string | null; // paymentMethod
   serviceUrl?: string | null;
   manageUrl?: string | null;
@@ -52,6 +55,7 @@ export type SubscriptionDTO = {
   metrics: {
     annualizedCost: number | null;
     monthlyEquivalent: number | null;
+    dailyEquivalent: number | null;
     totalSpent: number;
     subscribedDays: number | null;
     daysUntilRenewal: number | null;
@@ -71,6 +75,7 @@ export const updateSubscriptionInputSchema = z.object({
   nextRenewalDate: z.string().datetime({ offset: true }).or(z.string()).or(z.instanceof(Date)).nullable().optional(),
   autoRenew: z.boolean().optional(),
   provider: z.string().nullable().optional(),
+  subscriptionSource: subscriptionSourceSchema.nullable().optional(),
   paymentMethod: z.string().nullable().optional(),
   serviceUrl: z.string().nullable().optional(),
   manageUrl: z.string().nullable().optional(),
@@ -281,6 +286,15 @@ export function calculateMetrics(asset: any, bills: SubscriptionBill[]): Subscri
     subscribedDays = daysBetween(asset.purchaseDate);
   }
 
+  // 日化成本：周期订阅按年化成本折算；买断/永久权益按累计投入与已使用天数折算。
+  let dailyEquivalent: number | null = null;
+  if (annualizedCost !== null) {
+    dailyEquivalent = annualizedCost / 365;
+  } else if (subscribedDays && (cycle === "ONE_TIME" || asset.subStatus === "lifetime")) {
+    dailyEquivalent = (totalSpent || price) / subscribedDays;
+  }
+  if (dailyEquivalent !== null) dailyEquivalent = Math.round(dailyEquivalent * 100) / 100;
+
   // 5. Days until renewal
   let daysUntilRenewal: number | null = null;
   if (asset.nextRenewalDate && asset.subStatus !== "lifetime" && asset.subStatus !== "expired") {
@@ -294,6 +308,7 @@ export function calculateMetrics(asset: any, bills: SubscriptionBill[]): Subscri
   return {
     annualizedCost,
     monthlyEquivalent,
+    dailyEquivalent,
     totalSpent: Math.round(totalSpent * 100) / 100,
     subscribedDays,
     daysUntilRenewal
@@ -400,6 +415,9 @@ export function mapToDTO(asset: any): SubscriptionDTO {
     nextRenewalDate: asset.nextRenewalDate ? (asset.nextRenewalDate instanceof Date ? asset.nextRenewalDate.toISOString() : new Date(asset.nextRenewalDate).toISOString()) : null,
     autoRenew: asset.autoRenew,
     provider: asset.purchaseChannel,
+    subscriptionSource: subscriptionSourceSchema.safeParse(asset.subscriptionSource).success
+      ? (asset.subscriptionSource as SubscriptionSource)
+      : null,
     paymentMethod: asset.paymentMethod,
     serviceUrl: asset.serviceUrl,
     manageUrl: asset.manageUrl,
@@ -460,6 +478,7 @@ export const SubscriptionService = {
     if (parsed.nextRenewalDate !== undefined) updateData.nextRenewalDate = parsed.nextRenewalDate ? new Date(parsed.nextRenewalDate) : null;
     if (parsed.autoRenew !== undefined) updateData.autoRenew = parsed.autoRenew;
     if (parsed.provider !== undefined) updateData.purchaseChannel = parsed.provider;
+    if (parsed.subscriptionSource !== undefined) updateData.subscriptionSource = parsed.subscriptionSource;
     if (parsed.paymentMethod !== undefined) updateData.paymentMethod = parsed.paymentMethod;
     if (parsed.serviceUrl !== undefined) updateData.serviceUrl = parsed.serviceUrl;
     if (parsed.manageUrl !== undefined) updateData.manageUrl = parsed.manageUrl;

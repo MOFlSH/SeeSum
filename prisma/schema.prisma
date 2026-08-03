@@ -76,6 +76,7 @@ model Asset {
 
   // 订阅专属字段
   subStatus          String?             // trialing, active, paused, cancelled, expired, lifetime
+  subscriptionSource String?             // app_store, google_play, official, third_party, bundled, gift, other
   paymentMethod      String?             // 付款方式
   serviceUrl         String?             // 官网/服务入口 URL
   manageUrl          String?             // 管理订阅链接 URL
