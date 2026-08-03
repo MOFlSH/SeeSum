@@ -68,6 +68,10 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
       status: params.get("status") ?? current.status,
       search: params.get("search") ?? current.search
     }));
+    if (!deleted && params.get("new") === "1") {
+      setEditing(null);
+      setOpen(true);
+    }
   }, []);
 
   useEffect(() => {

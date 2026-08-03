@@ -66,7 +66,6 @@ export function GameForm({ game, onClose, onSaved }: Props) {
   const [mediaFormat, setMediaFormat] = useState<GameMediaFormat>(game?.mediaFormat ?? "Digital");
   const [status, setStatus] = useState<GameStatus>(game?.status ?? "BACKLOG");
   const [price, setPrice] = useState<number>(game?.price ?? 0);
-  const [playtimeMinutes, setPlaytimeMinutes] = useState<number>(game?.playtimeMinutes ?? 0);
   const [rating, setRating] = useState<number>(game?.rating ?? 0);
   const [worthKeeping, setWorthKeeping] = useState<string>(game?.worthKeeping ?? "");
   const [notes, setNotes] = useState<string>(game?.notes ?? "");
@@ -80,7 +79,6 @@ export function GameForm({ game, onClose, onSaved }: Props) {
     setMediaFormat(game?.mediaFormat ?? "Digital");
     setStatus(game?.status ?? "BACKLOG");
     setPrice(game?.price ?? 0);
-    setPlaytimeMinutes(game?.playtimeMinutes ?? 0);
     setRating(game?.rating ?? 0);
     setWorthKeeping(game?.worthKeeping ?? "");
     setNotes(game?.notes ?? "");
@@ -143,10 +141,10 @@ export function GameForm({ game, onClose, onSaved }: Props) {
       publisher: payload.publisher || null,
       releaseDate: payload.releaseDate || null,
       genres: payload.genres || null,
-      playtimeMinutes: Number(payload.playtimeMinutes ?? 0),
-      startedAt: payload.startedAt || null,
-      finishedAt: payload.finishedAt || null,
-      lastPlayedAt: payload.lastPlayedAt || null,
+      playtimeMinutes: game?.playtimeMinutes ?? 0,
+      startedAt: game?.startedAt ?? null,
+      finishedAt: game?.finishedAt ?? null,
+      lastPlayedAt: game?.lastPlayedAt ?? null,
       rating: rating > 0 ? Number(rating) : null,
       worthKeeping: worthKeeping || null,
       notes: notes || null
@@ -329,11 +327,11 @@ export function GameForm({ game, onClose, onSaved }: Props) {
         </div>
       </div>
 
-      {/* 游玩状态 */}
+      {/* 收藏状态 */}
       <div className="form-section">
         <h3 className="section-title">
-          <Icon name="play-circle" size="card" />
-          游玩状态
+          <Icon name="bookmark-3" size="card" />
+          收藏状态
         </h3>
         <div className="form-grid">
           <div className="field">
@@ -349,21 +347,6 @@ export function GameForm({ game, onClose, onSaved }: Props) {
               <span className="field-hint" style={{ color: "var(--danger)" }}>只有卡带或光盘游戏可以卖出</span>
             )}
           </div>
-          <div className="field">
-            <label>游玩时长 (分钟)</label>
-            <input
-              className="input"
-              name="playtimeMinutes"
-              type="number"
-              step="1"
-              min="0"
-              value={playtimeMinutes}
-              onChange={(e) => setPlaytimeMinutes(Number(e.target.value))}
-            />
-          </div>
-          <DatePicker label="开始游玩" name="startedAt" defaultValue={isoDate(game?.startedAt)} />
-          <DatePicker label="通关日期" name="finishedAt" defaultValue={isoDate(game?.finishedAt)} />
-          <DatePicker label="最近游玩" name="lastPlayedAt" defaultValue={isoDate(game?.lastPlayedAt)} />
         </div>
       </div>
 

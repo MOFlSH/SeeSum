@@ -321,6 +321,44 @@
   font-weight: 500;
 }
 
+.dashboard-empty-state {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 92px;
+  padding: 14px;
+  border: 1px dashed var(--control-line);
+  border-radius: 16px;
+  background: var(--surface-muted);
+}
+
+.dashboard-empty-state > span {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: var(--forest-soft);
+  color: var(--forest);
+}
+
+.dashboard-empty-state strong { display: block; font-size: 14px; }
+.dashboard-empty-state p { margin: 3px 0 0; font-size: 12px; line-height: 18px; }
+
+.dashboard-list-empty {
+  display: grid;
+  min-height: 92px;
+  place-items: center;
+  padding: 18px;
+  border: 1px dashed var(--control-line);
+  border-radius: 16px;
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
 .insight-section-head {
   display: flex;
   align-items: center;
@@ -974,6 +1012,8 @@ html[data-mode="dark"] .insight-section {
 @media (max-width: 760px) {
   .app-shell { grid-template-columns: 1fr; }
   .sidebar { position: static; height: auto; }
+  .brand { padding-bottom: 14px; }
+  .command-trigger { margin-bottom: 12px; }
   .nav-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .main-area { padding: 18px; }
   .overview-secondary-grid, .status-strip, .subscription-summary { grid-template-columns: 1fr; }
@@ -1030,6 +1070,11 @@ html[data-mode="dark"] .insight-section {
   .record-inline-actions {
     justify-content: flex-start;
   }
+  .dashboard-empty-state { grid-template-columns: auto minmax(0, 1fr); }
+  .dashboard-empty-state .btn { grid-column: 1 / -1; }
+  .command-backdrop { padding: 10vh 12px 12px; }
+  .command-item-group { display: none; }
+  .command-footer { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1047,7 +1092,7 @@ html[data-mode="dark"] .insight-section {
   .more-btn, .asset-dropdown-item, .action-circle-btn, .asset-detail-tab, .asset-action-menu-item,
   .record-icon-btn, .record-chip, .record-inline-actions button, .seesum-date-trigger,
   .period-tabs button, .insights-tabs button, .round-action, .overview-bar-status-item,
-  .soft-asset-row):focus-visible {
+  .soft-asset-row, .command-trigger, .command-item):focus-visible {
   outline: 2px solid var(--forest);
   outline-offset: 2px;
 }

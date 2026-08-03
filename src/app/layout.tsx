@@ -6,8 +6,9 @@ import { AppShell } from "@/components/app-shell";
 import { RefreshIndicator } from "@/components/refresh-indicator";
 
 export const metadata: Metadata = {
-  title: "悉数 SeeSum",
-  description: "桌面优先的个人实物资产管理工具"
+  title: { default: "悉数 SeeSum", template: "%s · 悉数 SeeSum" },
+  description: "清晰管理实物资产、订阅服务与游戏收藏，掌握投入、持有成本和重要提醒。",
+  applicationName: "悉数 SeeSum"
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

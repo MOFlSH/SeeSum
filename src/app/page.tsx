@@ -93,6 +93,13 @@ export default async function DashboardPage() {
               </Link>
             </div>
             <div className="list">
+              {data.recentAssets.length === 0 && (
+                <div className="dashboard-empty-state">
+                  <span><Icon name="box-3" size={22} /></span>
+                  <div><strong>从第一件资产开始</strong><p>记录购买信息后，这里会自动形成时间线与成本趋势。</p></div>
+                  <Link className="btn soft btn-compact" href="/assets?new=1">新增资产</Link>
+                </div>
+              )}
               {data.recentAssets.map((asset) => (
                 <Link className="soft-asset-row" href={`/assets/${asset.id}`} key={asset.id}>
                   <AssetCover src={asset.coverImage} name={asset.name} categoryName={asset.category?.name} size="thumb" />
@@ -111,6 +118,7 @@ export default async function DashboardPage() {
           <div className="card asset-list-card">
             <h2>高价值资产</h2>
             <div className="list">
+              {data.highValueAssets.length === 0 && <div className="dashboard-list-empty">有资产记录后，这里会展示当前价值较高的项目。</div>}
               {data.highValueAssets.map((asset) => (
                 <Link className="soft-asset-row" href={`/assets/${asset.id}`} key={asset.id}>
                   <AssetCover src={asset.coverImage} name={asset.name} categoryName={asset.category?.name} size="thumb" />

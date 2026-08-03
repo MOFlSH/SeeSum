@@ -4,7 +4,7 @@ import { GameDetailActions } from "@/components/game-detail-actions";
 import { GameAddOnControls, AddGameAddOnButton } from "@/components/game-addon-drawer";
 import { Icon } from "@/components/icon";
 import { GameService } from "@/lib/game-service";
-import { calculateGameMetrics, formatPlaytime, isPhysicalMedia } from "@/lib/game-cost";
+import { calculateGameMetrics, isPhysicalMedia } from "@/lib/game-cost";
 import { currency, dateText, gameMediaFormatLabel, gameStatusLabel } from "@/lib/format";
 import { proxiedCoverUrl } from "@/lib/cover-proxy";
 import { toPlain } from "@/lib/serialize";
@@ -42,22 +42,12 @@ export default async function GameDetailPage({ params }: { params: Promise<{ id:
     ["类型", game.genres ?? "-"]
   ];
 
-  const playtimeItems: [string, string][] = [
-    ["游玩时长", formatPlaytime(game.playtimeMinutes)],
-    ["开始游玩", safeDate(game.startedAt)],
-    ["通关日期", safeDate(game.finishedAt)],
-    ["最近游玩", safeDate(game.lastPlayedAt)],
-    ["用户评分", game.rating ? `${game.rating} / 5` : "-"],
-    ["保留意愿", game.worthKeeping === "keep" ? "保留" : game.worthKeeping === "observe" ? "观察中" : game.worthKeeping === "archive" ? "归档" : "-"]
-  ];
-
   const costItems: [string, string][] = [
     ["本体购买价", currency(game.price)],
     ["DLC / 追加内容", `${currency(addOnCost)} / ${currency(addOnTotal)}`],
     ["总投入", currency(metrics.totalInvested)],
     ["持有天数", `${metrics.heldDays} 天`],
-    ["日均成本", currency(metrics.dailyCost)],
-    ["每小时成本", metrics.hourlyCost !== null ? currency(metrics.hourlyCost) : "暂无游玩时长"]
+    ["日均成本", currency(metrics.dailyCost)]
   ];
 
   if (metrics.isPhysical && metrics.isSold) {
@@ -67,11 +57,19 @@ export default async function GameDetailPage({ params }: { params: Promise<{ id:
   }
 
   const externalLinks = game.externalLinks ?? [];
+  const filledInfoItems = infoItems.filter(([, value]) => value !== "-");
+  const missingInfoLabels = infoItems.filter(([, value]) => value === "-").map(([name]) => name);
 
   return (
     <section className="game-detail-page">
       {/* Hero 区 */}
       <div className="game-hero card">
+        <div className="game-hero-toolbar">
+          <Link className="asset-back-link" href="/games">
+            <Icon name="arrow-left" size="card" />返回游戏库
+          </Link>
+          <GameDetailActions game={clientGame} />
+        </div>
         <div className="game-hero-main">
           <div className="game-hero-cover">
             {proxiedCoverUrl(game.coverImage) ? (
@@ -83,81 +81,80 @@ export default async function GameDetailPage({ params }: { params: Promise<{ id:
             )}
           </div>
           <div className="game-hero-copy">
-            <Link className="asset-back-link" href="/games">
-              <Icon name="arrow-left" size="card" />返回游戏库
-            </Link>
-            <div className="asset-hero-badges">
-              <span className="pill green">{gameStatusLabel[game.status] ?? game.status}</span>
-              <span className="pill">{game.platform}</span>
-              <span className="pill">{gameMediaFormatLabel[game.mediaFormat] ?? game.mediaFormat}</span>
-              {game.region && <span className="pill">{game.region}</span>}
+            <div className="game-hero-kicker">
+              <div className="asset-hero-badges">
+                <span className="pill green">{gameStatusLabel[game.status] ?? game.status}</span>
+                <span className="pill">{game.platform}</span>
+                <span className="pill">{gameMediaFormatLabel[game.mediaFormat] ?? game.mediaFormat}</span>
+                {game.region && <span className="pill">{game.region}</span>}
+              </div>
+              <span className="game-hero-id">{game.id.slice(-8).toUpperCase()}</span>
             </div>
-            <div className="eyebrow game-hero-id">{game.id.slice(-8).toUpperCase()}</div>
             <h1>{game.title}</h1>
             {game.originalTitle && <p className="game-hero-original-title">{game.originalTitle}</p>}
             <p className="game-hero-description">{game.description ?? "没有关于此游戏的描述。"}</p>
             <div className="asset-hero-meta">
               <span><Icon name="calendar-line" size="tag" />{safeDate(game.purchaseDate)}</span>
               <span><Icon name="wallet" size="tag" />{currency(metrics.totalInvested)}</span>
-              <span><Icon name="time" size="tag" />{formatPlaytime(game.playtimeMinutes)}</span>
+              <span><Icon name="calendar-check" size="tag" />持有 {metrics.heldDays} 天</span>
             </div>
           </div>
         </div>
-        <GameDetailActions game={clientGame} />
       </div>
 
       {/* 指标区 */}
-      <div className="asset-metrics-grid">
-        <div className="card metric-card primary asset-metric-featured">
-          <div className="metric-label">总投入</div>
+      <div className="asset-metrics-grid game-metrics-grid">
+        <div className="card metric-card game-metric-card featured">
+          <div className="game-metric-label"><span><Icon name="wallet-3" size="tag" /></span><div className="metric-label">总投入</div></div>
           <div className="metric-value">{currency(metrics.totalInvested)}</div>
           <p>含 DLC {currency(addOnCost)}</p>
         </div>
-        <div className="card metric-card">
-          <div className="metric-label">游玩时长</div>
-          <div className="metric-value">{formatPlaytime(game.playtimeMinutes)}</div>
-          <p>{metrics.playtimeHours > 0 ? `${metrics.playtimeHours.toFixed(1)} 小时` : "未记录游玩"}</p>
+        <div className="card metric-card game-metric-card">
+          <div className="game-metric-label"><span><Icon name="funds" size="tag" /></span><div className="metric-label">日均成本</div></div>
+          <div className="metric-value">{currency(metrics.dailyCost)}</div>
+          <p>按总投入与持有天数计算</p>
         </div>
-        <div className="card metric-card">
-          <div className="metric-label">每小时成本</div>
-          <div className="metric-value">{metrics.hourlyCost !== null ? currency(metrics.hourlyCost) : "-"}</div>
-          <p>{metrics.hourlyCost !== null ? "按总投入与游玩时长计算" : "暂无游玩时长"}</p>
-        </div>
-        <div className="card metric-card">
-          <div className="metric-label">持有天数</div>
+        <div className="card metric-card game-metric-card">
+          <div className="game-metric-label"><span><Icon name="calendar-check" size="tag" /></span><div className="metric-label">持有天数</div></div>
           <div className="metric-value">{metrics.heldDays}<span> 天</span></div>
           <p>{metrics.isSold && game.soldDate ? `${safeDate(game.purchaseDate)} - ${safeDate(game.soldDate)}` : `自 ${safeDate(game.purchaseDate)} 起`}</p>
         </div>
       </div>
 
       {/* Tab 区 */}
-      <div className="asset-detail-tabs">
+      <div className="asset-detail-tabs game-detail-tabs">
         <nav className="asset-detail-tab-list" aria-label="游戏详情">
-          <a className="asset-detail-tab" href="#overview">概览</a>
-          <a className="asset-detail-tab" href="#cost">成本分析</a>
-          <a className="asset-detail-tab" href="#addons">DLC 与追加内容</a>
-          <a className="asset-detail-tab" href="#notes">备注</a>
+          <a className="asset-detail-tab" href="#overview"><Icon name="file-list-3" size="tag" />概览</a>
+          <a className="asset-detail-tab" href="#cost"><Icon name="funds" size="tag" />成本分析</a>
+          <a className="asset-detail-tab" href="#addons"><Icon name="add-box" size="tag" />DLC 与追加内容</a>
+          <a className="asset-detail-tab" href="#notes"><Icon name="sticky-note" size="tag" />备注</a>
         </nav>
 
         {/* 概览 */}
         <div className="asset-detail-tab-panel" id="overview">
-          <div className="asset-overview-layout">
+          <div className="asset-overview-layout game-overview-layout">
             <div className="asset-overview-main">
               <section className="card asset-detail-section">
                 <div className="asset-section-head">
                   <div>
-                    <span className="eyebrow">Game Profile</span>
+                    <span className="eyebrow">游戏档案</span>
                     <h2>基础信息</h2>
                   </div>
                 </div>
                 <div className="asset-info-grid">
-                  {infoItems.map(([name, value]) => (
+                  {filledInfoItems.map(([name, value]) => (
                     <div className="asset-info-item" key={name}>
                       <span>{name}</span>
                       <strong>{value}</strong>
                     </div>
                   ))}
                 </div>
+                {missingInfoLabels.length > 0 && (
+                  <div className="game-missing-info">
+                    <Icon name="information-2" size="tag" />
+                    <span>还有 {missingInfoLabels.length} 项资料待完善：{missingInfoLabels.join("、")}</span>
+                  </div>
+                )}
                 {game.genres && (
                   <div className="asset-tag-row">
                     {game.genres.split(/[,，]/).map((g) => g.trim()).filter(Boolean).map((genre) => (
@@ -167,28 +164,11 @@ export default async function GameDetailPage({ params }: { params: Promise<{ id:
                 )}
               </section>
 
-              <section className="card asset-detail-section">
-                <div className="asset-section-head">
-                  <div>
-                    <span className="eyebrow">Playtime</span>
-                    <h2>游玩记录</h2>
-                  </div>
-                </div>
-                <div className="asset-info-grid">
-                  {playtimeItems.map(([name, value]) => (
-                    <div className="asset-info-item" key={name}>
-                      <span>{name}</span>
-                      <strong>{value}</strong>
-                    </div>
-                  ))}
-                </div>
-              </section>
-
               {externalLinks.length > 0 && (
                 <section className="card asset-detail-section">
                   <div className="asset-section-head">
                     <div>
-                      <span className="eyebrow">External Links</span>
+                      <span className="eyebrow">资料来源</span>
                       <h2>外部链接</h2>
                     </div>
                   </div>
@@ -214,7 +194,7 @@ export default async function GameDetailPage({ params }: { params: Promise<{ id:
               <section className="card asset-detail-section">
                 <div className="asset-section-head">
                   <div>
-                    <span className="eyebrow">Cost Summary</span>
+                    <span className="eyebrow">投入与成本</span>
                     <h2>成本摘要</h2>
                   </div>
                 </div>

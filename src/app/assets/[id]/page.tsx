@@ -11,7 +11,7 @@ import { analysisEndDate, targetDailyCostFromGoal } from "@/lib/daily-cost-analy
 import { inclusiveDays } from "@/lib/date";
 import { locationFullPath } from "@/lib/locations";
 import { prisma } from "@/lib/prisma";
-import { billingCycleLabel, currency, dateText, statusLabel } from "@/lib/format";
+import { currency, dateText, statusLabel } from "@/lib/format";
 import { toPlain } from "@/lib/serialize";
 import type { AddOn, Asset, Category, Location, MaintenanceRecord, Tag } from "@/lib/types";
 import { SubscriptionService } from "@/lib/subscription-service";
@@ -139,6 +139,8 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
     ["序列号", asset.serialNumber ?? "-"],
     [isSubscription ? "下次续费" : "保修到期", safeDate(warrantyDate)]
   ];
+  const filledInfoItems = infoItems.filter(([, value]) => value !== "-");
+  const missingInfoLabels = infoItems.filter(([, value]) => value === "-").map(([name]) => name);
 
   const costItems = [
     [isSubscription ? "周期 / 买断价格" : "原始购买价", currency(asset.price)],
@@ -153,18 +155,24 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
     <section className="card asset-detail-section">
       <div className="asset-section-head">
         <div>
-          <span className="eyebrow">Asset Profile</span>
+          <span className="eyebrow">资产档案</span>
           <h2>基础信息</h2>
         </div>
       </div>
       <div className="asset-info-grid">
-        {infoItems.map(([name, value]) => (
+        {filledInfoItems.map(([name, value]) => (
           <div className="asset-info-item" key={name}>
             <span>{name}</span>
             <strong>{value}</strong>
           </div>
         ))}
       </div>
+      {missingInfoLabels.length > 0 && (
+        <div className="detail-missing-info">
+          <Icon name="information-2" size="tag" />
+          <span>还有 {missingInfoLabels.length} 项资料待完善：{missingInfoLabels.join("、")}</span>
+        </div>
+      )}
       {asset.tags.length > 0 && (
         <div className="asset-tag-row">
           {asset.tags.map((item) => <Link className="pill green" href={`/assets?tagId=${item.tag.id}`} key={item.tag.id}>{item.tag.name}</Link>)}
@@ -177,7 +185,7 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
     <section className="card asset-detail-section">
       <div className="asset-section-head">
         <div>
-          <span className="eyebrow">Cost</span>
+          <span className="eyebrow">投入与成本</span>
           <h2>成本摘要</h2>
         </div>
       </div>
@@ -212,7 +220,7 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
     <section className="card asset-detail-section">
       <div className="asset-section-head">
         <div>
-          <span className="eyebrow">Timeline</span>
+          <span className="eyebrow">维护时间线</span>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <h2>维护记录</h2>
             <AddRecordButton assetId={asset.id} assetName={asset.name} mode="maintenance" />
@@ -255,7 +263,7 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
     <section className="card asset-detail-section">
       <div className="asset-section-head">
         <div>
-          <span className="eyebrow">Add-ons</span>
+          <span className="eyebrow">扩展投入</span>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <h2>附加项</h2>
             <AddRecordButton assetId={asset.id} assetName={asset.name} mode="addon" />
@@ -299,7 +307,7 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
     <section className="card asset-detail-section">
       <div className="asset-section-head">
         <div>
-          <span className="eyebrow">Files</span>
+          <span className="eyebrow">文件资料</span>
           <h2>附件</h2>
         </div>
         <AssetDetailActions assetId={asset.id} uploadOnly />
@@ -324,7 +332,7 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
     <section className="card asset-detail-section">
       <div className="asset-section-head">
         <div>
-          <span className="eyebrow">Notes</span>
+          <span className="eyebrow">补充说明</span>
           <h2>备注</h2>
         </div>
       </div>
@@ -336,21 +344,25 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
 
   return (
     <section className="asset-detail-page">
-      <div className="asset-hero card">
+      <div className="asset-hero card refined-detail-hero">
+        <div className="refined-detail-toolbar">
+          <Link className="asset-back-link" href="/assets"><Icon name="arrow-left" size="card" />返回资产</Link>
+          <AssetDetailActions assetId={asset.id} asset={clientAsset} meta={clientMeta} />
+        </div>
         <div className="asset-hero-main">
           <AssetCover src={asset.coverImage} name={asset.name} categoryName={asset.category?.name} size="large" />
           <div className="asset-hero-copy">
-            <Link className="asset-back-link" href="/assets"><Icon name="arrow-left" size="card" />返回资产</Link>
-            <div className="asset-hero-badges">
-              <span className="pill green">{statusLabel[asset.status] ?? asset.status}</span>
-              {asset.category ? (
-                <Link className="pill" href={`/assets?categoryId=${asset.category.id}`}>{asset.category.name}</Link>
-              ) : (
-                <span className="pill">{isSubscription ? "软件服务" : "未分类"}</span>
-              )}
-              {isSubscription && <span className="pill">{billingCycleLabel[asset.billingCycle ?? ""] ?? "订阅服务"}</span>}
+            <div className="refined-detail-kicker">
+              <div className="asset-hero-badges">
+                <span className="pill green">{statusLabel[asset.status] ?? asset.status}</span>
+                {asset.category ? (
+                  <Link className="pill" href={`/assets?categoryId=${asset.category.id}`}>{asset.category.name}</Link>
+                ) : (
+                  <span className="pill">{isSubscription ? "软件服务" : "未分类"}</span>
+                )}
+              </div>
+              <span className="refined-detail-id">{asset.assetCode}</span>
             </div>
-            <div className="eyebrow">{asset.assetCode}</div>
             <h1>{asset.name}</h1>
             <p>{asset.description ?? (isSubscription ? "没有关于此软件服务的描述。" : "没有关于此资产的描述。")}</p>
             <div className="asset-hero-meta">
@@ -360,43 +372,42 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
             </div>
           </div>
         </div>
-        <AssetDetailActions assetId={asset.id} asset={clientAsset} meta={clientMeta} />
       </div>
 
-      <div className="asset-metrics-grid">
-        <div className="card metric-card primary asset-metric-featured">
-          <div className="metric-label">总投入成本</div>
+      <div className="asset-metrics-grid refined-metrics-grid">
+        <div className="card metric-card refined-metric-card featured">
+          <div className="refined-metric-label"><span><Icon name="wallet-3" size="tag" /></span><div className="metric-label">总投入成本</div></div>
           <div className="metric-value">{currency(totalCost)}</div>
           <p>含附加项 {currency(addOnCost)}，维护 {currency(maintenanceCost)}</p>
         </div>
-        <div className="card metric-card">
-          <div className="metric-label">日均成本</div>
+        <div className="card metric-card refined-metric-card">
+          <div className="refined-metric-label"><span><Icon name="funds" size="tag" /></span><div className="metric-label">日均成本</div></div>
           <div className="metric-value">{currency(dailyAverage)}</div>
           <p>{asset.status === "SOLD" ? "按真实成本与持有期计算" : asset.status === "ACTIVE" ? "服役中持续计算" : "按当前状态计算"}</p>
         </div>
-        <div className="card metric-card">
-          <div className="metric-label">持有天数</div>
+        <div className="card metric-card refined-metric-card">
+          <div className="refined-metric-label"><span><Icon name="calendar-check" size="tag" /></span><div className="metric-label">持有天数</div></div>
           <div className="metric-value">{heldDays}<span> 天</span></div>
           <p>{asset.status === "SOLD" && asset.soldDate ? `${safeDate(asset.purchaseDate)} - ${safeDate(asset.soldDate)}` : `自 ${safeDate(asset.purchaseDate)} 起`}</p>
         </div>
-        <div className="card metric-card">
-          <div className="metric-label">{warrantyLabel}</div>
+        <div className="card metric-card refined-metric-card">
+          <div className="refined-metric-label"><span><Icon name="shield-check" size="tag" /></span><div className="metric-label">{warrantyLabel}</div></div>
           <div className="metric-value">{warrantyValue}</div>
           <p>{safeDate(warrantyDate)}</p>
         </div>
       </div>
 
-      <div className="asset-detail-tabs">
+      <div className="asset-detail-tabs refined-detail-tabs">
         <nav className="asset-detail-tab-list" aria-label="资产详情">
-          <a className="asset-detail-tab" href="#overview">概览</a>
-          <a className="asset-detail-tab" href="#cost">成本</a>
-          <a className="asset-detail-tab" href="#maintenance">维护记录</a>
-          <a className="asset-detail-tab" href="#addons">附加项</a>
-          <a className="asset-detail-tab" href="#attachments">附件</a>
-          <a className="asset-detail-tab" href="#notes">备注</a>
+          <a className="asset-detail-tab" href="#overview"><Icon name="file-list-3" size="tag" />概览</a>
+          <a className="asset-detail-tab" href="#cost"><Icon name="funds" size="tag" />成本</a>
+          <a className="asset-detail-tab" href="#maintenance"><Icon name="tools" size="tag" />维护记录</a>
+          <a className="asset-detail-tab" href="#addons"><Icon name="add-box" size="tag" />附加项</a>
+          <a className="asset-detail-tab" href="#attachments"><Icon name="attachment-2" size="tag" />附件</a>
+          <a className="asset-detail-tab" href="#notes"><Icon name="sticky-note" size="tag" />备注</a>
         </nav>
         <div className="asset-detail-tab-panel" id="overview">
-          <div className="asset-overview-layout">
+          <div className="asset-overview-layout refined-overview-layout">
             <div className="asset-overview-main">
               {basicInfo}
               {costSummary}
@@ -406,7 +417,7 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
               <section className="card asset-detail-section">
                 <div className="asset-section-head">
                   <div>
-                    <span className="eyebrow">Recent</span>
+                    <span className="eyebrow">近期动态</span>
                     <h2>最近维护记录</h2>
                   </div>
                 </div>
@@ -423,7 +434,7 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
               <section className="card asset-detail-section">
                 <div className="asset-section-head">
                   <div>
-                    <span className="eyebrow">Recent</span>
+                    <span className="eyebrow">近期动态</span>
                     <h2>最近附加项</h2>
                   </div>
                 </div>
@@ -440,7 +451,7 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
               <section className="card asset-detail-section">
                 <div className="asset-section-head">
                   <div>
-                    <span className="eyebrow">Preview</span>
+                    <span className="eyebrow">文件预览</span>
                     <h2>最近附件</h2>
                   </div>
                 </div>

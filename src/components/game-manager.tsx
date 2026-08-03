@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/icon";
 import { CustomSelect } from "@/components/custom-select";
 import { Skeleton } from "@/components/skeleton";
-import { calculateGameMetrics, formatPlaytime, isPhysicalMedia } from "@/lib/game-cost";
+import { calculateGameMetrics, isPhysicalMedia } from "@/lib/game-cost";
 import { currency, dateText, gameMediaFormatLabel, gameStatusLabel } from "@/lib/format";
 import { abortRequest, isAbortError } from "@/lib/request-abort";
 import { proxiedCoverUrl } from "@/lib/cover-proxy";
@@ -116,31 +116,24 @@ export function GameManager() {
     let finishedCount = 0;
     let backlogCount = 0;
     let playingCount = 0;
-    let totalPlaytimeMinutes = 0;
-    let hourlyCostSum = 0;
-    let hourlyCostCount = 0;
+    let dailyCostSum = 0;
 
     for (const game of games) {
       const metrics = calculateGameMetrics(game);
       totalInvested += metrics.totalInvested;
-      totalPlaytimeMinutes += game.playtimeMinutes ?? 0;
-      if (metrics.hourlyCost !== null) {
-        hourlyCostSum += metrics.hourlyCost;
-        hourlyCostCount++;
-      }
+      dailyCostSum += metrics.dailyCost;
       if (game.status === "FINISHED" || game.status === "COMPLETED") finishedCount++;
       if (game.status === "BACKLOG") backlogCount++;
       if (game.status === "PLAYING") playingCount++;
     }
 
-    const averageHourlyCost = hourlyCostCount > 0 ? hourlyCostSum / hourlyCostCount : null;
     return {
       totalCount: games.length,
       totalInvested,
       finishedCount,
       backlogCount,
       playingCount,
-      averageHourlyCost
+      averageDailyCost: games.length > 0 ? dailyCostSum / games.length : null
     };
   }, [games]);
 
@@ -164,7 +157,7 @@ export function GameManager() {
         <div>
           <div className="eyebrow">SeeSum v0.1</div>
           <h1>游戏库</h1>
-          <p>统一管理 Steam、Switch、PlayStation、Xbox 等平台上的游戏资产，独立统计成本与游玩情况。</p>
+          <p>统一管理 Steam、Switch、PlayStation、Xbox 等平台上的游戏资产、收藏状态与投入成本。</p>
         </div>
         <div className="button-row" style={{ gap: 8 }}>
           <button className="btn secondary" onClick={() => setSearchOpen(true)}>
@@ -193,8 +186,8 @@ export function GameManager() {
               <strong className="overview-bar-value">{stats.finishedCount} <span className="overview-bar-unit">款</span></strong>
             </div>
             <div className="overview-bar-stat-item">
-              <span className="overview-bar-label">平均每小时成本</span>
-              <strong className="overview-bar-value">{stats.averageHourlyCost !== null ? currency(stats.averageHourlyCost) : "-"}</strong>
+              <span className="overview-bar-label">平均日均成本</span>
+              <strong className="overview-bar-value">{stats.averageDailyCost !== null ? currency(stats.averageDailyCost) : "-"}</strong>
             </div>
           </div>
         </div>
@@ -318,12 +311,12 @@ export function GameManager() {
                       <strong>{currency(metrics.totalInvested)}</strong>
                     </div>
                     <div className="game-card-stat">
-                      <span className="label">游玩</span>
-                      <strong>{formatPlaytime(game.playtimeMinutes)}</strong>
+                      <span className="label">日均</span>
+                      <strong>{currency(metrics.dailyCost)}</strong>
                     </div>
                     <div className="game-card-stat">
-                      <span className="label">每小时</span>
-                      <strong>{metrics.hourlyCost !== null ? currency(metrics.hourlyCost) : "-"}</strong>
+                      <span className="label">持有</span>
+                      <strong>{metrics.heldDays} 天</strong>
                     </div>
                   </div>
                   <div className="game-card-footer">
@@ -407,8 +400,8 @@ export function GameManager() {
                 <th>载体</th>
                 <th>状态</th>
                 <th>投入</th>
-                <th>游玩时长</th>
-                <th>每小时成本</th>
+                <th>日均成本</th>
+                <th>持有天数</th>
                 <th>购买日期</th>
                 <th>操作</th>
               </tr>
@@ -443,8 +436,8 @@ export function GameManager() {
                       </span>
                     </td>
                     <td style={{ fontWeight: 500 }}>{currency(metrics.totalInvested)}</td>
-                    <td>{formatPlaytime(game.playtimeMinutes)}</td>
-                    <td>{metrics.hourlyCost !== null ? currency(metrics.hourlyCost) : "-"}</td>
+                    <td>{currency(metrics.dailyCost)}</td>
+                    <td>{metrics.heldDays} 天</td>
                     <td>{dateText(game.purchaseDate)}</td>
                     <td>
                       <div className="button-row" style={{ gap: 6 }}>

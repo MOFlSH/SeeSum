@@ -50,6 +50,14 @@ export function SubscriptionManager() {
   const contextMenu = useContextMenu();
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("new") === "1") {
+      setEditing(null);
+      setOpen(true);
+    }
+  }, []);
+
+  useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(filters.search), 220);
     return () => window.clearTimeout(timer);
   }, [filters.search]);
