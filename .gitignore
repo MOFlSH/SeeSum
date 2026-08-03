@@ -8,4 +8,5 @@ uploads/*
 .env.local
 *.tsbuildinfo
 .impeccable/
+.context/
 *.log
