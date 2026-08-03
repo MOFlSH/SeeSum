@@ -6,6 +6,14 @@
 - 设计风格以桌面端为主：浅暖灰背景、白色卡片、低饱和森林绿、细边框、大圆角但不过度、弱阴影。
 - 避免高饱和颜色、强渐变、玻璃拟态、厚重阴影，以及传统后台管理系统风格。
 
+## 运行环境约定
+
+- **正式支持 Node.js**：`20.19+`（20 系列）、`22.12+`（22 系列）或 `24+`（`package.json` 的 `engines` 与 Prisma 7 对齐）。
+- **推荐**：Node.js 24 LTS（`.nvmrc` / `.node-version` 为 `24`，仅推荐开发版本，不是唯一合法版本）。
+- **版本校验**：所有 npm scripts 在真正执行前都会跑 `npm run check:node`；版本不满足时给出明确错误与修复指引。
+- **原生模块**：项目使用 `better-sqlite3` 原生模块。切换 Node.js 大版本后必须运行 `npm run setup` 或 `npm run repair:native` 重新编译；`dev:open` 与 `setup` 会自动执行 native 健康检查并在 ABI 不匹配时自动 `repair:native`。
+- **Docker**：默认使用 `node:24-alpine`，可通过 `NODE_VERSION` 构建参数切换已验证版本。
+
 ## 快速本地运行
 
 ### 1. 安装依赖与环境初始化

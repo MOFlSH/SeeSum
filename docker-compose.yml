@@ -1,6 +1,10 @@
 services:
   seesum:
-    build: .
+    build:
+      context: .
+      args:
+        # 默认 Node 24 LTS；可覆盖: NODE_VERSION=25-alpine docker compose up --build -d
+        NODE_VERSION: ${NODE_VERSION:-24-alpine}
     ports:
       - "3000:3000"
     environment:

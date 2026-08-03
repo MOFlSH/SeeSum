@@ -6,6 +6,7 @@ const net = require("node:net");
 const path = require("node:path");
 const { spawn, spawnSync } = require("node:child_process");
 const { assertSupportedNodeVersion } = require("./check-node-version.cjs");
+const { checkNativeDependencies, repairNativeDependencies } = require("./check-native-dependencies.cjs");
 
 assertSupportedNodeVersion();
 
@@ -111,12 +112,32 @@ function openBrowser() {
   log(`Browser auto-open failed. Please open ${url}`);
 }
 
+function ensureNativeDependencies() {
+  const check = checkNativeDependencies({ root });
+
+  if (check.ok) {
+    return;
+  }
+
+  log(check.message);
+  log("Detected native module issue; running repair:native with the current Node.js...");
+  const repair = repairNativeDependencies({ root });
+
+  if (!repair.ok) {
+    throw new Error(repair.message);
+  }
+
+  log(repair.message);
+}
+
 async function main() {
   log(`Project: ${root}`);
 
   if (!fs.existsSync(nextBin)) {
     run(npmCmd, ["install"], "Dependencies are missing; running npm install...");
   }
+
+  ensureNativeDependencies();
 
   if (!fs.existsSync(dbFile)) {
     run(npmCmd, ["run", "db:push"], "Local database is missing; initializing SQLite...");

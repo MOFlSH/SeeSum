@@ -1,16 +1,21 @@
-FROM node:24-alpine AS deps
+# 默认基线为 Node 24 LTS；可通过 --build-arg NODE_VERSION=25-alpine 切换
+# 例如: docker compose build --build-arg NODE_VERSION=25-alpine
+ARG NODE_VERSION=24-alpine
+
+FROM node:${NODE_VERSION} AS deps
 WORKDIR /app
 COPY package.json package-lock.json* ./
-RUN npm install
+# 使用 lockfile 保证可复现；--no-audit --no-fund 减少首次构建噪声
+RUN npm ci --no-audit --no-fund
 
-FROM node:24-alpine AS builder
+FROM node:${NODE_VERSION} AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npx prisma generate
 RUN npm run build
 
-FROM node:24-alpine AS runner
+FROM node:${NODE_VERSION} AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV DATABASE_URL=file:./data/seesum.db

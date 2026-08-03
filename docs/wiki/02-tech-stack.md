@@ -2,9 +2,9 @@
 
 ## 2.1 运行时
 
-- **Node.js**: 24 (Dockerfile 使用 `node:24-alpine`)。本地开发建议使用 Node 20+。
+- **Node.js**: 正式支持 `20.19+`（20 系列）、`22.12+`（22 系列）或 `24+`，与 Prisma 7 的运行时要求对齐（见 `package.json` 的 `engines`）。推荐 Node.js 24 LTS；`.nvmrc` / `.node-version` 为 `24` 仅表示推荐开发版本。
 - **包管理器**: `npm` (项目未启用 pnpm/yarn,`package-lock.json` 是唯一 lockfile)。
-- **数据库**: SQLite 嵌入式,通过 `better-sqlite3` 驱动。
+- **数据库**: SQLite 嵌入式,通过 `better-sqlite3` 原生模块驱动;切换 Node.js 大版本后需 `npm run repair:native` 重新编译。
 
 ## 2.2 核心框架
 
@@ -57,11 +57,17 @@
 
 | 命令 | 作用 |
 | :--- | :--- |
-| `npm run setup` | 安装依赖 + 初始化 SQLite + 灌入种子数据,首次使用必跑 |
+| `npm run setup` | 检查 Node 版本 → 安装依赖 → 修复原生模块 → 初始化 SQLite + 灌入种子数据,首次使用必跑 |
+| `npm run check:node` | 校验 Node.js 是否在支持范围（Prisma 7 兼容矩阵） |
+| `npm run check:native` | 检查 `better-sqlite3` 原生模块 ABI 是否匹配当前 Node.js |
+| `npm run repair:native` | 使用当前 Node.js 重新编译/重装 `better-sqlite3` |
+| `npm run test:node` | 运行 Node 版本检查单元测试 |
+| `npm run test:native` | 运行原生模块检查单元测试 |
+| `npm run test` | 运行全部脚本单元测试（`test:node` + `test:native`） |
 | `npm run dev` | `next dev --port 7334` 原始 dev 命令(注:实际项目常用 `dev:open`) |
-| `npm run dev:open` | 通过 `scripts/start-server.cjs` 启动,自动检查依赖/数据库并打开 `http://127.0.0.1:9668` |
+| `npm run dev:open` | 通过 `scripts/start-server.cjs` 启动,自动检查依赖/原生模块/数据库并打开 `http://127.0.0.1:9668` |
 | `npm run build` | `prisma generate` + `next build`(standalone 模式) |
-| `npm start` | `next start`,用于生产模式 |
+| `npm run start` | `next start`,用于生产模式 |
 | `npm run lint` | `next lint` |
 | `npm run db:generate` | `prisma generate`,重新生成客户端 |
 | `npm run db:push` | `node prisma/init-db.cjs`,把 Schema 同步到本地 SQLite(包含 ALTER 补丁) |
@@ -76,8 +82,8 @@
 | `next.config.ts` | `output: "standalone"` 便于 Docker 镜像精简;`serverActions.bodySizeLimit = "20mb"` 允许较大附件表单提交 |
 | `tsconfig.json` | 严格 TS,路径别名 `@/*` → `./src/*` |
 | `prisma.config.ts` | Prisma 7 配置 |
-| `Dockerfile` | 三阶段:`deps` → `builder` → `runner`,最终镜像 `node:24-alpine` + 暴露 `3000` |
-| `docker-compose.yml` | 挂载 `data/` 与 `uploads/` 到宿主机,启动时自动 `init-db.cjs` + `seed.ts` |
+| `Dockerfile` | 三阶段:`deps` → `builder` → `runner`,镜像通过 `ARG NODE_VERSION` 参数化,默认 `node:24-alpine` + 暴露 `3000` |
+| `docker-compose.yml` | 挂载 `data/` 与 `uploads/` 到宿主机,启动时自动 `init-db.cjs` + `seed.ts`;通过 `NODE_VERSION` 环境变量透传构建参数 |
 | `.env` | 包含 `DATABASE_URL=file:./data/seesum.db` 等本地配置 |
 
 ## 2.8 外部 API 依赖

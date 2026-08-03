@@ -45,11 +45,19 @@ SeeSum 是一款为注重生活质感、数字化消费及实物收藏的个人�
 
 ## 🚀 快速本地运行
 
+### 0. 系统要求
+
+- **正式支持 Node.js**：`20.19+`（20 系列）、`22.12+`（22 系列）或 `24+`；具体已验证的更高版本见下方兼容性说明。
+- **推荐**：Node.js 24 LTS（`.nvmrc` / `.node-version` 默认 `24`，仅表示推荐开发版本）。
+- **npm**：随 Node.js 安装。
+
+> 项目使用 `better-sqlite3` 原生模块。**切换 Node.js 大版本后，请运行 `npm run setup` 或 `npm run repair:native`**，让原生模块按当前 Node.js ABI 重新编译；直接复用旧 `node_modules` 会报 `ERR_DLOPEN_FAILED`。
+
 ### 1. 安装依赖与环境初始化
 ```bash
 npm run setup
 ```
-该命令会自动安装全部 npm 依赖并初始化本地 SQLite 数据库。
+该命令会自动检查 Node 版本、安装全部 npm 依赖、校验/修复原生模块并初始化本地 SQLite 数据库。
 
 ### 2. 初始化与更新表结构（当修改 Schema 时）
 ```bash
@@ -57,6 +65,16 @@ npm run setup
 npm run db:generate
 # 同步更新本地 SQLite 表结构
 npm run db:push
+```
+
+### 2.1 版本与原生模块检查
+```bash
+# 检查 Node.js 是否在支持范围内
+npm run check:node
+# 检查 better-sqlite3 原生模块 ABI 是否匹配当前 Node.js
+npm run check:native
+# 用当前 Node.js 重新编译/修复原生模块
+npm run repair:native
 ```
 
 ### 3. 本地开发服务器
@@ -89,6 +107,23 @@ npm run build
 docker compose up --build -d
 ```
 启动后，容器内部的 SQLite 数据将保存在宿主机根目录下的 `data/`，附件将保存在 `uploads/` 中，便于日常无感备份。
+
+Docker 镜像默认使用 **Node 24 LTS**（`node:24-alpine`）作为基线。需要切换其他已验证的 Node 版本时，通过 `NODE_VERSION` 构建参数指定：
+```bash
+# 例如切换到 Node 25（Windows PowerShell 语法）
+$env:NODE_VERSION="25-alpine"; docker compose up --build -d
+# macOS / Linux
+NODE_VERSION=25-alpine docker compose up --build -d
+```
+
+## 🛠️ 故障排查
+
+| 现象 | 解决 |
+| :--- | :--- |
+| `EBADENGINE` | 当前 Node.js 低于支持下限（20.19.0 / 22.12.0）。运行 `node --version` 确认，并切换到支持范围内的版本（推荐 24 LTS）。 |
+| `ERR_DLOPEN_FAILED` / `NODE_MODULE_VERSION` | `better-sqlite3` 原生模块与当前 Node.js ABI 不匹配（常见于切换大版本后复用旧 `node_modules`）。运行 `npm run repair:native`（`dev:open` 与 `setup` 会自动尝试）。 |
+| 修复后仍失败 | 在项目根目录手动删除 `node_modules` 后重新 `npm run setup`。**此操作不会影响 `data/` 与 `uploads/`**。 |
+| Docker 启动空白 | 检查 `data/` 目录权限、是否被 `.gitkeep` 覆盖；或尝试 `docker compose up --build` 重新构建。 |
 
 ---
 

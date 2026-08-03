@@ -4,6 +4,36 @@
 
 ---
 
+## [Unreleased] - 2026-08-03
+
+本轮更新解除项目对 Node.js 24 单一大版本的硬编码限制，改为与 Prisma 7 运行时要求对齐的兼容矩阵，并新增 better-sqlite3 原生模块 ABI 健康检查与自动修复。
+
+### 🛠️ 工程与运行时 (Tooling & Runtime)
+- **Node.js 版本策略从“固定 24.x”改为“兼容范围 + 推荐版本”**：
+  - `package.json` 的 `engines.node` 调整为 `^20.19.0 || ^22.12.0 || >=24.0.0`，与 Prisma 7 支持范围一致。
+  - `.npmrc` 的 `engine-strict` 改为 `false`，不再因 Node 25 直接阻断 npm 安装（项目自身 `check:node` 仍负责精确校验）。
+  - `.nvmrc` / `.node-version` 改为 `24`，语义为推荐开发版本而非唯一合法版本。
+  - `package-lock.json` 根包 engines 元数据同步更新。
+- **版本检查升级为精确 semver 兼容矩阵**（`scripts/check-node-version.cjs`）：
+  - 接受 Node `20.19+`、`22.12+`、`24+`（含 25、26）；拒绝 `20.18`、`22.11`、18、21、23 等 Prisma 7 不支持版本。
+  - 错误信息包含当前版本、支持范围、Prisma 7 最低要求与原生模块重建指引。
+  - 单元测试扩展到 10 个场景，覆盖支持/拒绝矩阵。
+- **新增 better-sqlite3 原生模块健康检查与自动修复**：
+  - 新增 `scripts/check-native-dependencies.cjs` 与 `npm run check:native` / `npm run repair:native`。
+  - 检测模块缺失、`ERR_DLOPEN_FAILED`、`NODE_MODULE_VERSION` 等 ABI 不匹配，并给出可执行修复命令。
+  - `repair:native` 使用当前 Node.js 执行 `npm rebuild better-sqlite3`，失败时基于 lockfile 完整重装。
+  - `dev:open` / `start-server.cjs` 自动检查并在 ABI 不匹配时自动修复一次。
+  - `setup` 顺序调整为：校验 Node → 安装依赖 → 修复原生模块 → 生成 Prisma Client → 初始化 DB → 灌入种子。
+  - 新增跨平台 npm 子进程辅助 `scripts/npm-run.cjs`，修复 Windows 下 `spawnSync npm.cmd EINVAL`。
+  - 单元测试扩展到 12 个场景，覆盖缺失/健康/ABI/通用错误与修复回退路径。
+- **Docker 版本可配置**：
+  - Dockerfile 三阶段共用 `ARG NODE_VERSION=24-alpine`，deps 阶段改用 `npm ci --no-audit --no-fund`。
+  - `docker-compose.yml` 通过 `NODE_VERSION` 环境变量透传构建参数，默认仍为 Node 24 LTS。
+  - 新增 `.dockerignore`，避免本地 `node_modules`、`.next`、`data/`、`uploads/` 混入镜像。
+- **文档统一**：README、AGENTS、`docs/wiki/02-tech-stack.md`、`docs/wiki/09-running-deployment.md` 的 Node 版本口径统一为“正式支持 `20.19+ / 22.12+ / 24+`，推荐 24 LTS”，并新增 ABI 故障排查表。
+
+---
+
 ## [Unreleased] - 2026-06-09
 
 本轮更新聚焦订阅详情操作抽离、列表请求稳定性与指标统计口径补强，并补充了对应的测试覆盖。
