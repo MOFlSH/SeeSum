@@ -19,6 +19,7 @@ export function Icon({ name, size = "card", fill = false, className = "" }: Icon
   } else {
     // Known Remix Icons that do not have a separate -line/-fill suffix
     const suffixlessIcons = [
+      "attachment-2",
       "list-check",
       "list-check-2",
       "list-ordered",

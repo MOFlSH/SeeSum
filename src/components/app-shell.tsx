@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/icon";
 import { ThemeSwitcher } from "@/components/theme-switcher";
+import { CommandPalette } from "@/components/command-palette";
 
 const nav = [
   { href: "/", label: "资产总览", icon: "home-5" },
@@ -39,6 +40,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const activeSection = pathname.startsWith("/assets/") && section === "subscriptions" ? "/subscriptions" : null;
   return (
     <div className="app-shell">
+      <a className="skip-link" href="#main-content">跳到主要内容</a>
       <aside className="sidebar">
         <Link className="brand" href="/">
           <span className="brand-mark"><Icon name="sparkling" size={18} fill /></span>
@@ -47,6 +49,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span className="brand-subtitle">SeeSum</span>
           </span>
         </Link>
+        <CommandPalette />
         <nav className="nav-list">
           {nav.map((item) => {
             const active = activeSection
@@ -62,8 +65,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
         <ThemeSwitcher />
       </aside>
-      <main className="main-area">
-        <div className="main-area-container">{children}</div>
+      <main className="main-area" id="main-content" tabIndex={-1}>
+        <div className="main-area-container">
+          <div className="route-transition" key={pathname}>{children}</div>
+        </div>
       </main>
     </div>
   );
