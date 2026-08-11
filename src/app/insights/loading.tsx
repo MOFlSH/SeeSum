@@ -2,20 +2,25 @@ import { Skeleton } from "@/components/skeleton";
 
 export default function Loading() {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 26 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
-        <Skeleton className="heading" style={{ width: 80 }} />
-        <Skeleton className="heading" style={{ width: 80 }} />
+    <div className="statistics-loading">
+      <div className="statistics-loading-title">
+        <Skeleton className="heading" style={{ width: 120 }} />
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 14 }}>
-        {Array.from({ length: 3 }).map((_, i) => (
-          <Skeleton key={i} className="card" style={{ height: 200 }} />
+      <div className="statistics-loading-tabs">
+        <Skeleton className="pill" style={{ width: 64 }} />
+        <Skeleton className="pill" style={{ width: 64 }} />
+        <Skeleton className="pill" style={{ width: 64 }} />
+        <Skeleton className="pill" style={{ width: 64 }} />
+      </div>
+      <div className="statistics-loading-kpis">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Skeleton key={i} className="card" style={{ height: 110 }} />
         ))}
       </div>
-      <Skeleton className="chart" />
-      <div className="skeleton-grid cols-2">
-        <Skeleton className="card" style={{ height: 300 }} />
-        <Skeleton className="card" style={{ height: 300 }} />
+      <Skeleton className="card" style={{ height: 320 }} />
+      <div className="statistics-loading-grid">
+        <Skeleton className="card" style={{ height: 260 }} />
+        <Skeleton className="card" style={{ height: 260 }} />
       </div>
     </div>
   );

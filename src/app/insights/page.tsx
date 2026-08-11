@@ -1,32 +1,33 @@
-import { InsightsClient } from "@/components/insights-client";
-import { prisma } from "@/lib/prisma";
+import { StatisticsShell } from "@/components/statistics/statistics-shell";
+import { prismaStatisticsRepository } from "@/lib/statistics/repository";
+import { parseStatisticsFilters } from "@/lib/statistics/range";
+import { getStatisticsReport } from "@/lib/statistics/service";
+import type { StatisticsFilters } from "@/lib/statistics/types";
 
-export default async function InsightsPage() {
-  const assets = await prisma.asset.findMany({
-    where: { deletedAt: null, isSubscription: false },
-    include: {
-      category: true,
-      addOns: { select: { amount: true, includeInCost: true } },
-      maintenanceRecords: { select: { cost: true, includeInCost: true } }
-    }
-  });
+export default async function InsightsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const params = await searchParams;
+  const now = new Date();
+  const earliest = await prismaStatisticsRepository.earliestEventDate();
+  const parsed = parseStatisticsFilters(params, now, earliest);
 
-  return (
-    <InsightsClient
-      assets={assets.map((asset) => ({
-        id: asset.id,
-        name: asset.name,
-        status: asset.status,
-        price: asset.price,
-        soldPrice: asset.soldPrice,
-        purchaseDate: asset.purchaseDate?.toISOString() ?? null,
-        soldDate: asset.soldDate?.toISOString() ?? null,
-        retiredDate: asset.retiredDate?.toISOString() ?? null,
-        lostDate: asset.lostDate?.toISOString() ?? null,
-        category: asset.category ? { name: asset.category.name, color: asset.category.color } : null,
-        addOnCost: asset.addOns.filter((item) => item.includeInCost).reduce((sum, item) => sum + item.amount, 0),
-        maintenanceCost: asset.maintenanceRecords.filter((item) => item.includeInCost).reduce((sum, item) => sum + item.cost, 0)
-      }))}
-    />
-  );
+  // 自定义范围校验失败时回落「近 30 天」
+  let filters: StatisticsFilters;
+  if (parsed.ok) {
+    filters = parsed.filters;
+  } else {
+    const fallback = parseStatisticsFilters({ preset: "30d" }, now, earliest);
+    filters = fallback.ok ? fallback.filters : (() => {
+      const to = new Date(now);
+      to.setUTCHours(0, 0, 0, 0);
+      return { scope: "overview" as const, preset: "30d" as const, from: new Date(to.getTime() - 29 * 86400000), to, comparison: "none" as const };
+    })();
+  }
+
+  const report = await getStatisticsReport(filters, { repository: prismaStatisticsRepository, now });
+
+  return <StatisticsShell report={report} />;
 }

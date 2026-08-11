@@ -157,3 +157,159 @@ export function RankBar({ data }: { data: { name: string; value: number }[] }) {
     </ResponsiveContainer>
   );
 }
+
+/* ===================== 统计页专用图表 ===================== */
+
+export type StatisticsUnit = "currency" | "count" | "hours" | "percent" | "currency-per-day" | "currency-per-hour";
+
+const unitSuffix: Record<StatisticsUnit, string> = {
+  currency: "",
+  count: " 件",
+  hours: " 小时",
+  percent: "%",
+  "currency-per-day": " / 天",
+  "currency-per-hour": " / 小时"
+};
+
+function formatUnitValue(value: number, unit: StatisticsUnit) {
+  switch (unit) {
+    case "currency":
+      return currency(value);
+    case "count":
+      return `${Math.round(value)}${unitSuffix.count}`;
+    case "hours":
+      return `${Number(value.toFixed(1))}${unitSuffix.hours}`;
+    case "percent":
+      return `${Math.round(value * 10000) / 100}${unitSuffix.percent}`;
+    case "currency-per-day":
+      return `${currency(value)}${unitSuffix["currency-per-day"]}`;
+    case "currency-per-hour":
+      return `${currency(value)}${unitSuffix["currency-per-hour"]}`;
+  }
+}
+
+function unitTooltip(unit: StatisticsUnit) {
+  return (value: number | string, name?: string | number) => {
+    const label = typeof name === "string" ? name : "数值";
+    return [formatUnitValue(Number(value), unit), label] as [string, string];
+  };
+}
+
+/** 单系列面积图：按 unit 格式化 tooltip 与轴标签 */
+export function StatisticsAreaChart({
+  data,
+  height = 280,
+  unit = "currency",
+  name = "数值",
+}: {
+  data: { name: string; value: number }[];
+  height?: number;
+  unit?: StatisticsUnit;
+  name?: string;
+}) {
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      <AreaChart data={data} margin={{ top: 12, right: 12, left: 18, bottom: 0 }}>
+        <defs>
+          <linearGradient id={`statsArea-${unit}`} x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" stopColor={primaryChartColor} stopOpacity={0.3} />
+            <stop offset="100%" stopColor={primaryChartColor} stopOpacity={0.03} />
+          </linearGradient>
+        </defs>
+        <CartesianGrid stroke={gridStroke} strokeDasharray="5 9" vertical={false} />
+        <XAxis dataKey="name" tickLine={false} axisLine={false} tick={axisTick} minTickGap={32} />
+        <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={(value) => compactNumber(Number(value))} width={64} />
+        <Tooltip contentStyle={tooltipStyle} itemStyle={tooltipTextStyle} labelStyle={tooltipLabelStyle} wrapperStyle={tooltipWrapperStyle} formatter={unitTooltip(unit)} />
+        <Area type="monotone" dataKey="value" name={name} stroke={strongChartColor} strokeWidth={3} fill={`url(#statsArea-${unit})`} />
+      </AreaChart>
+    </ResponsiveContainer>
+  );
+}
+
+/** 单系列柱状图 */
+export function StatisticsBarChart({
+  data,
+  height = 260,
+  unit = "currency",
+  name = "数值",
+}: {
+  data: { name: string; value: number }[];
+  height?: number;
+  unit?: StatisticsUnit;
+  name?: string;
+}) {
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      <BarChart data={data} margin={{ top: 12, right: 12, left: 18, bottom: 0 }}>
+        <CartesianGrid stroke={gridStroke} strokeDasharray="5 9" vertical={false} />
+        <XAxis dataKey="name" tickLine={false} axisLine={false} tick={axisTick} minTickGap={32} />
+        <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={(value) => compactNumber(Number(value))} width={64} />
+        <Tooltip contentStyle={tooltipStyle} itemStyle={tooltipTextStyle} labelStyle={tooltipLabelStyle} wrapperStyle={tooltipWrapperStyle} formatter={unitTooltip(unit)} />
+        <Bar dataKey="value" name={name} fill={primaryChartColor} radius={[12, 12, 0, 0]} />
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
+
+/** 状态件数堆叠面积图：使用语义色，含 LOST 系列，单位为件数 */
+export function StatusCountAreaChart({
+  data,
+  height = 280,
+}: {
+  data: { name: string; active: number; retired: number; sold: number; lost: number }[];
+  height?: number;
+}) {
+  const statusColors = {
+    active: "var(--status-active)",
+    retired: "var(--status-retired)",
+    sold: "var(--status-sold)",
+    lost: "var(--status-lost)"
+  };
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      <AreaChart data={data} margin={{ top: 16, right: 12, left: 18, bottom: 0 }}>
+        <defs>
+          {(["active", "retired", "sold", "lost"] as const).map((key) => (
+            <linearGradient key={key} id={`status-${key}`} x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0%" stopColor={statusColors[key]} stopOpacity={0.42} />
+              <stop offset="100%" stopColor={statusColors[key]} stopOpacity={0.08} />
+            </linearGradient>
+          ))}
+        </defs>
+        <CartesianGrid stroke={gridStroke} strokeDasharray="5 9" vertical={false} />
+        <XAxis dataKey="name" tickLine={false} axisLine={false} tick={axisTick} minTickGap={32} />
+        <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={(value) => compactNumber(Number(value))} width={48} allowDecimals={false} />
+        <Tooltip contentStyle={tooltipStyle} itemStyle={tooltipTextStyle} labelStyle={tooltipLabelStyle} wrapperStyle={tooltipWrapperStyle} formatter={(value, name) => [`${Math.round(Number(value))} 件`, name]} />
+        <Legend iconType="circle" wrapperStyle={{ color: "var(--muted)", fontSize: 12 }} />
+        <Area type="monotone" dataKey="active" name="服役中" stackId="status" stroke={statusColors.active} strokeWidth={2.5} fill="url(#status-active)" />
+        <Area type="monotone" dataKey="retired" name="已退役" stackId="status" stroke={statusColors.retired} strokeWidth={2.5} fill="url(#status-retired)" />
+        <Area type="monotone" dataKey="sold" name="已卖出" stackId="status" stroke={statusColors.sold} strokeWidth={2.5} fill="url(#status-sold)" />
+        <Area type="monotone" dataKey="lost" name="丢失" stackId="status" stroke={statusColors.lost} strokeWidth={2.5} fill="url(#status-lost)" />
+      </AreaChart>
+    </ResponsiveContainer>
+  );
+}
+
+/** 分布环图：颜色来自主题语义变量 */
+export function StatisticsPieChart({
+  data,
+  height = 248,
+  unit = "currency",
+}: {
+  data: { name: string; value: number; color?: string }[];
+  height?: number;
+  unit?: StatisticsUnit;
+}) {
+  const chartData = data.map((item, index) => ({ ...item, fill: item.color ?? colors[index % colors.length] }));
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      <PieChart>
+        <Pie data={chartData} dataKey="value" nameKey="name" innerRadius={62} outerRadius={92} paddingAngle={4} stroke="var(--surface)" strokeWidth={6}>
+          {chartData.map((item, index) => <Cell key={index} fill={item.fill} />)}
+        </Pie>
+        <Tooltip contentStyle={tooltipStyle} itemStyle={tooltipTextStyle} labelStyle={tooltipLabelStyle} wrapperStyle={tooltipWrapperStyle} formatter={unitTooltip(unit)} />
+        <Legend verticalAlign="middle" align="right" layout="vertical" iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, color: "var(--muted)", paddingLeft: 12 }} />
+      </PieChart>
+    </ResponsiveContainer>
+  );
+}
