@@ -51,6 +51,15 @@ export function SubscriptionManager() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    // URL 只负责首屏初始化，不覆盖后续用户操作
+    setFilters((current) => ({
+      ...current,
+      status: params.get("status") ?? current.status,
+      billingCycle: params.get("billingCycle") ?? current.billingCycle,
+      autoRenew: params.get("autoRenew") ?? current.autoRenew,
+      tagId: params.get("tagId") ?? current.tagId,
+      search: params.get("search") ?? current.search
+    }));
     if (params.get("new") === "1") {
       setEditing(null);
       setOpen(true);

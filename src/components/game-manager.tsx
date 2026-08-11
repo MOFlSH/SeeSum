@@ -80,6 +80,22 @@ export function GameManager() {
   const contextMenu = useContextMenu();
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    // URL 只负责首屏初始化，不覆盖后续用户操作
+    setFilters((current) => ({
+      ...current,
+      platform: params.get("platform") ?? current.platform,
+      status: params.get("status") ?? current.status,
+      mediaFormat: params.get("mediaFormat") ?? current.mediaFormat,
+      search: params.get("search") ?? current.search
+    }));
+    if (params.get("new") === "1") {
+      setEditing(null);
+      setOpen(true);
+    }
+  }, []);
+
+  useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(filters.search), 220);
     return () => window.clearTimeout(timer);
   }, [filters.search]);
