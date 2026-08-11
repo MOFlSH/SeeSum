@@ -14,6 +14,8 @@
     "test:runtime": "node --test scripts/check-node-version.test.cjs scripts/check-native-dependencies.test.cjs",
     "test:unit": "tsx --test \"src/**/*.test.ts\"",
     "test": "npm run test:runtime && npm run test:unit",
+    "test:e2e": "node scripts/setup-statistics-e2e.cjs && playwright test",
+    "test:e2e:ui": "node scripts/setup-statistics-e2e.cjs && playwright test --ui",
     "dev": "npm run check:node && next dev --port 7334",
     "dev:open": "npm run check:node && node scripts/start-server.cjs",
     "build": "npm run check:node && prisma generate && next build",
@@ -38,6 +40,7 @@
     "zod": "^3.25.32"
   },
   "devDependencies": {
+    "@playwright/test": "^1.62.1",
     "@types/node": "^22.15.24",
     "@types/react": "^19.1.6",
     "@types/react-dom": "^19.1.5",

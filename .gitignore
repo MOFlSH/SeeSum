@@ -10,3 +10,7 @@ uploads/*
 .impeccable/
 .context/
 *.log
+
+test-results/
+playwright-report/
+.workbuddy/
