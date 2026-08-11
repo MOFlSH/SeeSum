@@ -1,8 +1,8 @@
 import { prisma } from "@/lib/prisma";
-import { dailyCost } from "@/lib/format";
-import { currentAssetAmount } from "@/lib/cost-utils";
 import type { DashboardInsightItem } from "@/lib/dashboard-insight-dismissal";
-import { estimateSubscriptionCosts } from "@/lib/subscription-cost";
+import { prismaStatisticsRepository } from "@/lib/statistics/repository";
+import { getStatisticsReport } from "@/lib/statistics/service";
+import type { DomainStatistics, SeriesPoint, StatisticsFilters, StatisticsScope } from "@/lib/statistics/types";
 
 const DAY = 86400000;
 const UPCOMING_WINDOW_DAYS = 30;
@@ -213,66 +213,95 @@ export function buildCategoryDistribution(groupedRows: CategoryDistributionRow[]
 }
 
 export async function getDashboard() {
-  const [
-    physicalAssets,
-    subscriptions,
-    trendAssets,
-    recentAssets,
-    highValueAssets,
-    cumulativePurchaseAggregate,
-    currentHoldingAggregate,
-    statusGroups,
-    categoryGroups
-  ] = await Promise.all([
-    loadDashboardAssets(),
-    loadDashboardSubscriptions(),
-    loadTrendAssets(),
+  const repository = prismaStatisticsRepository;
+  const now = new Date();
+  const today = startOfToday();
+  const toUTC = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const yearFromUTC = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
+
+  const yearFilters = (scope: StatisticsScope): StatisticsFilters => ({
+    scope,
+    preset: "year",
+    from: yearFromUTC,
+    to: toUTC,
+    comparison: "none",
+  });
+  const allFilters = (scope: StatisticsScope): StatisticsFilters => {
+    const from = scope === "assets" ? yearFromUTC : toUTC;
+    return { scope, preset: "all", from, to: toUTC, comparison: "none" };
+  };
+
+  const [yearReport, allReport, monthSubscriptionReport, recentAssets, highValueAssets, dashboardAssets, dashboardSubscriptions] = await Promise.all([
+    getStatisticsReport(yearFilters("overview"), { repository, now }),
+    getStatisticsReport(allFilters("overview"), { repository, now }),
+    getStatisticsReport(yearFilters("subscriptions"), { repository, now }),
     loadRecentAssets(),
     loadHighValueAssets(),
-    prisma.asset.aggregate({ where: { deletedAt: null }, _sum: { price: true } }),
-    prisma.asset.aggregate({ where: { deletedAt: null, isSubscription: false, status: { in: ["ACTIVE", "RETIRED"] } }, _sum: { price: true } }),
-    prisma.asset.groupBy({ by: ["status"], where: { deletedAt: null, isSubscription: false }, _count: { _all: true } }),
-    prisma.asset.groupBy({ by: ["categoryId"], where: { deletedAt: null, isSubscription: false }, _sum: { price: true }, _count: { _all: true } })
+    loadDashboardAssets(),
+    loadDashboardSubscriptions()
   ]);
 
-  const categoryIds = categoryGroups.map((row) => row.categoryId).filter((id): id is string => !!id);
-  const categoryRows = categoryIds.length > 0
-    ? await prisma.category.findMany({ where: { id: { in: categoryIds } }, select: { id: true, name: true } })
-    : [];
-  const today = startOfToday();
-  const activeDailyCost = physicalAssets.filter((asset) => asset.status !== "LOST").reduce((sum, asset) => sum + dailyCost(asset), 0);
-  const billableSubscriptions = subscriptions.filter((asset) => {
-    if (asset.status !== "ACTIVE") return false;
-    if (asset.billingCycle === "ONE_TIME") return false;
-    if (asset.subStatus === "cancelled" || asset.subStatus === "lifetime") return false;
-    return true;
-  });
-  const subscriptionSpend = billableSubscriptions.reduce(
-    (sum, asset) => {
-      const cost = estimateSubscriptionCosts(asset);
-      return {
-        annual: sum.annual + (cost.annual ?? 0),
-        monthly: sum.monthly + (cost.monthly ?? 0)
-      };
-    },
-    { annual: 0, monthly: 0 }
-  );
-  const annualSubscription = subscriptionSpend.annual;
-  const monthSubscription = subscriptionSpend.monthly;
-  const metrics = buildMetricSummary({
-    currentHolding: currentHoldingAggregate._sum.price ?? 0,
-    cumulativePurchase: cumulativePurchaseAggregate._sum.price ?? 0,
+  const overview = yearReport.overview!;
+  const assets = overview.assets;
+  const subscriptions = overview.subscriptions;
+  const games = overview.games;
+
+  const metricValue = (domain: DomainStatistics, key: string) => domain.metrics.find((m) => m.key === key)?.value ?? null;
+  const statusCount = (status: string) => assets.distributions.find((d) => d.key === `status-${status}`)?.value ?? 0;
+
+  const activeDailyCost = metricValue(assets, "active-daily-cost") ?? 0;
+  const annualSubscription = metricValue(subscriptions, "annual-estimate") ?? 0;
+  const monthSubscription = metricValue(subscriptions, "monthly-estimate") ?? 0;
+  const actualPaidThisMonth = metricValue(monthSubscriptionReport.domain ?? subscriptions, "period-actual-paid") ?? 0;
+  const renewalsSoonCount = metricValue(subscriptions, "renewals-soon-count") ?? 0;
+
+  const metrics = {
+    // 主指标：当前持有购入金额（只统计原始购买价）
+    currentHeldPurchase: metricValue(assets, "current-held-purchase") ?? 0,
+    // 辅助指标：当前持有总投入（纳入计入成本的附加项与维护费用）
+    currentHeldTotal: metricValue(assets, "current-held-total") ?? 0,
     activeDailyCost,
+    assetCount: metricValue(assets, "held-count") ?? 0,
+    activeCount: statusCount("ACTIVE"),
+    retiredCount: statusCount("RETIRED"),
+    soldCount: statusCount("SOLD"),
+    lostCount: statusCount("LOST"),
     annualSubscription,
     monthSubscription,
-    statusCounts: statusGroups.map((row) => ({ status: row.status, count: row._count._all }))
-  });
-  const categoryDistribution = buildCategoryDistribution(
-    categoryGroups.map((row) => ({ categoryId: row.categoryId, value: row._sum.price ?? 0, count: row._count._all })),
-    categoryRows
-  );
-  const costRank = [...physicalAssets].sort((a, b) => dailyCost(b) - dailyCost(a)).slice(0, 5);
-  const actionableSubscriptions = subscriptions.filter((asset) => {
+    actualPaidThisMonth,
+    renewalsSoonCount,
+    // 游戏库摘要
+    gameTotalInvested: metricValue(games, "total-invested") ?? 0,
+    gameOwnedCount: metricValue(games, "owned-count") ?? 0,
+    gameTotalPlaytimeHours: metricValue(games, "total-playtime-hours") ?? 0,
+    gameOverallHourlyCost: metricValue(games, "overall-hourly-cost")
+  };
+
+  // 分类分布：当前持有实物资产，按总投入（已解析真实分类名）
+  const categoryDistribution = assets.distributions
+    .filter((d) => d.key.startsWith("category-"))
+    .map((d) => ({ name: d.name, value: d.value, count: d.count ?? 0 }));
+
+  // 首页核心趋势：三域各取「今年 / 全部」两套，统一为 { name, value }
+  const toTrend = (trends: Record<string, SeriesPoint[]> | undefined, key: string) =>
+    (trends?.[key] ?? []).map((point) => ({ name: point.label, value: point.values["value"] ?? 0 }));
+  const domainTrends = {
+    assets: {
+      thisYear: toTrend(overview.assets.trends, "new-invested"),
+      all: toTrend(allReport.overview?.assets.trends, "new-invested")
+    },
+    subscriptions: {
+      thisYear: toTrend(overview.subscriptions.trends, "actual-paid"),
+      all: toTrend(allReport.overview?.subscriptions.trends, "actual-paid")
+    },
+    games: {
+      thisYear: toTrend(overview.games.trends, "new-invested"),
+      all: toTrend(allReport.overview?.games.trends, "new-invested")
+    }
+  };
+
+  // 提醒编排（保留原有逻辑）
+  const actionableSubscriptions = dashboardSubscriptions.filter((asset) => {
     if (!asset.nextRenewalDate) return false;
     if (asset.billingCycle === "ONE_TIME") return false;
     if (asset.subStatus === "cancelled" || asset.subStatus === "lifetime") return false;
@@ -291,7 +320,7 @@ export async function getDashboard() {
     }))
     .filter((item) => item.daysRemaining >= 0 && item.daysRemaining <= UPCOMING_WINDOW_DAYS)
     .sort((a, b) => a.date.localeCompare(b.date));
-  const expiringWarranties = physicalAssets
+  const expiringWarranties = dashboardAssets
     .filter((asset) => asset.status === "ACTIVE" && asset.warrantyExpireDate)
     .map((asset) => ({
       id: `warranty-${asset.id}`,
@@ -317,7 +346,7 @@ export async function getDashboard() {
     }))
     .filter((item) => item.daysRemaining < 0)
     .sort((a, b) => a.date.localeCompare(b.date));
-  const overdueWarranties = physicalAssets
+  const overdueWarranties = dashboardAssets
     .filter((asset) => asset.status === "ACTIVE" && asset.warrantyExpireDate)
     .map((asset) => ({
       id: `overdue-warranty-${asset.id}`,
@@ -330,34 +359,19 @@ export async function getDashboard() {
     }))
     .filter((item) => item.daysRemaining < 0)
     .sort((a, b) => a.date.localeCompare(b.date));
-  const dashboardItems: DashboardInsightItem[] = [
+  const dashboardInsightItems: DashboardInsightItem[] = [
     ...upcomingRenewals,
     ...expiringWarranties,
     ...overdueRenewals,
     ...overdueWarranties
   ];
-  const currentYear = new Date().getFullYear();
-  const currentMonth = new Date().getMonth();
-  const thisYearTrend = cumulativeValueAtMonthEnds(
-    trendAssets,
-    Array.from({ length: currentMonth + 1 }, (_, index) => new Date(currentYear, index + 1, 0)),
-    (_, index) => `${index + 1}月`
-  );
-  const allTrend = cumulativeValueAtMonthEnds(
-    trendAssets,
-    allTrendMonthEnds(trendAssets),
-    (date) => `${date.getFullYear().toString().slice(-2)}年${date.getMonth() + 1}月`
-  );
 
   return {
     metrics,
     categoryDistribution,
     highValueAssets,
-    costRank,
     recentAssets,
-    subscriptions,
-    dashboardInsightItems: dashboardItems,
-    thisYearTrend,
-    allTrend
+    dashboardInsightItems,
+    domainTrends
   };
 }

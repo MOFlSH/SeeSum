@@ -8,7 +8,7 @@
  */
 import { buildAssetStatistics } from "./asset-statistics";
 import { buildGameStatistics } from "./game-statistics";
-import { prismaStatisticsRepository, type StatisticsRepository } from "./repository";
+import { prismaStatisticsRepository, type AssetRows, type StatisticsRepository } from "./repository";
 import { buildBuckets, chooseGranularity } from "./range";
 import { buildSubscriptionStatistics } from "./subscription-statistics";
 import type { DomainStatistics, StatisticsFilters, StatisticsReport } from "./types";
@@ -17,6 +17,25 @@ type ServiceDeps = {
   repository?: StatisticsRepository;
   now?: Date;
 };
+
+/** 将分布项中的分类/位置 ID 替换为可读名称 */
+function resolveAssetNames(domain: DomainStatistics, rows: AssetRows): DomainStatistics {
+  if (!rows.categoryNames && !rows.locationNames) return domain;
+  const categoryNames = rows.categoryNames ?? {};
+  const locationNames = rows.locationNames ?? {};
+  return {
+    ...domain,
+    distributions: domain.distributions.map((item) => {
+      if (item.key.startsWith("category-")) {
+        return { ...item, name: categoryNames[item.name] ?? item.name };
+      }
+      if (item.key.startsWith("location-")) {
+        return { ...item, name: locationNames[item.name] ?? item.name };
+      }
+      return item;
+    }),
+  };
+}
 
 function emptyDomain(message: string): DomainStatistics {
   return {
@@ -59,7 +78,7 @@ export async function getStatisticsReport(
     const [assets, subscriptions, games] = await Promise.all([
       safe(async () => {
         const rows = await repository.loadAssetRows();
-        return buildAssetStatistics({ ...rows, filters, buckets, now });
+        return resolveAssetNames(buildAssetStatistics({ ...rows, filters, buckets, now }), rows);
       }),
       safe(async () => {
         const rows = await repository.loadSubscriptionRows();
@@ -77,7 +96,7 @@ export async function getStatisticsReport(
   if (filters.scope === "assets") {
     domain = await safe(async () => {
       const rows = await repository.loadAssetRows();
-      return buildAssetStatistics({ ...rows, filters, buckets, now });
+      return resolveAssetNames(buildAssetStatistics({ ...rows, filters, buckets, now }), rows);
     });
   } else if (filters.scope === "subscriptions") {
     domain = await safe(async () => {

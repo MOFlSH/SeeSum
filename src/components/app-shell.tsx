@@ -14,7 +14,7 @@ const nav = [
   { href: "/subscriptions", label: "订阅服务", icon: "repeat-2" },
   { href: "/games", label: "游戏库", icon: "gamepad" },
   { href: "/reminders", label: "提醒中心", icon: "notification-3" },
-  { href: "/insights", label: "趋势分析", icon: "line-chart" },
+  { href: "/insights", label: "统计分析", icon: "line-chart" },
   { href: "/locations", label: "位置管理", icon: "map-pin-2" },
   { href: "/taxonomy", label: "分类与标签", icon: "price-tag-3" },
   { href: "/trash", label: "回收站", icon: "delete-bin-6" },

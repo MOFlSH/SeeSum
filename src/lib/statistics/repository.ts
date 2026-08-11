@@ -19,6 +19,8 @@ export type AssetRows = {
   assets: AssetStatisticRow[];
   addOns: AssetAddOnStatisticRow[];
   maintenance: AssetMaintenanceStatisticRow[];
+  categoryNames?: Record<string, string>;
+  locationNames?: Record<string, string>;
 };
 
 export type SubscriptionRows = {
@@ -40,7 +42,7 @@ export interface StatisticsRepository {
 
 /** 实物资产窄字段查询：排除订阅与软删除，只取统计字段 */
 async function loadAssetRows(): Promise<AssetRows> {
-  const [assets, addOns, maintenance] = await Promise.all([
+  const [assets, addOns, maintenance, categories, locations] = await Promise.all([
     prisma.asset.findMany({
       where: { deletedAt: null, isSubscription: false },
       select: {
@@ -77,8 +79,16 @@ async function loadAssetRows(): Promise<AssetRows> {
         includeInCost: true,
       },
     }),
+    prisma.category.findMany({ select: { id: true, name: true } }),
+    prisma.location.findMany({ select: { id: true, name: true } }),
   ]);
-  return { assets, addOns, maintenance };
+  return {
+    assets,
+    addOns,
+    maintenance,
+    categoryNames: Object.fromEntries(categories.map((c) => [c.id, c.name])),
+    locationNames: Object.fromEntries(locations.map((l) => [l.id, l.name])),
+  };
 }
 
 /** 订阅窄字段查询：isSubscription=true，并携带统计所需账单 */
