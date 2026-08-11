@@ -7,6 +7,7 @@ import { Icon } from "@/components/icon";
 import { CustomSelect } from "@/components/custom-select";
 import { Skeleton } from "@/components/skeleton";
 import { calculateGameMetrics, isPhysicalMedia } from "@/lib/game-cost";
+import { summarizeGames } from "@/lib/statistics/game-statistics";
 import { currency, dateText, gameMediaFormatLabel, gameStatusLabel } from "@/lib/format";
 import { abortRequest, isAbortError } from "@/lib/request-abort";
 import { proxiedCoverUrl } from "@/lib/cover-proxy";
@@ -110,30 +111,17 @@ export function GameManager() {
     };
   }, [debouncedSearch, filters.platform, filters.status, filters.mediaFormat]);
 
-  // 顶部统计
+  // 顶部统计：复用统计模块的加权口径（不自行逐游戏简单平均）
   const stats = useMemo(() => {
-    let totalInvested = 0;
-    let finishedCount = 0;
-    let backlogCount = 0;
-    let playingCount = 0;
-    let dailyCostSum = 0;
-
-    for (const game of games) {
-      const metrics = calculateGameMetrics(game);
-      totalInvested += metrics.totalInvested;
-      dailyCostSum += metrics.dailyCost;
-      if (game.status === "FINISHED" || game.status === "COMPLETED") finishedCount++;
-      if (game.status === "BACKLOG") backlogCount++;
-      if (game.status === "PLAYING") playingCount++;
-    }
-
+    const allAddOns = games.flatMap((game) => game.addOns ?? []);
+    const summary = summarizeGames(games, allAddOns);
     return {
-      totalCount: games.length,
-      totalInvested,
-      finishedCount,
-      backlogCount,
-      playingCount,
-      averageDailyCost: games.length > 0 ? dailyCostSum / games.length : null
+      totalCount: summary.totalCount,
+      totalInvested: summary.totalInvested,
+      finishedCount: summary.finishedCount,
+      backlogCount: summary.backlogCount,
+      playingCount: summary.playingCount,
+      averageHourlyCost: summary.averageHourlyCost
     };
   }, [games]);
 
@@ -186,8 +174,8 @@ export function GameManager() {
               <strong className="overview-bar-value">{stats.finishedCount} <span className="overview-bar-unit">款</span></strong>
             </div>
             <div className="overview-bar-stat-item">
-              <span className="overview-bar-label">平均日均成本</span>
-              <strong className="overview-bar-value">{stats.averageDailyCost !== null ? currency(stats.averageDailyCost) : "-"}</strong>
+              <span className="overview-bar-label">整体每小时成本</span>
+              <strong className="overview-bar-value">{stats.averageHourlyCost !== null ? currency(stats.averageHourlyCost) : "-"}</strong>
             </div>
           </div>
         </div>

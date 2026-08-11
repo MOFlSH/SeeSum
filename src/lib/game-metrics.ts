@@ -84,8 +84,8 @@ export async function getGameLibrarySummary(): Promise<GameLibrarySummary> {
   let playingCount = 0;
   let thisMonthAdded = 0;
   let thisMonthInvested = 0;
-  let hourlyCostSum = 0;
-  let hourlyCostCount = 0;
+  let hourlyCostNumerator = 0; // Σ 有游玩时长游戏的真实成本
+  let hourlyCostDenominator = 0; // Σ 对应游玩小时（加权口径）
 
   const platformMap = new Map<string, { count: number; invested: number }>();
   const statusMap = new Map<string, number>();
@@ -99,9 +99,9 @@ export async function getGameLibrarySummary(): Promise<GameLibrarySummary> {
     totalInvested += metrics.totalInvested;
     totalPlaytimeMinutes += game.playtimeMinutes ?? 0;
 
-    if (metrics.hourlyCost !== null) {
-      hourlyCostSum += metrics.hourlyCost;
-      hourlyCostCount++;
+    if (metrics.playtimeHours > 0) {
+      hourlyCostNumerator += metrics.realCost;
+      hourlyCostDenominator += metrics.playtimeHours;
     }
 
     if (game.status === "FINISHED" || game.status === "COMPLETED") finishedCount++;
@@ -125,7 +125,7 @@ export async function getGameLibrarySummary(): Promise<GameLibrarySummary> {
   }
 
   const totalPlaytimeHours = totalPlaytimeMinutes / 60;
-  const averageHourlyCost = hourlyCostCount > 0 ? hourlyCostSum / hourlyCostCount : null;
+  const averageHourlyCost = hourlyCostDenominator > 0 ? hourlyCostNumerator / hourlyCostDenominator : null;
 
   return {
     totalCount: games.length,
