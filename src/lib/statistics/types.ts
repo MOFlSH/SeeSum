@@ -68,6 +68,8 @@ export type DomainStatistics = {
   distributions: DistributionItem[];
   rankings: RankingItem[];
   quality: DataQualityIssue[];
+  /** 领域聚合失败时的可展示错误状态（不泄露内部细节） */
+  error?: string;
 };
 
 export type StatisticsReport = {

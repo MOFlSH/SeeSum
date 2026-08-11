@@ -90,6 +90,7 @@ model Asset {
   @@index([status])
   @@index([categoryId])
   @@index([updatedAt])
+  @@index([purchaseDate])
 }
 
 model Category {
@@ -168,6 +169,7 @@ model MaintenanceRecord {
   asset         Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
 
   @@index([assetId, date])
+  @@index([date])
 }
 
 model AddOn {
@@ -188,6 +190,7 @@ model AddOn {
   asset           Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
 
   @@index([assetId, createdAt])
+  @@index([purchaseDate])
 }
 
 model Attachment {
@@ -237,6 +240,7 @@ model SubscriptionBill {
 
   @@index([assetId, billDate])
   @@index([assetId, status])
+  @@index([status, billDate])
 }
 
 // ===== 游戏管理 =====
@@ -335,6 +339,7 @@ model GameAddOn {
   game            Game      @relation(fields: [gameId], references: [id], onDelete: Cascade)
 
   @@index([gameId, createdAt])
+  @@index([purchaseDate])
 }
 
 model GameExternalLink {
