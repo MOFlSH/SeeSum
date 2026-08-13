@@ -1,5 +1,5 @@
-import { GameManager } from "@/components/game-manager";
+import { GameLibraryShell } from "@/components/games/game-library-shell";
 
 export default function GamesPage() {
-  return <GameManager />;
+  return <GameLibraryShell />;
 }
