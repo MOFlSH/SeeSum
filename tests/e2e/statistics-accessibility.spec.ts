@@ -49,3 +49,19 @@ test.describe("统计页可访问性", () => {
     await expect(page.locator(".statistics-domain-card").first()).toBeVisible();
   });
 });
+
+test.describe("游戏时长口径全局清除", () => {
+  const pages = ["/", "/games", "/games/game-multi", "/insights?scope=games", "/timeline"];
+  const forbidden = ["游玩时长", "每小时成本", "时长最高", "值得保留", "后悔"];
+
+  for (const path of pages) {
+    test(`${path} 不出现时长 / 购买结论文案`, async ({ page }) => {
+      await page.goto(path);
+      await page.waitForLoadState("networkidle").catch(() => undefined);
+      const body = (await page.locator("body").textContent()) ?? "";
+      for (const word of forbidden) {
+        expect(body, `「${word}」不应出现在 ${path}`).not.toContain(word);
+      }
+    });
+  }
+});

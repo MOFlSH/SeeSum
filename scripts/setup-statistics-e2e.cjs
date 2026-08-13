@@ -26,7 +26,7 @@ if (fs.existsSync(target)) {
   } catch (e) {
     console.log("[setup-statistics-e2e] 数据库被占用，改为清空表数据重建");
     const db = new Database(target);
-    for (const table of ["GameAddOn", "Game", "SubscriptionBill", "AddOn", "MaintenanceRecord", "Asset", "Location", "Category"]) {
+    for (const table of ["GameAddOn", "GameOwnership", "GameWish", "GameExternalLink", "Game", "SubscriptionBill", "AddOn", "MaintenanceRecord", "Asset", "Location", "Category"]) {
       db.prepare(`DELETE FROM "${table}"`).run();
     }
     db.close();
@@ -117,17 +117,40 @@ const bills = [
 ];
 for (const bill of bills) insert("SubscriptionBill", bill);
 
-// 游戏
+// 游戏（档案 + 多持有版本，与 src/lib/statistics/test-fixtures.ts 口径一致）
+// 合计：累计投入 928 / 当前持有投入 628 / 历史真实成本 728（回收 200）
+const gameBase = { originalTitle: null, sortTitle: null, description: null, coverImage: null, heroImage: null, externalCoverUrl: null, imageSyncedAt: null, developer: null, publisher: null, releaseDate: null, notes: null, deletedAt: null, createdAt: iso("2026-01-01"), updatedAt: iso("2026-01-01") };
+
 const games = [
-  { id: "game-g1", title: "G1 数字游戏", originalTitle: null, sortTitle: null, description: null, coverImage: null, heroImage: null, externalCoverUrl: null, imageSyncedAt: null, platform: "Steam", store: "steam", mediaFormat: "Digital", status: "FINISHED", price: 120, currency: "CNY", purchaseDate: iso("2026-01-01"), purchaseChannel: null, orderNumber: null, region: null, soldDate: null, soldPrice: null, soldChannel: null, developer: null, publisher: null, releaseDate: null, genres: "RPG,Adventure", playtimeMinutes: 600, startedAt: null, finishedAt: iso("2026-02-20"), lastPlayedAt: null, rating: null, worthKeeping: null, notes: null, deletedAt: null, createdAt: iso("2026-01-01"), updatedAt: iso("2026-01-01") },
-  { id: "game-g2", title: "G2 实体游戏", originalTitle: null, sortTitle: null, description: null, coverImage: null, heroImage: null, externalCoverUrl: null, imageSyncedAt: null, platform: "Switch", store: "jd", mediaFormat: "Cartridge", status: "SOLD", price: 300, currency: "CNY", purchaseDate: iso("2026-01-15"), purchaseChannel: null, orderNumber: null, region: null, soldDate: iso("2026-03-01"), soldPrice: 200, soldChannel: null, developer: null, publisher: null, releaseDate: null, genres: "Action", playtimeMinutes: 300, startedAt: null, finishedAt: null, lastPlayedAt: null, rating: null, worthKeeping: null, notes: null, deletedAt: null, createdAt: iso("2026-01-15"), updatedAt: iso("2026-01-15") },
-  { id: "game-g3", title: "G3 零时长游戏", originalTitle: null, sortTitle: null, description: null, coverImage: null, heroImage: null, externalCoverUrl: null, imageSyncedAt: null, platform: "Steam", store: "steam", mediaFormat: "Digital", status: "BACKLOG", price: 60, currency: "CNY", purchaseDate: iso("2026-02-01"), purchaseChannel: null, orderNumber: null, region: null, soldDate: null, soldPrice: null, soldChannel: null, developer: null, publisher: null, releaseDate: null, genres: "Indie", playtimeMinutes: 0, startedAt: null, finishedAt: null, lastPlayedAt: null, rating: null, worthKeeping: null, notes: null, deletedAt: null, createdAt: iso("2026-02-01"), updatedAt: iso("2026-02-01") },
-  { id: "game-g4", title: "G4 愿望单", originalTitle: null, sortTitle: null, description: null, coverImage: null, heroImage: null, externalCoverUrl: null, imageSyncedAt: null, platform: "Steam", store: "steam", mediaFormat: "Digital", status: "WISHLIST", price: 200, currency: "CNY", purchaseDate: iso("2026-02-10"), purchaseChannel: null, orderNumber: null, region: null, soldDate: null, soldPrice: null, soldChannel: null, developer: null, publisher: null, releaseDate: null, genres: "Strategy", playtimeMinutes: 0, startedAt: null, finishedAt: null, lastPlayedAt: null, rating: null, worthKeeping: null, notes: null, deletedAt: null, createdAt: iso("2026-02-10"), updatedAt: iso("2026-02-10") },
+  { id: "game-multi", title: "G1 多版本游戏", genres: "RPG,Adventure", playStatus: "FINISHED", rating: 8.5, ...gameBase },
+  { id: "game-sold", title: "G2 已卖出游戏", genres: "Action", playStatus: "FINISHED", rating: 7, ...gameBase },
+  { id: "game-free", title: "G3 免费领取游戏", genres: "Indie", playStatus: "PLAYING", rating: null, ...gameBase },
+  { id: "game-sub", title: "G4 订阅游戏", genres: "Strategy", playStatus: "BACKLOG", rating: null, ...gameBase },
+  { id: "game-backlog", title: "G5 未评分游戏", genres: "Indie", playStatus: "BACKLOG", rating: null, ...gameBase },
+  { id: "game-rated", title: "G6 高分游戏", genres: "RPG", playStatus: "COMPLETED", rating: 9.5, ...gameBase },
+  { id: "game-wish", title: "G7 愿望单游戏", genres: "Simulation", playStatus: "BACKLOG", rating: null, ...gameBase },
 ];
 for (const game of games) insert("Game", game);
 
-insert("GameAddOn", { id: "dlc-g1-1", gameId: "game-g1", name: "G1 季票", type: "SeasonPass", amount: 30, purchaseDate: iso("2026-01-10"), purchaseChannel: null, orderNumber: null, includeInCost: true, description: null, attachment: null, createdAt: iso("2026-01-10"), updatedAt: iso("2026-01-10") });
-insert("GameAddOn", { id: "dlc-g2-1", gameId: "game-g2", name: "G2 扩展包", type: "Expansion", amount: 50, purchaseDate: iso("2026-01-20"), purchaseChannel: null, orderNumber: null, includeInCost: true, description: null, attachment: null, createdAt: iso("2026-01-20"), updatedAt: iso("2026-01-20") });
+// 持有版本（ownershipStatus 全大写：ACTIVE / SOLD）
+const ownershipBase = { editionName: null, region: null, store: null, purchaseChannel: null, orderNumber: null, originalPrice: null, originalCurrency: null, soldOriginalPrice: null, soldOriginalCurrency: null, soldChannel: null, wishTargetPriceSnapshot: null, wishTargetCurrencySnapshot: null, deletedAt: null, createdAt: iso("2026-01-01"), updatedAt: iso("2026-01-01") };
+const ownerships = [
+  { id: "own-multi-steam", gameId: "game-multi", platform: "Steam", mediaFormat: "DIGITAL", acquisitionType: "PURCHASED", ownershipStatus: "ACTIVE", originalPrice: 68, originalCurrency: "CNY", paidAmountCny: 68, purchaseDate: iso("2026-01-10"), ...ownershipBase },
+  { id: "own-multi-switch", gameId: "game-multi", platform: "Switch", mediaFormat: "CARTRIDGE", acquisitionType: "PURCHASED", ownershipStatus: "ACTIVE", originalPrice: 380, originalCurrency: "CNY", paidAmountCny: 350, purchaseDate: iso("2026-02-10"), ...ownershipBase },
+  { id: "own-sold", gameId: "game-sold", platform: "Switch", mediaFormat: "CARTRIDGE", acquisitionType: "PURCHASED", ownershipStatus: "SOLD", originalPrice: 300, originalCurrency: "CNY", paidAmountCny: 300, purchaseDate: iso("2026-01-15"), soldAmountCny: 200, soldDate: iso("2026-03-10"), soldChannel: "闲鱼", ...ownershipBase },
+  { id: "own-free", gameId: "game-free", platform: "Steam", mediaFormat: "DIGITAL", acquisitionType: "FREE_CLAIM", ownershipStatus: "ACTIVE", paidAmountCny: 0, purchaseDate: iso("2026-02-01"), ...ownershipBase },
+  { id: "own-sub", gameId: "game-sub", platform: "PS5", mediaFormat: "DIGITAL", acquisitionType: "SUBSCRIPTION", ownershipStatus: "ACTIVE", paidAmountCny: 0, purchaseDate: iso("2026-03-01"), ...ownershipBase },
+  { id: "own-backlog", gameId: "game-backlog", platform: "Steam", mediaFormat: "DIGITAL", acquisitionType: "PURCHASED", ownershipStatus: "ACTIVE", originalPrice: 60, originalCurrency: "CNY", paidAmountCny: 60, purchaseDate: iso("2026-02-20"), ...ownershipBase },
+  { id: "own-rated", gameId: "game-rated", platform: "Steam", mediaFormat: "DIGITAL", acquisitionType: "PURCHASED", ownershipStatus: "ACTIVE", originalPrice: 120, originalCurrency: "CNY", paidAmountCny: 120, purchaseDate: iso("2026-01-20"), ...ownershipBase },
+];
+for (const ownership of ownerships) insert("GameOwnership", ownership);
+
+// 追加消费（挂在持有版本下）
+const addOnBase = { originalAmount: null, originalCurrency: null, purchaseChannel: null, orderNumber: null, description: null, attachment: null, deletedAt: null, createdAt: iso("2026-01-01"), updatedAt: iso("2026-01-01") };
+insert("GameAddOn", { id: "dlc-free-1", ownershipId: "own-free", name: "G3 付费 DLC", type: "DLC", originalAmount: 30, originalCurrency: "CNY", paidAmountCny: 30, purchaseDate: iso("2026-02-15"), includeInCost: true, ...addOnBase });
+
+// 愿望单（独立于持有版本）
+insert("GameWish", { id: "wish-1", gameId: "game-wish", desiredPlatform: "Switch", priority: "HIGH", targetPrice: 350, targetCurrency: "CNY", notes: null, createdAt: iso("2026-03-05"), updatedAt: iso("2026-03-05") });
 
 db.close();
 console.log("[setup-statistics-e2e] 已重建 data/seesum-e2e.db 并写入统计 fixture");
