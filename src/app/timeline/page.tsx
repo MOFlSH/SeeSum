@@ -1,11 +1,11 @@
 import Link from "next/link";
 import type { AssetStatus } from "@prisma/client";
-import type { GameStatus } from "@/lib/types";
+import type { GamePlayStatus } from "@/lib/games/types";
 import { AssetCover } from "@/components/asset-cover";
 import { Icon } from "@/components/icon";
 import { TimelineFilterToolbar } from "@/components/timeline-filter-toolbar";
 import { prisma } from "@/lib/prisma";
-import { currency, dailyCost, dateText, daysBetween, gameStatusLabel, statusLabel } from "@/lib/format";
+import { currency, dailyCost, dateText, daysBetween, gamePlayStatusLabel, statusLabel } from "@/lib/format";
 import {
   buildAssetTimelineEvents,
   buildGameTimelineEvents,
@@ -19,7 +19,7 @@ import {
   type TimelineEvent
 } from "@/lib/timeline";
 
-const GAME_STATUSES: GameStatus[] = ["WISHLIST", "BACKLOG", "PLAYING", "FINISHED", "COMPLETED", "PAUSED", "DROPPED", "ARCHIVED", "SOLD"];
+const GAME_PLAY_STATUSES: GamePlayStatus[] = ["BACKLOG", "PLAYING", "FINISHED", "COMPLETED", "PAUSED", "DROPPED", "ARCHIVED"];
 
 type TimelineSearchParams = {
   start?: string;
@@ -33,17 +33,16 @@ type TimelineSearchParams = {
   gameStatus?: string;
 };
 
-const eventTypes: Array<TimelineEventType | "all"> = ["all", "purchase", "sold", "retired", "lost", "acquired", "started", "finished", "gameSold"];
+const eventTypes: Array<TimelineEventType | "all"> = ["all", "purchase", "sold", "retired", "lost", "gameAcquired", "gameAddOnPurchased", "gameRecovered"];
 const assetStatuses = ["ACTIVE", "SOLD", "RETIRED", "LOST"] as const;
 const eventClassName: Record<TimelineEventType, string> = {
   purchase: "purchase",
   sold: "sold",
   retired: "retired",
   lost: "lost",
-  acquired: "acquired",
-  started: "started",
-  finished: "finished",
-  gameSold: "gameSold"
+  gameAcquired: "gameAcquired",
+  gameAddOnPurchased: "gameAddOnPurchased",
+  gameRecovered: "gameRecovered"
 };
 
 function firstParam(value?: string | string[]) {
@@ -134,31 +133,40 @@ export default async function TimelinePage({
     prisma.game.findMany({
       where: {
         deletedAt: null,
-        ...(selectedPlatform !== "all" ? { platform: selectedPlatform } : {}),
-        ...(selectedGameStatus !== "all" && GAME_STATUSES.includes(selectedGameStatus as GameStatus) ? { status: selectedGameStatus as GameStatus } : {}),
+        ...(selectedGameStatus !== "all" && GAME_PLAY_STATUSES.includes(selectedGameStatus as GamePlayStatus) ? { playStatus: selectedGameStatus as GamePlayStatus } : {}),
+        ...(selectedPlatform !== "all" ? { ownerships: { some: { deletedAt: null, platform: selectedPlatform } } } : {}),
         ...(search ? { title: { contains: search } } : {})
       },
       select: {
         id: true,
         title: true,
-        status: true,
-        price: true,
-        purchaseDate: true,
-        soldDate: true,
-        soldPrice: true,
-        startedAt: true,
-        finishedAt: true,
-        platform: true,
-        coverImage: true
+        playStatus: true,
+        coverImage: true,
+        ownerships: {
+          where: { deletedAt: null },
+          select: {
+            id: true,
+            platform: true,
+            paidAmountCny: true,
+            purchaseDate: true,
+            soldAmountCny: true,
+            soldDate: true,
+            ownershipStatus: true,
+            addOns: {
+              where: { deletedAt: null },
+              select: { id: true, name: true, paidAmountCny: true, purchaseDate: true }
+            }
+          }
+        }
       },
-      orderBy: [{ purchaseDate: "desc" }, { createdAt: "desc" }]
+      orderBy: { updatedAt: "desc" }
     }),
     prisma.category.findMany({
       where: { isEnabled: true },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       select: { id: true, name: true }
     }),
-    prisma.game.findMany({
+    prisma.gameOwnership.findMany({
       where: { deletedAt: null },
       select: { platform: true },
       distinct: ["platform"]
@@ -166,7 +174,25 @@ export default async function TimelinePage({
   ]);
 
   const assetEvents = buildAssetTimelineEvents(assets).map((e) => ({ ...e, source: "asset" as const }));
-  const gameEvents = buildGameTimelineEvents(games);
+  const timelineGames = games.map((g) => ({
+    id: g.id,
+    title: g.title,
+    playStatus: g.playStatus,
+    coverImage: g.coverImage,
+    ownerships: g.ownerships.map((o) => ({
+      id: o.id,
+      platform: o.platform,
+      paidAmountCny: o.paidAmountCny,
+      purchaseDate: o.purchaseDate,
+      soldAmountCny: o.soldAmountCny,
+      soldDate: o.soldDate,
+      ownershipStatus: o.ownershipStatus
+    })),
+    addOns: g.ownerships.flatMap((o) =>
+      (o.addOns ?? []).map((a) => ({ id: a.id, name: a.name, paidAmountCny: a.paidAmountCny, purchaseDate: a.purchaseDate }))
+    )
+  }));
+  const gameEvents = buildGameTimelineEvents(timelineGames);
 
   const allEvents: UnifiedTimelineEvent[] = [...assetEvents, ...gameEvents].filter((event) => {
     if (selectedType !== "all" && event.type !== selectedType) return false;
@@ -220,9 +246,6 @@ export default async function TimelinePage({
                     if (event.source === "game") {
                       const gameEvent = event as GameTimelineEvent;
                       const game = gameEvent.game;
-                      const usedDays = game.purchaseDate
-                        ? daysBetween(game.purchaseDate, gameEvent.type === "gameSold" && game.soldDate ? new Date(game.soldDate) : new Date())
-                        : 0;
                       return (
                         <Link className={`timeline-event-card ${eventClassName[gameEvent.type]}`} href={`/games/${game.id}`} key={gameEvent.id}>
                           <div className={`game-card-cover timeline-game-cover`}>
@@ -240,14 +263,12 @@ export default async function TimelinePage({
                               <strong>{game.title}</strong>
                             </div>
                             <div className="timeline-event-meta">
-                              <span className="timeline-game-platform">{game.platform}</span>
-                              <span>{gameStatusLabel[game.status] ?? game.status}</span>
+                              {gameEvent.platform && <span className="timeline-game-platform">{gameEvent.platform}</span>}
+                              <span>{gamePlayStatusLabel[game.playStatus] ?? game.playStatus}</span>
                             </div>
                           </div>
                           <div className="timeline-event-stats">
-                            <span><em>日均成本</em><strong>{currency(gameDailyCost(game))} / 天</strong></span>
-                            <span><em>{gameEvent.type === "gameSold" ? "卖出价格" : "购买价格"}</em><strong>{currency(gameEvent.type === "gameSold" ? (game.soldPrice ?? 0) : game.price)}</strong></span>
-                            <span><em>已使用</em><strong>{usedDays} 天</strong></span>
+                            <span><em>金额</em><strong>{currency(gameEvent.amount)}</strong></span>
                           </div>
                         </Link>
                       );

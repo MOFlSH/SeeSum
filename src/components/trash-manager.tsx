@@ -6,9 +6,23 @@ import { AssetCover } from "@/components/asset-cover";
 import { CustomSelect } from "@/components/custom-select";
 import { Icon } from "@/components/icon";
 import { Skeleton } from "@/components/skeleton";
-import { currency, dateText, statusLabel } from "@/lib/format";
+import { currency, dateText, gamePlayStatusLabel, statusLabel } from "@/lib/format";
 import { trashEmptyState, trashToolbarState } from "@/lib/trash-ui";
+import { proxiedCoverUrl } from "@/lib/cover-proxy";
 import type { Category, TrashAssetRow } from "@/lib/types";
+
+type TrashGameRow = {
+  id: string;
+  title: string;
+  playStatus: string;
+  deletedAt: string;
+  coverImage: string | null;
+};
+
+type TrashResponse = {
+  assets: TrashAssetRow[];
+  games: TrashGameRow[];
+};
 
 type MetaResponse = {
   categories: Category[];
@@ -60,6 +74,7 @@ function confirmContent(state: ConfirmState) {
 
 export function TrashManager() {
   const [rows, setRows] = useState<TrashAssetRow[]>([]);
+  const [games, setGames] = useState<TrashGameRow[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -88,8 +103,9 @@ export function TrashManager() {
     setLoading(true);
     const query = new URLSearchParams({ search: debouncedSearch, categoryId, sort });
     const response = await fetch(`/api/trash?${query.toString()}`);
-    const data: TrashAssetRow[] = await response.json();
-    setRows(data);
+    const data: TrashResponse = await response.json();
+    setRows(data.assets);
+    setGames(data.games);
     setLoading(false);
   }
 
@@ -133,6 +149,30 @@ export function TrashManager() {
       await fetch(`/api/trash/${id}`, { method: "DELETE" });
       setSelectedIds((current) => current.filter((item) => item !== id));
       setConfirmState(null);
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function restoreGame(gameId: string) {
+    setBusy(true);
+    try {
+      await fetch("/api/trash/restore", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ids: [gameId], type: "game" })
+      });
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteGame(gameId: string) {
+    setBusy(true);
+    try {
+      await fetch(`/api/trash/${gameId}?type=game`, { method: "DELETE" });
       await load();
     } finally {
       setBusy(false);
@@ -322,6 +362,40 @@ export function TrashManager() {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+
+      {games.length > 0 && (
+        <div className="card trash-game-section">
+          <div className="trash-section-head">
+            <h2>游戏档案（{games.length}）</h2>
+            <p>已移入回收站的游戏档案；恢复后回到游戏库，永久删除将级联清理持有版本、愿望与追加消费。</p>
+          </div>
+          <div className="trash-game-list">
+            {games.map((game) => (
+              <div className="trash-game-row" key={game.id}>
+                <div className="trash-game-copy">
+                  {game.coverImage && (
+                    <img className="trash-game-cover" src={proxiedCoverUrl(game.coverImage) ?? undefined} alt={game.title} />
+                  )}
+                  <div className="trash-game-title-row">
+                    <strong>{game.title}</strong>
+                    <span className="pill">{gamePlayStatusLabel[game.playStatus] ?? game.playStatus}</span>
+                  </div>
+                  <div className="trash-game-meta">删除于 {dateText(game.deletedAt)}</div>
+                </div>
+                <div className="trash-row-actions">
+                  <button className="btn secondary trash-row-btn" disabled={busy} onClick={() => restoreGame(game.id)} type="button">
+                    <Icon name="refresh" size={14} />恢复
+                  </button>
+                  <button className="btn danger-ghost trash-row-btn" disabled={busy} onClick={() => deleteGame(game.id)} type="button">
+                    <Icon name="delete-bin-6" size={14} />永久删除
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

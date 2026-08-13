@@ -25,7 +25,7 @@ const quickCommands: Command[] = [
   { id: "new-subscription", label: "新增订阅", hint: "记录新的服务订阅", href: "/subscriptions?new=1", icon: "repeat-2", group: "快捷操作" },
   { id: "assets", label: "所有资产", hint: "浏览、筛选与管理资产", href: "/assets", icon: "box-3", group: "页面" },
   { id: "subscriptions", label: "订阅服务", hint: "查看续费与周期支出", href: "/subscriptions", icon: "repeat-2", group: "页面" },
-  { id: "games", label: "游戏库", hint: "管理游戏与游玩记录", href: "/games", icon: "gamepad", group: "页面" },
+  { id: "games", label: "游戏库", hint: "管理游戏版本与消费记录", href: "/games", icon: "gamepad", group: "页面" },
   { id: "insights", label: "统计分析", hint: "统一查看实物、订阅与游戏统计", href: "/insights", icon: "line-chart", group: "页面" },
   { id: "reminders", label: "提醒中心", hint: "处理续费、保修与自定义提醒", href: "/reminders", icon: "notification-3", group: "页面" },
   { id: "settings", label: "设置", hint: "主题、币种与集成设置", href: "/settings", icon: "settings-4", group: "页面" }

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { CustomSelect } from "@/components/custom-select";
 import { Icon } from "@/components/icon";
 import { timelineEventTypeLabel, type TimelineEventType, type TimelineSort } from "@/lib/timeline";
-import { gameStatusLabel } from "@/lib/format";
+import { gamePlayStatusLabel } from "@/lib/format";
 
 type TimelineCategoryOption = {
   id: string;
@@ -26,7 +26,7 @@ type TimelineFilterToolbarProps = {
   platforms: string[];
 };
 
-const eventTypes: Array<TimelineEventType | "all"> = ["all", "purchase", "sold", "retired", "lost", "acquired", "started", "finished", "gameSold"];
+const eventTypes: Array<TimelineEventType | "all"> = ["all", "purchase", "sold", "retired", "lost", "gameAcquired", "gameAddOnPurchased", "gameRecovered"];
 const assetStatusOptions = [
   { value: "all", label: "全部状态" },
   { value: "ACTIVE", label: "服役中" },
@@ -36,15 +36,13 @@ const assetStatusOptions = [
 ];
 const gameStatusOptions = [
   { value: "all", label: "全部游戏状态" },
-  { value: "WISHLIST", label: gameStatusLabel.WISHLIST },
-  { value: "BACKLOG", label: gameStatusLabel.BACKLOG },
-  { value: "PLAYING", label: gameStatusLabel.PLAYING },
-  { value: "FINISHED", label: gameStatusLabel.FINISHED },
-  { value: "COMPLETED", label: gameStatusLabel.COMPLETED },
-  { value: "PAUSED", label: gameStatusLabel.PAUSED },
-  { value: "DROPPED", label: gameStatusLabel.DROPPED },
-  { value: "ARCHIVED", label: gameStatusLabel.ARCHIVED },
-  { value: "SOLD", label: gameStatusLabel.SOLD }
+  { value: "BACKLOG", label: gamePlayStatusLabel.BACKLOG },
+  { value: "PLAYING", label: gamePlayStatusLabel.PLAYING },
+  { value: "FINISHED", label: gamePlayStatusLabel.FINISHED },
+  { value: "COMPLETED", label: gamePlayStatusLabel.COMPLETED },
+  { value: "PAUSED", label: gamePlayStatusLabel.PAUSED },
+  { value: "DROPPED", label: gamePlayStatusLabel.DROPPED },
+  { value: "ARCHIVED", label: gamePlayStatusLabel.ARCHIVED }
 ];
 
 export function TimelineFilterToolbar({

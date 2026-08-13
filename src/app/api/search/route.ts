@@ -31,9 +31,26 @@ export async function GET(request: Request) {
       },
       orderBy: { updatedAt: "desc" },
       take: 4,
-      select: { id: true, title: true, platform: true, status: true }
+      select: {
+        id: true,
+        title: true,
+        playStatus: true,
+        ownerships: {
+          where: { deletedAt: null, ownershipStatus: "ACTIVE" },
+          select: { platform: true },
+          distinct: ["platform"]
+        }
+      }
     })
   ]);
 
-  return NextResponse.json({ assets, games });
+  return NextResponse.json({
+    assets,
+    games: games.map((game) => ({
+      id: game.id,
+      title: game.title,
+      playStatus: game.playStatus,
+      platforms: [...new Set(game.ownerships.map((o) => o.platform))]
+    }))
+  });
 }

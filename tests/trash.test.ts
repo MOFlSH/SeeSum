@@ -66,3 +66,26 @@ test("trash empty state copy matches confirmed product wording", () => {
     description: "删除的资产会暂存在这里，你可以在需要时恢复它们。"
   });
 });
+
+import { resolveGameUploadDir, removeGameUploadDir } from "../src/lib/trash";
+
+test("resolveGameUploadDir stays inside uploads/games", () => {
+  const result = resolveGameUploadDir("game-123");
+  assert.ok(result);
+  assert.equal(result, path.resolve(process.cwd(), "uploads", "games", "game-123"));
+});
+
+test("resolveGameUploadDir rejects traversal-like ids", () => {
+  assert.equal(resolveGameUploadDir("../escape"), null);
+});
+
+test("removeGameUploadDir deletes the catalog cover directory safely", async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), "seesum-trash-game-"));
+  const gameDir = path.join(tmp, "uploads", "games", "game-456");
+  await mkdir(gameDir, { recursive: true });
+  await writeFile(path.join(gameDir, "cover.png"), "fake");
+
+  await removeGameUploadDir("game-456", path.join(tmp, "uploads", "games"));
+
+  await assert.rejects(() => access(path.join(tmp, "uploads", "games", "game-456")));
+});

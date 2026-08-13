@@ -1,4 +1,4 @@
-export type TimelineEventType = "purchase" | "sold" | "retired" | "lost" | "acquired" | "started" | "finished" | "gameSold";
+export type TimelineEventType = "purchase" | "sold" | "retired" | "lost" | "gameAcquired" | "gameAddOnPurchased" | "gameRecovered";
 export type TimelineSort = "desc" | "asc";
 
 export type TimelineAssetInput = {
@@ -18,18 +18,30 @@ export type TimelineAssetInput = {
   notes?: string | null;
 };
 
+export type GameTimelineOwnershipInput = {
+  id: string;
+  platform: string;
+  paidAmountCny: number | null;
+  purchaseDate?: Date | string | null;
+  soldAmountCny: number | null;
+  soldDate?: Date | string | null;
+  ownershipStatus: string;
+};
+
+export type GameTimelineAddOnInput = {
+  id: string;
+  name: string;
+  paidAmountCny: number;
+  purchaseDate?: Date | string | null;
+};
+
 export type GameTimelineInput = {
   id: string;
   title: string;
-  status: string;
-  price: number;
-  purchaseDate?: Date | string | null;
-  soldDate?: Date | string | null;
-  soldPrice?: number | null;
-  startedAt?: Date | string | null;
-  finishedAt?: Date | string | null;
-  platform: string;
+  playStatus: string;
   coverImage?: string | null;
+  ownerships: GameTimelineOwnershipInput[];
+  addOns: GameTimelineAddOnInput[];
 };
 
 export type TimelineSource = "asset" | "game";
@@ -50,6 +62,8 @@ export type GameTimelineEvent = {
   label: string;
   date: Date | null;
   dateKey: string | null;
+  amount: number;
+  platform: string | null;
   game: GameTimelineInput;
   source: TimelineSource;
 };
@@ -77,14 +91,6 @@ const terminalEvents: Array<{
   { status: "SOLD", type: "sold", label: "卖出", dateField: "soldDate" },
   { status: "RETIRED", type: "retired", label: "退役", dateField: "retiredDate" },
   { status: "LOST", type: "lost", label: "丢失", dateField: "lostDate" }
-];
-
-const gameTerminalEvents: Array<{
-  status: string;
-  type: TimelineEventType;
-  label: string;
-}> = [
-  { status: "SOLD", type: "gameSold", label: "卖出回血" }
 ];
 
 export function toDateKey(value?: Date | string | null) {
@@ -192,61 +198,66 @@ export function timelineAmountMetric<TAsset extends TimelineAssetInput>(event: T
   };
 }
 
+/**
+ * 游戏时间线：从持有版本与追加消费构建事件（PRD 9.6）。
+ * - 每个持有版本的 purchaseDate -> gameAcquired（金额 paidAmountCny）；
+ * - 每个追加消费的 purchaseDate -> gameAddOnPurchased（金额 paidAmountCny）；
+ * - 每个 SOLD 持有版本的 soldDate -> gameRecovered（金额 soldAmountCny）。
+ * 愿望单新增、优先级调整、目标价变更与游玩状态变化不产生事件。
+ */
 export function buildGameTimelineEvents(games: GameTimelineInput[]) {
   const events: GameTimelineEvent[] = [];
 
   for (const game of games) {
-    const purchaseDateKey = toDateKey(game.purchaseDate);
-    if (purchaseDateKey) {
-      events.push({
-        id: `${game.id}:acquired`,
-        type: "acquired",
-        label: "购入游戏",
-        date: dateFromKey(purchaseDateKey),
-        dateKey: purchaseDateKey,
-        game,
-        source: "game"
-      });
+    for (const ownership of game.ownerships) {
+      const purchaseDateKey = toDateKey(ownership.purchaseDate);
+      if (purchaseDateKey) {
+        events.push({
+          id: `${ownership.id}:gameAcquired`,
+          type: "gameAcquired",
+          label: "购入版本",
+          date: dateFromKey(purchaseDateKey),
+          dateKey: purchaseDateKey,
+          amount: ownership.paidAmountCny ?? 0,
+          platform: ownership.platform,
+          game,
+          source: "game"
+        });
+      }
+
+      if (ownership.ownershipStatus === "SOLD") {
+        const soldDateKey = toDateKey(ownership.soldDate);
+        if (soldDateKey) {
+          events.push({
+            id: `${ownership.id}:gameRecovered`,
+            type: "gameRecovered",
+            label: "卖出回收",
+            date: dateFromKey(soldDateKey),
+            dateKey: soldDateKey,
+            amount: ownership.soldAmountCny ?? 0,
+            platform: ownership.platform,
+            game,
+            source: "game"
+          });
+        }
+      }
     }
 
-    const startedDateKey = toDateKey(game.startedAt);
-    if (startedDateKey) {
-      events.push({
-        id: `${game.id}:started`,
-        type: "started",
-        label: "开始游玩",
-        date: dateFromKey(startedDateKey),
-        dateKey: startedDateKey,
-        game,
-        source: "game"
-      });
-    }
-
-    const finishedDateKey = toDateKey(game.finishedAt);
-    if (finishedDateKey) {
-      events.push({
-        id: `${game.id}:finished`,
-        type: "finished",
-        label: "通关",
-        date: dateFromKey(finishedDateKey),
-        dateKey: finishedDateKey,
-        game,
-        source: "game"
-      });
-    }
-
-    const terminal = gameTerminalEvents.find((item) => item.status === game.status);
-    if (terminal) {
-      const dateKey = toDateKey(game.soldDate);
-      events.push({
-        id: `${game.id}:gameSold`,
-        type: terminal.type,
-        label: terminal.label,
-        date: dateFromKey(dateKey),
-        dateKey,
-        game,
-        source: "game"
-      });
+    for (const addOn of game.addOns) {
+      const dateKey = toDateKey(addOn.purchaseDate);
+      if (dateKey) {
+        events.push({
+          id: `${addOn.id}:gameAddOnPurchased`,
+          type: "gameAddOnPurchased",
+          label: `追加消费：${addOn.name}`,
+          date: dateFromKey(dateKey),
+          dateKey: dateKey,
+          amount: addOn.paidAmountCny,
+          platform: null,
+          game,
+          source: "game"
+        });
+      }
     }
   }
 
@@ -287,10 +298,9 @@ export function timelineEventTypeLabel(type: TimelineEventType | "all") {
     sold: "卖出",
     retired: "退役",
     lost: "丢失",
-    acquired: "购入游戏",
-    started: "开始游玩",
-    finished: "通关",
-    gameSold: "卖出回血"
+    gameAcquired: "购入版本",
+    gameAddOnPurchased: "追加消费",
+    gameRecovered: "卖出回收"
   };
   return labels[type];
 }
