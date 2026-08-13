@@ -23,6 +23,7 @@ import { abortRequest, isAbortError } from "@/lib/request-abort";
 import type { GameDTO } from "@/lib/games/types";
 
 const GameCatalogDrawer = dynamic(() => import("@/components/games/game-catalog-drawer").then((m) => m.GameCatalogDrawer), { loading: () => null });
+const GameImportDrawer = dynamic(() => import("@/components/games/game-import-drawer").then((m) => m.GameImportDrawer), { loading: () => null });
 const GameOwnershipDrawer = dynamic(() => import("@/components/games/game-ownership-drawer").then((m) => m.GameOwnershipDrawer), { loading: () => null });
 const GameWishDrawer = dynamic(() => import("@/components/games/game-wish-drawer").then((m) => m.GameWishDrawer), { loading: () => null });
 
@@ -108,6 +109,7 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
   const [loading, setLoading] = useState(true);
   const [debouncedSearch, setDebouncedSearch] = useState(state.search);
   const [catalogOpen, setCatalogOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [editingGame, setEditingGame] = useState<GameDTO | null>(null);
   const [ownershipGame, setOwnershipGame] = useState<GameDTO | null>(null);
   const [ownershipAcquire, setOwnershipAcquire] = useState(false);
@@ -201,6 +203,9 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
             ))}
           </div>
           <div className="game-library-head-actions">
+            <button className="btn small" type="button" onClick={() => setImportOpen(true)}>
+              <Icon name="search-line" size="tag" />搜索导入
+            </button>
             <button className="btn small" type="button" onClick={() => { setEditingGame(null); setCatalogOpen(true); }}>
               <Icon name="add-line" size="tag" />新增游戏
             </button>
@@ -285,6 +290,9 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
           onClose={() => setCatalogOpen(false)}
           onSaved={showToast}
         />
+      )}
+      {importOpen && (
+        <GameImportDrawer onClose={() => setImportOpen(false)} onSaved={showToast} />
       )}
       {ownershipGame && (
         <GameOwnershipDrawer
