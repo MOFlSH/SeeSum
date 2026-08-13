@@ -313,3 +313,35 @@ export function StatisticsPieChart({
     </ResponsiveContainer>
   );
 }
+
+
+/** 游戏现金流分组柱状图：购入 / 追加消费 / 回收 / 净支出，使用语义分类色 */
+export function CashFlowBarChart({
+  data,
+  height = 280,
+}: {
+  data: { name: string; purchase: number; addon: number; recovery: number; net: number }[];
+  height?: number;
+}) {
+  const legendColors: Record<string, string> = {
+    purchase: "var(--chart-category-1)",
+    addon: "var(--chart-category-2)",
+    recovery: "var(--chart-category-3)",
+    net: "var(--chart-category-4)",
+  };
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      <BarChart data={data} margin={{ top: 12, right: 12, left: 18, bottom: 0 }}>
+        <CartesianGrid stroke={gridStroke} strokeDasharray="5 9" vertical={false} />
+        <XAxis dataKey="name" tickLine={false} axisLine={false} tick={axisTick} minTickGap={32} />
+        <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={(value) => compactNumber(Number(value))} width={64} />
+        <Tooltip contentStyle={tooltipStyle} itemStyle={tooltipTextStyle} labelStyle={tooltipLabelStyle} wrapperStyle={tooltipWrapperStyle} formatter={currencyTooltip} />
+        <Legend iconType="circle" wrapperStyle={{ color: "var(--muted)", fontSize: 12 }} />
+        <Bar dataKey="purchase" name="购入" fill={legendColors.purchase} radius={[4, 4, 0, 0]} />
+        <Bar dataKey="addon" name="追加消费" fill={legendColors.addon} radius={[4, 4, 0, 0]} />
+        <Bar dataKey="recovery" name="回收" fill={legendColors.recovery} radius={[4, 4, 0, 0]} />
+        <Bar dataKey="net" name="净支出" fill={legendColors.net} radius={[4, 4, 0, 0]} />
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}

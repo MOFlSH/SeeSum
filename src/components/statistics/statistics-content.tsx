@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import {
+  CashFlowBarChart,
   StatisticsAreaChart,
   StatisticsBarChart,
   StatisticsPieChart,
@@ -150,15 +151,37 @@ function GamesDomain({ domain }: { domain: DomainStatistics }) {
     <>
       <StatisticsKpiGrid metrics={domain.metrics} />
       <StatisticsDataQuality issues={domain.quality} />
-      <StatisticsChartCard title="游戏与追加内容新增投入" note="按购买日期" empty={(domain.trends["new-invested"] ?? []).length === 0}>
-        <StatisticsBarChart data={toChartData(domain.trends["new-invested"])} unit="currency" name="新增投入" />
+      <StatisticsChartCard title="游戏现金流" note="购入 / 追加消费 / 回收 / 净支出" empty={(domain.trends["cash-flow"] ?? []).length === 0}>
+        <CashFlowBarChart data={(domain.trends["cash-flow"] ?? []).map((point) => ({
+          name: point.label,
+          purchase: point.values["purchase"] ?? 0,
+          addon: point.values["addon"] ?? 0,
+          recovery: point.values["recovery"] ?? 0,
+          net: point.values["net"] ?? 0,
+        }))} />
       </StatisticsChartCard>
       <div className="statistics-grid-2">
-        <StatisticsChartCard title="平台分布" note="按投入">
-          <DistributionPie distributions={domain.distributions} prefix="platform-invested-" unit="currency" />
+        <StatisticsChartCard title="平台分布" note="按当前版本数 / 累计投入">
+          <DistributionPie distributions={domain.distributions} prefix="platform-count-" unit="count" />
         </StatisticsChartCard>
-        <StatisticsChartCard title="状态分布" note="按数量">
-          <DistributionPie distributions={domain.distributions} prefix="status-" unit="count" />
+        <StatisticsChartCard title="载体分布" note="按当前版本数 / 累计投入">
+          <DistributionPie distributions={domain.distributions} prefix="media-count-" unit="count" />
+        </StatisticsChartCard>
+      </div>
+      <div className="statistics-grid-2">
+        <StatisticsChartCard title="获得方式分布" note="按版本数">
+          <DistributionPie distributions={domain.distributions} prefix="acquisition-count-" unit="count" />
+        </StatisticsChartCard>
+        <StatisticsChartCard title="游玩状态分布" note="按游戏档案数">
+          <DistributionPie distributions={domain.distributions} prefix="play-status-" unit="count" />
+        </StatisticsChartCard>
+      </div>
+      <div className="statistics-grid-2">
+        <StatisticsChartCard title="评分区间分布" note="按档案数 / 累计投入">
+          <DistributionPie distributions={domain.distributions} prefix="rating-band-count-" unit="count" />
+        </StatisticsChartCard>
+        <StatisticsChartCard title="类型分布" note="按档案数（多类型会重复计入）">
+          <DistributionPie distributions={domain.distributions} prefix="genre-count-" unit="count" />
         </StatisticsChartCard>
       </div>
       <div className="statistics-grid-2">
@@ -205,9 +228,9 @@ function OverviewDomain({ report }: { report: StatisticsReport }) {
       primary: pick(overview.games, "total-invested"),
       secondary: pick(overview.games, "real-cost"),
       rows: [
-        { label: "期间新增投入", value: pick(overview.games, "period-new-invested")?.value ?? null, unit: "currency" },
-        { label: "已拥有游戏数", value: pick(overview.games, "owned-count")?.value ?? null, unit: "count" },
-        { label: "整体每小时成本", value: pick(overview.games, "overall-hourly-cost")?.value ?? null, unit: "currency-per-hour" },
+        { label: "期间净支出", value: pick(overview.games, "period-net-spend")?.value ?? null, unit: "currency" },
+        { label: "当前收藏数", value: pick(overview.games, "current-collection-count")?.value ?? null, unit: "count" },
+        { label: "当前持有投入", value: pick(overview.games, "current-invested")?.value ?? null, unit: "currency" },
       ],
     },
   ];

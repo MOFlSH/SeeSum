@@ -66,17 +66,20 @@ test.describe("统计体验主流程", () => {
     await expect(page.locator(".statistics-data-quality")).toContainText("缺少账单");
   });
 
-  test("游戏域加权每小时成本", async ({ page }) => {
+  test("游戏域展示消费与持有指标，且不出现时长口径", async ({ page }) => {
     await page.goto("/insights?scope=games");
     const kpiText = await page.locator(".statistics-kpi-card").allTextContents();
     const joined = kpiText.join("\n");
     expect(joined).toContain("游戏库累计投入");
-    expect(joined).toContain("¥560");
-    expect(joined).toContain("游戏真实成本");
-    expect(joined).toContain("¥360");
-    expect(joined).toContain("整体每小时成本");
-    expect(joined).toContain("¥20");
-    await expect(page.locator(".statistics-data-quality")).toContainText("没有游玩时长");
+    expect(joined).toContain("当前持有投入");
+    expect(joined).toContain("历史真实成本");
+    expect(joined).toContain("期间净支出");
+    expect(joined).toContain("当前收藏数");
+    // 全站不再出现游玩时长 / 每小时成本 / 小时单位文案
+    const pageText = await page.locator("body").textContent();
+    expect(pageText).not.toContain("游玩时长");
+    expect(pageText).not.toContain("每小时成本");
+    expect(pageText).not.toContain("/ 小时");
   });
 
   test("时间范围写入 URL，自定义反向日期回落", async ({ page }) => {

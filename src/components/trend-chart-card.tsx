@@ -20,7 +20,7 @@ type TrendRange = keyof DomainTrends[DomainKey];
 const DOMAIN_LABELS: Record<DomainKey, { title: string; unit: string }> = {
   assets: { title: "实物新增投入", unit: "期间新增" },
   subscriptions: { title: "订阅实际支付", unit: "paid 账单" },
-  games: { title: "游戏新增投入", unit: "期间新增" },
+  games: { title: "游戏净支出", unit: "净支出" },
 };
 
 export function TrendChartCard({ domainTrends }: { domainTrends: DomainTrends }) {

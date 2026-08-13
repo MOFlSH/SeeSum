@@ -172,11 +172,11 @@ export async function getDashboard() {
     monthSubscription,
     actualPaidThisMonth,
     renewalsSoonCount,
-    // 游戏库摘要
+    // 游戏库摘要（消费 Task 9 新指标键）
     gameTotalInvested: metricValue(games, "total-invested") ?? 0,
-    gameOwnedCount: metricValue(games, "owned-count") ?? 0,
-    gameTotalPlaytimeHours: metricValue(games, "total-playtime-hours") ?? 0,
-    gameOverallHourlyCost: metricValue(games, "overall-hourly-cost")
+    gameCurrentCollectionCount: metricValue(games, "current-collection-count") ?? 0,
+    gameCurrentInvested: metricValue(games, "current-invested") ?? 0,
+    gameYearNetSpend: metricValue(games, "period-net-spend") ?? 0
   };
 
   // 分类分布：当前持有实物资产，按总投入（已解析真实分类名）
@@ -185,8 +185,8 @@ export async function getDashboard() {
     .map((d) => ({ name: d.name, value: d.value, count: d.count ?? 0 }));
 
   // 首页核心趋势：三域各取「今年 / 全部」两套，统一为 { name, value }
-  const toTrend = (trends: Record<string, SeriesPoint[]> | undefined, key: string) =>
-    (trends?.[key] ?? []).map((point) => ({ name: point.label, value: point.values["value"] ?? 0 }));
+  const toTrend = (trends: Record<string, SeriesPoint[]> | undefined, key: string, field = "value") =>
+    (trends?.[key] ?? []).map((point) => ({ name: point.label, value: point.values[field] ?? 0 }));
   const domainTrends = {
     assets: {
       thisYear: toTrend(overview.assets.trends, "new-invested"),
@@ -197,8 +197,8 @@ export async function getDashboard() {
       all: toTrend(allReport.overview?.subscriptions.trends, "actual-paid")
     },
     games: {
-      thisYear: toTrend(overview.games.trends, "new-invested"),
-      all: toTrend(allReport.overview?.games.trends, "new-invested")
+      thisYear: toTrend(overview.games.trends, "cash-flow", "net"),
+      all: toTrend(allReport.overview?.games.trends, "cash-flow", "net")
     }
   };
 

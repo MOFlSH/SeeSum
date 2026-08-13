@@ -108,16 +108,16 @@ export default async function DashboardPage() {
                 <strong>{currency(m.gameTotalInvested)}</strong>
               </div>
               <div className="dashboard-summary-row">
-                <span>已拥有游戏</span>
-                <strong>{m.gameOwnedCount} <em>款</em></strong>
+                <span>当前收藏</span>
+                <strong>{m.gameCurrentCollectionCount} <em>款</em></strong>
               </div>
               <div className="dashboard-summary-row">
-                <span>总游玩时长</span>
-                <strong>{formatHours(m.gameTotalPlaytimeHours)}</strong>
+                <span>当前持有投入</span>
+                <strong>{currency(m.gameCurrentInvested)}</strong>
               </div>
               <div className="dashboard-summary-row">
-                <span>整体每小时成本</span>
-                <strong>{m.gameOverallHourlyCost !== null ? currency(m.gameOverallHourlyCost) : "-"} <em>/ 小时</em></strong>
+                <span>本年游戏净支出</span>
+                <strong>{currency(m.gameYearNetSpend)}</strong>
               </div>
             </div>
           </div>
