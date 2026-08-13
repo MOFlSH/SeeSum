@@ -1014,3 +1014,31 @@ html[data-mode="dark"] .addon-chip.active {
   text-decoration: none;
   font-weight: 600;
 }
+
+/* ===== 游戏详情 v2：持有版本与追加消费 ===== */
+.game-ownership-list { display: flex; flex-direction: column; gap: 16px; }
+.game-ownership-block { display: flex; flex-direction: column; gap: 10px; }
+.game-ownership-card { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+.game-ownership-card.muted { opacity: 0.78; }
+.game-ownership-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.game-ownership-card-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.game-ownership-card-title strong { font-size: 15px; }
+.game-ownership-card-head-actions { display: inline-flex; align-items: center; gap: 8px; }
+.game-ownership-card-meta { display: flex; flex-wrap: wrap; gap: 6px; }
+.game-ownership-card-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+.game-ownership-card-field { display: flex; flex-direction: column; gap: 1px; }
+.game-ownership-card-field span { font-size: 11px; color: var(--muted); }
+.game-ownership-card-field strong { font-size: 13px; }
+.game-detail-confirm { display: inline-flex; align-items: center; gap: 6px; }
+.game-detail-confirm-text { color: var(--muted); line-height: 1.6; }
+.game-detail-actions { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.btn.danger { border-color: var(--status-danger, #c0392b); color: var(--status-danger, #c0392b); }
+.game-addon-group { padding: 0 4px; display: flex; flex-direction: column; gap: 8px; }
+.game-addon-group-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.game-addon-group-empty { font-size: 12px; }
+.game-addon-group-list { display: flex; flex-direction: column; gap: 6px; }
+.game-addon-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.game-addon-row-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.game-addon-row-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.game-addon-row-side { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.check-field { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; margin-top: 10px; cursor: pointer; }

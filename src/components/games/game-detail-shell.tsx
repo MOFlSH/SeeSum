@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { GameDetailActions } from "@/components/games/game-detail-actions";
 import { GameOwnershipCard } from "@/components/games/game-ownership-card";
