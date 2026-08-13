@@ -1042,3 +1042,67 @@ html[data-mode="dark"] .addon-chip.active {
 .game-addon-row-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
 .game-addon-row-side { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .check-field { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; margin-top: 10px; cursor: pointer; }
+
+
+/* ===== 游戏导入与合并抽屉 ===== */
+.game-import-status { font-size: 12px; margin-top: 8px; }
+.game-import-candidates { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.game-import-candidate {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+.game-import-candidate.active { border-color: var(--forest); background: var(--forest-soft); }
+.game-import-candidate-cover {
+  width: 44px;
+  height: 30px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--surface-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.game-import-candidate-cover img { width: 100%; height: 100%; object-fit: cover; }
+.game-import-candidate-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.game-import-candidate-copy strong { font-size: 13px; }
+.game-import-candidate-copy span { font-size: 11px; color: var(--muted); }
+.game-import-destination { display: inline-flex; gap: 8px; }
+.game-import-destination .pill { cursor: pointer; border: 1px solid var(--line); background: var(--control-surface); }
+
+.game-merge-fields { display: flex; flex-direction: column; gap: 10px; }
+.game-merge-field { display: flex; flex-direction: column; gap: 6px; }
+.game-merge-field-label { font-size: 12px; color: var(--muted); }
+.game-merge-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.game-merge-options .pill { cursor: pointer; border: 1px solid var(--line); background: var(--control-surface); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.game-merge-wish-note { font-size: 12px; color: var(--muted); margin: 4px 0 8px; }
+
+/* ===== 回收站游戏组 ===== */
+.trash-game-section { margin-top: 16px; padding: 16px 18px; }
+.trash-section-head { margin-bottom: 10px; }
+.trash-section-head h2 { font-size: 15px; }
+.trash-section-head p { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.trash-game-list { display: flex; flex-direction: column; gap: 6px; }
+.trash-game-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.trash-game-copy { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.trash-game-cover { width: 44px; height: 30px; border-radius: 6px; object-fit: cover; }
+.trash-game-title-row { display: flex; align-items: center; gap: 8px; }
+.trash-game-title-row strong { font-size: 13px; }
+.trash-game-meta { font-size: 11px; color: var(--weak); }

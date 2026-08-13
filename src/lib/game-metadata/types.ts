@@ -25,6 +25,10 @@ export type GameSearchParams = {
  * 不同 provider 的原始响应都映射为该结构
  */
 export type NormalizedGameCandidate = {
+  /**
+   * 外部元数据候选快照。契约明确：不包含 playtime 等游玩时长字段，
+   * 也不允许覆盖本地评分、游玩状态与备注（PRD 10.1 / 12.2）。
+   */
   source: GameMetadataSource;
   externalId: string;
   title: string;
