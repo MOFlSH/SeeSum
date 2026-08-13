@@ -1,412 +1,428 @@
 /**
- * 游戏库统计纯计算
+ * 游戏库统计纯计算（档案 + 多持有版本模型）
  *
- * 口径：
- * - 已拥有 = 非 WISHLIST 且未软删除；
- * - 累计投入 = 本体价 + 计入成本追加内容（排除 WISHLIST）；
- * - 真实成本 = 累计投入 - 实体版卖出回收；
- * - 整体每小时成本 = Σ(有游玩时长游戏的真实成本) / Σ(对应游玩小时)，加权口径；
- * - 通关率 = (FINISHED + COMPLETED) / 已拥有游戏数。
+ * 口径（PRD 第 8 节，与 src/lib/games/cost.ts 共用同一套版本投入公式）：
+ * - 版本投入 = paidAmountCny + Σ(includeInCost=true 且未删除的追加消费 paidAmountCny)；
+ * - 累计投入包含后来卖出的版本；当前持有投入只含 ACTIVE 版本；
+ * - 回收仅在 SOLD 版本计入 soldAmountCny；历史真实成本允许为负数；
+ * - 期间净支出按购买、追加、卖出事件日期归桶，仅包含有日期的行；
+ * - 快照指标使用当前持有状态，asOf = 报告生成日期，不重构历史持有状态；
+ * - 愿望单指标独立于资产统计。
  */
-import type { GameAddOnStatisticRow, GameStatisticRow } from "./test-fixtures";
-import type { DomainStatistics, MetricValue, RankingItem, SeriesPoint, StatisticsBucket, StatisticsFilters } from "./types";
+import type {
+  GameAddOnStatisticRow,
+  GameOwnershipStatisticRow,
+  GameStatisticRow,
+  GameWishStatisticRow,
+} from "./test-fixtures";
+import { duplicatePurchaseCost, median, ownershipCost, type OwnershipCostInput } from "@/lib/games/cost";
+import type { DataQualityIssue, DistributionItem, DomainStatistics, MetricValue, RankingItem, SeriesPoint, StatisticsBucket, StatisticsFilters } from "./types";
 
 type GameInput = {
   games: GameStatisticRow[];
+  ownerships: GameOwnershipStatisticRow[];
   addOns: GameAddOnStatisticRow[];
+  wishes: GameWishStatisticRow[];
   filters: StatisticsFilters;
   buckets: StatisticsBucket[];
   now: Date;
 };
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
-const PHYSICAL = new Set(["Cartridge", "Disc"]);
+const PHYSICAL = new Set(["CARTRIDGE", "DISC"]);
 
-function isDeletedBy(game: GameStatisticRow, at: Date) {
-  return game.deletedAt !== null && game.deletedAt.getTime() <= at.getTime();
+function ownershipCostInput(
+  ownership: GameOwnershipStatisticRow,
+  addOns: GameAddOnStatisticRow[]
+): OwnershipCostInput {
+  return {
+    acquisitionType: ownership.acquisitionType as OwnershipCostInput["acquisitionType"],
+    ownershipStatus: ownership.ownershipStatus as OwnershipCostInput["ownershipStatus"],
+    paidAmountCny: ownership.paidAmountCny,
+    soldAmountCny: ownership.soldAmountCny,
+    purchaseDate: ownership.purchaseDate,
+    createdAt: ownership.createdAt.toISOString(),
+    deletedAt: ownership.deletedAt,
+    addOns: addOns
+      .filter((a) => a.ownershipId === ownership.id)
+      .map((a) => ({ paidAmountCny: a.paidAmountCny, includeInCost: a.includeInCost, deletedAt: a.deletedAt })),
+  };
 }
 
-function isOwned(game: GameStatisticRow, at: Date) {
-  if (game.status === "WISHLIST") return false;
-  if (isDeletedBy(game, at)) return false;
-  return true;
+function inPeriod(date: Date | null, from: Date, to: Date) {
+  if (!date) return false;
+  const end = new Date(to.getTime() + 86400000 - 1);
+  return date.getTime() >= from.getTime() && date.getTime() <= end.getTime();
 }
 
-function isPhysical(mediaFormat: string) {
-  return PHYSICAL.has(mediaFormat);
+/** 桶边界：buildBuckets 的 to 已是当日 23:59:59.999，直接比较不重复加一天。 */
+function inBucket(date: Date | null, bucket: StatisticsBucket) {
+  if (!date) return false;
+  return date.getTime() >= bucket.from.getTime() && date.getTime() <= bucket.to.getTime();
 }
 
-/** 单游戏总投入（本体 + 计入成本追加内容） */
-function gameTotalInvested(game: GameStatisticRow, addOns: GameAddOnStatisticRow[]) {
-  const addOnCost = addOns
-    .filter((a) => a.gameId === game.id && a.includeInCost)
-    .reduce((sum, a) => sum + a.amount, 0);
-  return game.price + addOnCost;
-}
-
-/** 单游戏真实成本：实体版卖出时扣除回收 */
-function gameRealCost(game: GameStatisticRow, addOns: GameAddOnStatisticRow[]) {
-  const total = gameTotalInvested(game, addOns);
-  if (isPhysical(game.mediaFormat) && game.status === "SOLD") {
-    return total - (game.soldPrice ?? 0);
-  }
-  return total;
+function ratingBand(rating: number): string {
+  if (rating >= 9) return "9.0-10.0";
+  if (rating >= 8) return "8.0-8.5";
+  if (rating >= 7) return "7.0-7.5";
+  if (rating >= 6) return "6.0-6.5";
+  return "1.0-5.5";
 }
 
 export function buildGameStatistics(input: GameInput): DomainStatistics {
-  const { games, addOns, filters, buckets, now } = input;
+  const { games, ownerships, addOns, wishes, filters, buckets, now } = input;
+  const from = filters.from;
   const to = filters.to;
-  const toEnd = new Date(to.getTime() + 86400000 - 1);
 
-  const owned = games.filter((g) => isOwned(g, to));
+  const liveGames = games.filter((g) => !g.deletedAt || g.deletedAt.getTime() > to.getTime());
+  const liveOwnerships = ownerships.filter((o) => !o.deletedAt);
+  const liveAddOns = addOns.filter((a) => !a.deletedAt);
 
-  // 累计投入 / 真实成本 / 游玩时长 / 通关
-  let totalInvested = 0;
-  let totalRealCost = 0;
-  let totalPlaytimeMinutes = 0;
-  let hourlyCostNumerator = 0; // Σ 有游玩时长的真实成本
-  let hourlyCostDenominator = 0; // Σ 游玩小时
-  let finishedCount = 0;
-
-  for (const game of owned) {
-    const invested = gameTotalInvested(game, addOns);
-    const real = gameRealCost(game, addOns);
-    totalInvested += invested;
-    totalRealCost += real;
-    const playtimeMinutes = game.playtimeMinutes ?? 0;
-    totalPlaytimeMinutes += playtimeMinutes;
-    const playtimeHours = playtimeMinutes / 60;
-    if (playtimeHours > 0) {
-      hourlyCostNumerator += real;
-      hourlyCostDenominator += playtimeHours;
-    }
-    if (game.status === "FINISHED" || game.status === "COMPLETED") finishedCount++;
+  const ownershipsByGame = new Map<string, GameOwnershipStatisticRow[]>();
+  for (const ownership of liveOwnerships) {
+    const list = ownershipsByGame.get(ownership.gameId) ?? [];
+    list.push(ownership);
+    ownershipsByGame.set(ownership.gameId, list);
   }
 
-  const overallHourlyCost = hourlyCostDenominator > 0 ? hourlyCostNumerator / hourlyCostDenominator : null;
+  const gameIdsWithHistory = new Set(liveOwnerships.map((o) => o.gameId));
+  const collectionGames = liveGames.filter((g) => gameIdsWithHistory.has(g.id));
 
-  // 期间新增投入（游戏本体与追加内容）
-  const newInvestedIn = (from: Date, toDate: Date) => {
-    const end = new Date(toDate.getTime() + 86400000 - 1);
-    let total = 0;
-    for (const game of games) {
-      if (isDeletedBy(game, toDate)) continue;
-      if (game.status === "WISHLIST") continue;
-      if (game.purchaseDate && game.purchaseDate.getTime() >= from.getTime() && game.purchaseDate.getTime() <= end.getTime()) {
-        total += game.price;
-      }
-    }
-    for (const a of addOns) {
-      if (!a.includeInCost) continue;
-      if (a.purchaseDate && a.purchaseDate.getTime() >= from.getTime() && a.purchaseDate.getTime() <= end.getTime()) {
-        total += a.amount;
-      }
-    }
-    return total;
-  };
+  // ===== 金额 =====
+  const investedByOwnership = new Map<string, number>();
+  const recoveredByOwnership = new Map<string, number>();
+  for (const ownership of liveOwnerships) {
+    const cost = ownershipCost(ownershipCostInput(ownership, liveAddOns));
+    investedByOwnership.set(ownership.id, cost.invested);
+    recoveredByOwnership.set(ownership.id, cost.recovered);
+  }
 
+  const totalInvested = round2(liveOwnerships.reduce((sum, o) => sum + (investedByOwnership.get(o.id) ?? 0), 0));
+  const currentInvested = round2(
+    liveOwnerships
+      .filter((o) => o.ownershipStatus === "ACTIVE")
+      .reduce((sum, o) => sum + (investedByOwnership.get(o.id) ?? 0), 0)
+  );
+  const recovered = round2(liveOwnerships.reduce((sum, o) => sum + (recoveredByOwnership.get(o.id) ?? 0), 0));
+  const realCost = round2(totalInvested - recovered);
+
+  // 期间净支出：购入 + 追加 - 回收（仅日期在区间内的行）
+  let periodPurchase = 0;
+  let periodAddOn = 0;
+  let periodRecovery = 0;
+  for (const ownership of liveOwnerships) {
+    if (inPeriod(ownership.purchaseDate, from, to)) {
+      periodPurchase += ownership.paidAmountCny ?? 0;
+    }
+    if (ownership.ownershipStatus === "SOLD" && inPeriod(ownership.soldDate, from, to)) {
+      periodRecovery += ownership.soldAmountCny ?? 0;
+    }
+  }
+  for (const addOn of liveAddOns) {
+    if (addOn.includeInCost && inPeriod(addOn.purchaseDate, from, to)) {
+      periodAddOn += addOn.paidAmountCny;
+    }
+  }
+  const periodNetSpend = round2(periodPurchase + periodAddOn - periodRecovery);
+
+  // ===== 效率 =====
+  const addOnInvested = round2(
+    liveAddOns.filter((a) => a.includeInCost).reduce((sum, a) => sum + a.paidAmountCny, 0)
+  );
+  const addOnShare = totalInvested > 0 ? round2(addOnInvested / totalInvested) : null;
+
+  const paidPrices = liveOwnerships
+    .filter((o) => o.acquisitionType === "PURCHASED" && o.paidAmountCny != null)
+    .map((o) => o.paidAmountCny as number);
+  const paidAverage = paidPrices.length > 0 ? round2(paidPrices.reduce((s, p) => s + p, 0) / paidPrices.length) : null;
+  const paidMedian = median(paidPrices);
+
+  let duplicatePurchaseCount = 0;
+  let duplicatePurchaseInvested = 0;
+  for (const [gameId, list] of ownershipsByGame) {
+    if (list.filter((o) => o.acquisitionType === "PURCHASED").length >= 2) {
+      duplicatePurchaseCount += 1;
+    }
+    duplicatePurchaseInvested += duplicatePurchaseCost(
+      list.map((o) => ownershipCostInput(o, liveAddOns))
+    );
+  }
+  duplicatePurchaseInvested = round2(duplicatePurchaseInvested);
+
+  const soldPhysical = liveOwnerships.filter(
+    (o) => o.ownershipStatus === "SOLD" && PHYSICAL.has(o.mediaFormat)
+  );
+  const soldPhysicalRecovered = soldPhysical.reduce((s, o) => s + (o.soldAmountCny ?? 0), 0);
+  const soldPhysicalInvested = soldPhysical.reduce((s, o) => s + (investedByOwnership.get(o.id) ?? 0), 0);
+  const recoveryRate = soldPhysicalInvested > 0 ? round2(soldPhysicalRecovered / soldPhysicalInvested) : null;
+
+  const finishedCount = collectionGames.filter(
+    (g) => g.playStatus === "FINISHED" || g.playStatus === "COMPLETED"
+  ).length;
+  const completionRate = collectionGames.length > 0 ? round2(finishedCount / collectionGames.length) : null;
+
+  const ratedGames = collectionGames.filter((g) => g.rating != null);
+  const ratedAverage =
+    ratedGames.length > 0
+      ? round2(ratedGames.reduce((s, g) => s + (g.rating as number), 0) / ratedGames.length)
+      : null;
+
+  const activeOwnershipCount = liveOwnerships.filter((o) => o.ownershipStatus === "ACTIVE").length;
+  const currentCollectionCount = collectionGames.length;
+
+  // ===== 指标 =====
   const metrics: MetricValue[] = [
-    {
-      key: "total-invested",
-      label: "游戏库累计投入",
-      value: round2(totalInvested),
-      unit: "currency",
-      basis: "cumulative",
-      asOf: to.toISOString().slice(0, 10),
-    },
-    {
-      key: "real-cost",
-      label: "游戏真实成本",
-      value: round2(totalRealCost),
-      unit: "currency",
-      basis: "cumulative",
-      asOf: to.toISOString().slice(0, 10),
-    },
-    {
-      key: "period-new-invested",
-      label: "期间新增投入",
-      value: round2(newInvestedIn(filters.from, to)),
-      unit: "currency",
-      basis: "period",
-    },
-    {
-      key: "owned-count",
-      label: "已拥有游戏数",
-      value: owned.length,
-      unit: "count",
-      basis: "snapshot",
-      asOf: to.toISOString().slice(0, 10),
-    },
-    {
-      key: "total-playtime-hours",
-      label: "总游玩时长",
-      value: round2(totalPlaytimeMinutes / 60),
-      unit: "hours",
-      basis: "cumulative",
-      asOf: to.toISOString().slice(0, 10),
-    },
-    {
-      key: "overall-hourly-cost",
-      label: "整体每小时成本",
-      value: overallHourlyCost === null ? null : round2(overallHourlyCost),
-      unit: "currency-per-hour",
-      basis: "snapshot",
-      asOf: to.toISOString().slice(0, 10),
-    },
-    {
-      key: "completion-rate",
-      label: "通关率",
-      value: owned.length > 0 ? finishedCount / owned.length : null,
-      unit: "percent",
-      basis: "snapshot",
-      asOf: to.toISOString().slice(0, 10),
-    },
+    { key: "total-invested", label: "游戏库累计投入", value: totalInvested, unit: "currency", basis: "cumulative", asOf: to.toISOString().slice(0, 10) },
+    { key: "current-invested", label: "当前持有投入", value: currentInvested, unit: "currency", basis: "snapshot", asOf: to.toISOString().slice(0, 10) },
+    { key: "recovered", label: "累计回收", value: recovered, unit: "currency", basis: "cumulative", asOf: to.toISOString().slice(0, 10) },
+    { key: "real-cost", label: "历史真实成本", value: realCost, unit: "currency", basis: "cumulative", asOf: to.toISOString().slice(0, 10) },
+    { key: "period-net-spend", label: "期间净支出", value: periodNetSpend, unit: "currency", basis: "period" },
+    { key: "current-collection-count", label: "当前收藏数", value: currentCollectionCount, unit: "count", basis: "snapshot", asOf: to.toISOString().slice(0, 10) },
+    { key: "active-ownership-count", label: "当前持有版本数", value: activeOwnershipCount, unit: "count", basis: "snapshot", asOf: to.toISOString().slice(0, 10) },
+    { key: "completion-rate", label: "通关率", value: completionRate, unit: "percent", basis: "snapshot", asOf: to.toISOString().slice(0, 10) },
+    { key: "add-on-invested", label: "追加消费投入", value: addOnInvested, unit: "currency", basis: "cumulative", asOf: to.toISOString().slice(0, 10) },
+    { key: "add-on-share", label: "追加消费占比", value: addOnShare, unit: "percent", basis: "snapshot", asOf: to.toISOString().slice(0, 10) },
+    { key: "paid-average-price", label: "付费版本平均购入价", value: paidAverage, unit: "currency", basis: "snapshot", asOf: to.toISOString().slice(0, 10) },
+    { key: "paid-median-price", label: "付费版本中位购入价", value: paidMedian, unit: "currency", basis: "snapshot", asOf: to.toISOString().slice(0, 10) },
+    { key: "duplicate-purchase-count", label: "重复购买游戏数", value: duplicatePurchaseCount, unit: "count", basis: "snapshot", asOf: to.toISOString().slice(0, 10) },
+    { key: "duplicate-purchase-invested", label: "重复购买投入", value: duplicatePurchaseInvested, unit: "currency", basis: "snapshot", asOf: to.toISOString().slice(0, 10) },
+    { key: "recovery-rate", label: "实体回收率", value: recoveryRate, unit: "percent", basis: "snapshot", asOf: to.toISOString().slice(0, 10) },
+    { key: "rated-average", label: "平均评分", value: ratedAverage, unit: "count", basis: "snapshot", asOf: to.toISOString().slice(0, 10) },
+    { key: "wishlist-count", label: "愿望游戏数", value: wishes.length, unit: "count", basis: "snapshot", asOf: to.toISOString().slice(0, 10) },
   ];
 
-  // 趋势：新增投入（含追加内容购买日期）
-  const newInvestedTrend: SeriesPoint[] = buckets.map((b) => ({
-    key: b.key,
-    label: b.label,
-    from: b.from.toISOString(),
-    to: b.to.toISOString(),
-    values: { value: round2(newInvestedIn(b.from, b.to)) },
+  // ===== 趋势 =====
+  const cashFlow: SeriesPoint[] = buckets.map((bucket) => {
+    let purchase = 0;
+    let addon = 0;
+    let recovery = 0;
+    for (const ownership of liveOwnerships) {
+      if (inBucket(ownership.purchaseDate, bucket)) {
+        purchase += ownership.paidAmountCny ?? 0;
+      }
+      if (ownership.ownershipStatus === "SOLD" && inBucket(ownership.soldDate, bucket)) {
+        recovery += ownership.soldAmountCny ?? 0;
+      }
+    }
+    for (const addOn of liveAddOns) {
+      if (addOn.includeInCost && inBucket(addOn.purchaseDate, bucket)) {
+        addon += addOn.paidAmountCny;
+      }
+    }
+    const net = purchase + addon - recovery;
+    return {
+      key: bucket.key,
+      label: bucket.label,
+      from: bucket.from.toISOString(),
+      to: bucket.to.toISOString(),
+      values: { purchase: round2(purchase), addon: round2(addon), recovery: round2(recovery), net: round2(net) },
+    };
+  });
+
+  const newPaidOwnerships: SeriesPoint[] = buckets.map((bucket) => ({
+    key: bucket.key,
+    label: bucket.label,
+    from: bucket.from.toISOString(),
+    to: bucket.to.toISOString(),
+    values: {
+      value: liveOwnerships.filter(
+        (o) => o.acquisitionType === "PURCHASED" && inBucket(o.purchaseDate, bucket)
+      ).length,
+    },
   }));
 
-  // 分布
-  const platformInvested = new Map<string, number>();
+  // ===== 构成 =====
+  const distributions: DistributionItem[] = [];
   const platformCount = new Map<string, number>();
-  const statusCount = new Map<string, number>();
+  const platformInvested = new Map<string, number>();
+  const storeInvested = new Map<string, number>();
+  const channelInvested = new Map<string, number>();
   const mediaCount = new Map<string, number>();
+  const mediaInvested = new Map<string, number>();
+  const acquisitionCount = new Map<string, number>();
+  const playStatusCount = new Map<string, number>();
+  const ratingCount = new Map<string, number>();
+  const ratingInvested = new Map<string, number>();
   const genreCount = new Map<string, number>();
-  for (const game of owned) {
-    const invested = gameTotalInvested(game, addOns);
-    platformInvested.set(game.platform, (platformInvested.get(game.platform) ?? 0) + invested);
-    platformCount.set(game.platform, (platformCount.get(game.platform) ?? 0) + 1);
-    statusCount.set(game.status, (statusCount.get(game.status) ?? 0) + 1);
-    mediaCount.set(game.mediaFormat, (mediaCount.get(game.mediaFormat) ?? 0) + 1);
+
+  for (const game of collectionGames) {
+    playStatusCount.set(game.playStatus, (playStatusCount.get(game.playStatus) ?? 0) + 1);
     if (game.genres) {
       for (const genre of game.genres.split(/[,，]/).map((g) => g.trim()).filter(Boolean)) {
         genreCount.set(genre, (genreCount.get(genre) ?? 0) + 1);
       }
     }
   }
-  const distributions = [
-    ...[...platformInvested.entries()].map(([key, value]) => ({
-      key: `platform-invested-${key}`,
-      name: key,
-      value: round2(value),
-      count: platformCount.get(key),
-      href: `/games?platform=${key}`,
-    })),
-    ...[...platformCount.entries()].map(([key, value]) => ({
-      key: `platform-count-${key}`,
-      name: key,
-      value,
-      count: value,
-      href: `/games?platform=${key}`,
-    })),
-    ...[...statusCount.entries()].map(([key, value]) => ({
-      key: `status-${key}`,
-      name: key,
-      value,
-      count: value,
-      href: `/games?status=${key}`,
-    })),
-    ...[...mediaCount.entries()].map(([key, value]) => ({
-      key: `media-${key}`,
-      name: key,
-      value,
-      count: value,
-      href: `/games?mediaFormat=${key}`,
-    })),
-    ...[...genreCount.entries()].map(([key, value]) => ({
-      key: `genre-${key}`,
-      name: key,
-      value,
-      count: value,
-      href: `/games?genres=${key}`,
-    })),
-  ];
+  for (const ownership of liveOwnerships) {
+    const invested = investedByOwnership.get(ownership.id) ?? 0;
+    if (ownership.ownershipStatus === "ACTIVE") {
+      platformCount.set(ownership.platform, (platformCount.get(ownership.platform) ?? 0) + 1);
+      mediaCount.set(ownership.mediaFormat, (mediaCount.get(ownership.mediaFormat) ?? 0) + 1);
+    }
+    platformInvested.set(ownership.platform, (platformInvested.get(ownership.platform) ?? 0) + invested);
+    mediaInvested.set(ownership.mediaFormat, (mediaInvested.get(ownership.mediaFormat) ?? 0) + invested);
+    acquisitionCount.set(ownership.acquisitionType, (acquisitionCount.get(ownership.acquisitionType) ?? 0) + 1);
+    if (ownership.store) {
+      storeInvested.set(ownership.store, (storeInvested.get(ownership.store) ?? 0) + invested);
+    }
+    if (ownership.purchaseChannel) {
+      channelInvested.set(ownership.purchaseChannel, (channelInvested.get(ownership.purchaseChannel) ?? 0) + invested);
+    }
+  }
+  for (const game of ratedGames) {
+    const band = ratingBand(game.rating as number);
+    ratingCount.set(band, (ratingCount.get(band) ?? 0) + 1);
+    const invested = (ownershipsByGame.get(game.id) ?? []).reduce(
+      (s, o) => s + (investedByOwnership.get(o.id) ?? 0),
+      0
+    );
+    ratingInvested.set(band, (ratingInvested.get(band) ?? 0) + invested);
+  }
 
-  // 排行
+  for (const [name, value] of platformCount) distributions.push({ key: `platform-count-${name}`, name, value, count: value, href: `/games?platform=${name}` });
+  for (const [name, value] of platformInvested) distributions.push({ key: `platform-invested-${name}`, name, value: round2(value), count: platformCount.get(name), href: `/games?platform=${name}` });
+  for (const [name, value] of storeInvested) distributions.push({ key: `store-invested-${name}`, name, value: round2(value), count: undefined, href: `/games?store=${name}` });
+  for (const [name, value] of channelInvested) distributions.push({ key: `purchase-channel-invested-${name}`, name, value: round2(value), count: undefined, href: "/games" });
+  for (const [name, value] of mediaCount) distributions.push({ key: `media-count-${name}`, name, value, count: value, href: `/games?mediaFormat=${name}` });
+  for (const [name, value] of mediaInvested) distributions.push({ key: `media-invested-${name}`, name, value: round2(value), count: mediaCount.get(name), href: `/games?mediaFormat=${name}` });
+  for (const [name, value] of acquisitionCount) distributions.push({ key: `acquisition-count-${name}`, name, value, count: value, href: `/games?acquisitionType=${name}` });
+  for (const [name, value] of playStatusCount) distributions.push({ key: `play-status-${name}`, name, value, count: value, href: `/games?playStatus=${name}` });
+  for (const [name, value] of ratingCount) distributions.push({ key: `rating-band-count-${name}`, name, value, count: value, href: "/games" });
+  for (const [name, value] of ratingInvested) distributions.push({ key: `rating-band-invested-${name}`, name, value: round2(value), count: ratingCount.get(name), href: "/games" });
+  for (const [name, value] of genreCount) distributions.push({ key: `genre-count-${name}`, name, value, count: value, href: `/games?genre=${name}` });
+
+  const wishPriorityCount = new Map<string, number>();
+  const wishPlatformCount = new Map<string, number>();
+  for (const wish of wishes) {
+    wishPriorityCount.set(wish.priority, (wishPriorityCount.get(wish.priority) ?? 0) + 1);
+    if (wish.desiredPlatform) {
+      wishPlatformCount.set(wish.desiredPlatform, (wishPlatformCount.get(wish.desiredPlatform) ?? 0) + 1);
+    }
+  }
+  for (const [name, value] of wishPriorityCount) distributions.push({ key: `wishlist-priority-${name}`, name, value, count: value, href: "/games?view=wishlist" });
+  for (const [name, value] of wishPlatformCount) distributions.push({ key: `wishlist-platform-${name}`, name, value, count: value, href: "/games?view=wishlist" });
+
+  // ===== 排行 =====
   const rankings: RankingItem[] = [];
-
-  const enriched = owned
-    .map((g) => ({
-      game: g,
-      invested: gameTotalInvested(g, addOns),
-      real: gameRealCost(g, addOns),
-      playtimeHours: (g.playtimeMinutes ?? 0) / 60,
-      addOnInvested: addOns.filter((a) => a.gameId === g.id && a.includeInCost).reduce((s, a) => s + a.amount, 0),
-    }))
-    .filter((item) => !isDeletedBy(item.game, to));
-
-  const topInvested = [...enriched].sort((a, b) => b.invested - a.invested).slice(0, 5);
-  rankings.push({ key: "top-invested", title: "总投入最高", value: 0, unit: "currency", href: "/games", subtitle: "已拥有游戏" });
-  for (const item of topInvested) {
-    rankings.push({
-      key: `top-invested-${item.game.id}`,
-      title: item.game.title,
-      value: round2(item.invested),
-      unit: "currency",
-      subtitle: item.game.platform,
-      href: `/games/${item.game.id}`,
-    });
+  const gameInvested = new Map<string, number>();
+  for (const [gameId, list] of ownershipsByGame) {
+    gameInvested.set(gameId, round2(list.reduce((s, o) => s + (investedByOwnership.get(o.id) ?? 0), 0)));
   }
-
-  const hourlyRank = enriched.filter((item) => item.playtimeHours > 0).sort((a, b) => b.real / b.playtimeHours - a.real / a.playtimeHours).slice(0, 5);
-  if (hourlyRank.length > 0) {
-    rankings.push({ key: "top-hourly-cost", title: "每小时成本最高", value: 0, unit: "currency-per-hour", href: "/games", subtitle: "仅统计有游玩时长的游戏" });
-    for (const item of hourlyRank) {
-      rankings.push({
-        key: `top-hourly-cost-${item.game.id}`,
-        title: item.game.title,
-        value: round2(item.real / item.playtimeHours),
-        unit: "currency-per-hour",
-        subtitle: `${item.playtimeHours.toFixed(1)} 小时`,
-        href: `/games/${item.game.id}`,
-      });
+  const titleOf = (gameId: string) => liveGames.find((g) => g.id === gameId)?.title ?? gameId;
+  const topInvested = [...gameInvested.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+  if (topInvested.length > 0) {
+    rankings.push({ key: "top-invested", title: "累计投入最高", value: 0, unit: "currency", href: "/games" });
+    for (const [gameId, value] of topInvested) {
+      rankings.push({ key: `top-invested-${gameId}`, title: titleOf(gameId), value, unit: "currency", href: `/games/${gameId}` });
     }
   }
-
-  const topPlaytime = [...enriched].sort((a, b) => b.playtimeHours - a.playtimeHours).slice(0, 5);
-  rankings.push({ key: "top-playtime", title: "游玩时长最高", value: 0, unit: "hours", href: "/games", subtitle: "已拥有游戏" });
-  for (const item of topPlaytime) {
-    rankings.push({
-      key: `top-playtime-${item.game.id}`,
-      title: item.game.title,
-      value: round2(item.playtimeHours),
-      unit: "hours",
-      subtitle: `投入 ¥${round2(item.invested)}`,
-      href: `/games/${item.game.id}`,
-    });
+  const addOnByGame = new Map<string, number>();
+  for (const addOn of liveAddOns) {
+    if (!addOn.includeInCost) continue;
+    const ownership = liveOwnerships.find((o) => o.id === addOn.ownershipId);
+    if (!ownership) continue;
+    addOnByGame.set(ownership.gameId, (addOnByGame.get(ownership.gameId) ?? 0) + addOn.paidAmountCny);
   }
-
-  const topDlc = enriched.filter((item) => item.addOnInvested > 0).sort((a, b) => b.addOnInvested - a.addOnInvested).slice(0, 5);
-  if (topDlc.length > 0) {
-    rankings.push({ key: "top-dlc", title: "DLC/追加内容投入最高", value: 0, unit: "currency", href: "/games", subtitle: "计入成本的追加内容" });
-    for (const item of topDlc) {
-      rankings.push({
-        key: `top-dlc-${item.game.id}`,
-        title: item.game.title,
-        value: round2(item.addOnInvested),
-        unit: "currency",
-        subtitle: `本体 ¥${round2(item.game.price)}`,
-        href: `/games/${item.game.id}`,
-      });
+  const topAddOn = [...addOnByGame.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  if (topAddOn.length > 0) {
+    rankings.push({ key: "top-addon", title: "追加消费最高", value: 0, unit: "currency", href: "/games" });
+    for (const [gameId, value] of topAddOn) {
+      rankings.push({ key: `top-addon-${gameId}`, title: titleOf(gameId), value: round2(value), unit: "currency", href: `/games/${gameId}` });
     }
   }
-
-  const recentPurchased = enriched
-    .filter((item) => item.game.purchaseDate)
-    .sort((a, b) => new Date(b.game.purchaseDate!).getTime() - new Date(a.game.purchaseDate!).getTime())
+  const dupByGame = [...ownershipsByGame.entries()]
+    .map(([gameId, list]) => [gameId, duplicatePurchaseCost(list.map((o) => ownershipCostInput(o, liveAddOns)))] as const)
+    .filter(([, v]) => v > 0)
+    .sort((a, b) => b[1] - a[1])
     .slice(0, 5);
-  if (recentPurchased.length > 0) {
-    rankings.push({ key: "recent-purchased", title: "最近购买", value: 0, unit: "currency", href: "/games", subtitle: "按购买日期" });
-    for (const item of recentPurchased) {
+  if (dupByGame.length > 0) {
+    rankings.push({ key: "top-duplicate", title: "重复购买投入最高", value: 0, unit: "currency", href: "/games" });
+    for (const [gameId, value] of dupByGame) {
+      rankings.push({ key: `top-duplicate-${gameId}`, title: titleOf(gameId), value: round2(value), unit: "currency", href: `/games/${gameId}` });
+    }
+  }
+  const recentPurchases = liveOwnerships
+    .filter((o) => o.purchaseDate)
+    .sort((a, b) => (b.purchaseDate as Date).getTime() - (a.purchaseDate as Date).getTime())
+    .slice(0, 5);
+  if (recentPurchases.length > 0) {
+    rankings.push({ key: "recent-purchased", title: "最近购入", value: 0, unit: "currency", href: "/games" });
+    for (const ownership of recentPurchases) {
       rankings.push({
-        key: `recent-purchased-${item.game.id}`,
-        title: item.game.title,
-        value: round2(item.invested),
+        key: `recent-purchased-${ownership.id}`,
+        title: titleOf(ownership.gameId),
+        value: investedByOwnership.get(ownership.id) ?? 0,
         unit: "currency",
-        subtitle: item.game.purchaseDate?.toISOString().slice(0, 10) ?? "",
-        href: `/games/${item.game.id}`,
+        subtitle: ownership.purchaseDate?.toISOString().slice(0, 10) ?? "",
+        href: `/games/${ownership.gameId}`,
       });
     }
   }
+  const soldByGame = new Map<string, number>();
+  for (const ownership of liveOwnerships) {
+    if (ownership.ownershipStatus !== "SOLD") continue;
+    soldByGame.set(ownership.gameId, (soldByGame.get(ownership.gameId) ?? 0) + (ownership.soldAmountCny ?? 0));
+  }
+  const topRecovery = [...soldByGame.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  if (topRecovery.length > 0) {
+    rankings.push({ key: "top-recovery", title: "实体回收金额最高", value: 0, unit: "currency", href: "/games" });
+    for (const [gameId, value] of topRecovery) {
+      rankings.push({ key: `top-recovery-${gameId}`, title: titleOf(gameId), value: round2(value), unit: "currency", href: `/games/${gameId}` });
+    }
+  }
 
-  // 数据质量
-  const quality = [];
-  const missingPurchase = games.filter((g) => !g.purchaseDate && isOwned(g, to));
-  if (missingPurchase.length > 0) {
+  // ===== 数据质量 =====
+  const quality: DataQualityIssue[] = [];
+  const missingPaidCny = liveOwnerships.filter(
+    (o) => o.acquisitionType === "PURCHASED" && o.paidAmountCny == null
+  );
+  if (missingPaidCny.length > 0) {
+    quality.push({
+      code: "missing-paid-cny",
+      domain: "games",
+      count: missingPaidCny.length,
+      message: `${missingPaidCny.length} 个付费版本缺少人民币实际支付金额，未计入投入统计`,
+      href: "/games",
+    });
+  }
+  const missingPurchaseDate = liveOwnerships.filter((o) => !o.purchaseDate);
+  if (missingPurchaseDate.length > 0) {
     quality.push({
       code: "missing-purchase-date",
-      domain: "games" as const,
-      count: missingPurchase.length,
-      message: `${missingPurchase.length} 个游戏缺少购买日期，未计入时间趋势`,
+      domain: "games",
+      count: missingPurchaseDate.length,
+      message: `${missingPurchaseDate.length} 个持有版本缺少购买日期，未计入期间趋势`,
       href: "/games",
     });
   }
-  const zeroPlaytime = owned.filter((g) => (g.playtimeMinutes ?? 0) <= 0);
-  if (zeroPlaytime.length > 0) {
+  const missingPlatform = liveOwnerships.filter((o) => !o.platform);
+  if (missingPlatform.length > 0) {
     quality.push({
-      code: "zero-playtime",
-      domain: "games" as const,
-      count: zeroPlaytime.length,
-      message: `${zeroPlaytime.length} 个已拥有游戏没有游玩时长，未计入每小时成本`,
+      code: "missing-platform",
+      domain: "games",
+      count: missingPlatform.length,
+      message: `${missingPlatform.length} 个持有版本缺少平台，未计入平台构成`,
       href: "/games",
     });
   }
-  const missingAddOnDates = addOns.filter((a) => !a.purchaseDate && a.includeInCost);
-  if (missingAddOnDates.length > 0) {
+  const incompleteSale = liveOwnerships.filter(
+    (o) => o.ownershipStatus === "SOLD" && (!o.soldDate || o.soldAmountCny == null)
+  );
+  if (incompleteSale.length > 0) {
     quality.push({
-      code: "addon-missing-purchase-date",
-      domain: "games" as const,
-      count: missingAddOnDates.length,
-      message: `${missingAddOnDates.length} 个追加内容缺少购买日期，未计入时间趋势`,
+      code: "incomplete-sale",
+      domain: "games",
+      count: incompleteSale.length,
+      message: `${incompleteSale.length} 个已卖出版本缺少卖出日期或回收金额`,
       href: "/games",
     });
   }
 
   return {
     metrics,
-    trends: { "new-invested": newInvestedTrend },
+    trends: { "cash-flow": cashFlow, "new-paid-ownerships": newPaidOwnerships },
     distributions,
     rankings,
     quality,
-  };
-}
-
-/**
- * 轻量游戏库摘要：供列表页/筛选摘要复用同一套加权口径。
- * 不依赖 filters/buckets/now，只基于当前游戏集合计算。
- * 输入使用最小字段类型，便于直接传入列表页已有的 Game 对象。
- */
-type SummarizableGame = {
-  id: string;
-  title: string;
-  platform: string;
-  status: string;
-  mediaFormat: string;
-  price: number;
-  playtimeMinutes?: number | null;
-  soldPrice?: number | null;
-  deletedAt?: string | Date | null;
-};
-
-export function summarizeGames(games: SummarizableGame[], addOns: Array<{ gameId: string; amount: number; includeInCost: boolean }>) {
-  const owned = games.filter((g) => g.status !== "WISHLIST" && g.deletedAt === null);
-
-  let totalInvested = 0;
-  let finishedCount = 0;
-  let backlogCount = 0;
-  let playingCount = 0;
-  let hourlyCostNumerator = 0;
-  let hourlyCostDenominator = 0;
-
-  for (const game of owned) {
-    const addOnCost = addOns
-      .filter((a) => a.gameId === game.id && a.includeInCost)
-      .reduce((sum, a) => sum + a.amount, 0);
-    const invested = game.price + addOnCost;
-    const real = isPhysical(game.mediaFormat) && game.status === "SOLD" ? invested - (game.soldPrice ?? 0) : invested;
-    totalInvested += invested;
-    const playtimeHours = (game.playtimeMinutes ?? 0) / 60;
-    if (playtimeHours > 0) {
-      hourlyCostNumerator += real;
-      hourlyCostDenominator += playtimeHours;
-    }
-    if (game.status === "FINISHED" || game.status === "COMPLETED") finishedCount++;
-    if (game.status === "BACKLOG") backlogCount++;
-    if (game.status === "PLAYING") playingCount++;
-  }
-
-  return {
-    totalCount: owned.length,
-    totalInvested: round2(totalInvested),
-    finishedCount,
-    backlogCount,
-    playingCount,
-    averageHourlyCost: hourlyCostDenominator > 0 ? round2(hourlyCostNumerator / hourlyCostDenominator) : null,
   };
 }

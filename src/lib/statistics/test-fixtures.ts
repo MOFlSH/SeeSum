@@ -313,122 +313,313 @@ export const fixtureSubscriptionBills: SubscriptionBillStatisticRow[] = [
   { id: "bill-s4-01", assetId: "sub-s4", billDate: iso("2026-01-15"), amount: 300, periodStart: null, periodEnd: null, status: "paid" },
 ];
 
-/* ===================== 游戏 ===================== */
+/* ===================== 游戏（档案 + 多持有版本） ===================== */
 
 export type GameStatisticRow = {
   id: string;
   title: string;
+  developer: string | null;
+  publisher: string | null;
+  releaseDate: Date | null;
+  genres: string | null;
+  playStatus: string; // BACKLOG / PLAYING / FINISHED / COMPLETED / PAUSED / DROPPED / ARCHIVED
+  rating: number | null; // 1.0-10.0
+  deletedAt: Date | null;
+};
+
+export type GameOwnershipStatisticRow = {
+  id: string;
+  gameId: string;
   platform: string;
   store: string | null;
-  mediaFormat: string; // Digital / Cartridge / Disc / ...
-  status: string; // WISHLIST / BACKLOG / PLAYING / FINISHED / COMPLETED / SOLD / ...
-  price: number;
+  purchaseChannel: string | null;
+  mediaFormat: string; // DIGITAL / CARTRIDGE / DISC
+  acquisitionType: string; // PURCHASED / FREE_CLAIM / GIFT / SUBSCRIPTION / BORROWED
+  ownershipStatus: string; // ACTIVE / SOLD / RETURNED / ACCESS_ENDED
+  originalPrice: number | null;
+  originalCurrency: string | null;
+  paidAmountCny: number | null;
   purchaseDate: Date | null;
+  soldAmountCny: number | null;
   soldDate: Date | null;
-  soldPrice: number | null;
-  playtimeMinutes: number;
-  genres: string | null;
+  soldChannel: string | null;
   deletedAt: Date | null;
+  createdAt: Date;
 };
 
 export type GameAddOnStatisticRow = {
   id: string;
-  gameId: string;
+  ownershipId: string;
   name: string;
   type: string | null;
-  amount: number;
+  originalAmount: number | null;
+  originalCurrency: string | null;
+  paidAmountCny: number;
   purchaseDate: Date | null;
   includeInCost: boolean;
+  deletedAt: Date | null;
+};
+
+export type GameWishStatisticRow = {
+  id: string;
+  gameId: string;
+  desiredPlatform: string | null;
+  priority: string; // HIGH / MEDIUM / LOW
+  targetPrice: number | null;
+  targetCurrency: string | null;
+  createdAt: Date;
 };
 
 /**
- * 游戏 fixture（测试方案 5.3）
+ * 游戏 fixture（档案 + 多版本，测试方案 5.3）
  *
- * G1 数字游戏 FINISHED / Digital，本体 120 + 计入 DLC 30，游玩 10 小时
- * G2 实体游戏 SOLD / Cartridge，本体 300 + 计入 DLC 50，卖出 200，游玩 5 小时
- * G3 零时长游戏 BACKLOG / Digital，本体 60，游玩 0 小时
- * G4 愿望单 WISHLIST / Digital，本体 200
+ * game-multi   多版本：Steam 数字 68（01-10）+ Switch 卡带 350（02-10），FINISHED，评分 8.5
+ * game-sold    实体已卖出：Switch 卡带 300（01-15），03-01 卖出 200，FINISHED，评分 7
+ * game-free    免费领取：Steam 数字 0（02-01），另购 DLC 30（02-15 计入成本），PLAYING，未评分
+ * game-sub     订阅获得：PS5 数字 0（03-01），BACKLOG，未评分
+ * game-backlog 未评分已购：Steam 数字 60（02-20），BACKLOG，未评分
+ * game-rated   高分：Steam 数字 120（01-20），COMPLETED，评分 9.5
+ * game-wish    仅愿望单（HIGH / Switch / 目标 350 CNY），无持有版本，排除在资产统计外
  */
 export const fixtureGames: GameStatisticRow[] = [
   {
-    id: "game-g1",
-    title: "G1 数字游戏",
-    platform: "Steam",
-    store: "steam",
-    mediaFormat: "Digital",
-    status: "FINISHED",
-    price: 120,
-    purchaseDate: iso("2026-01-01"),
-    soldDate: null,
-    soldPrice: null,
-    playtimeMinutes: 600, // 10 小时
+    id: "game-multi",
+    title: "G1 多版本游戏",
+    developer: "DevA",
+    publisher: "PubA",
+    releaseDate: iso("2025-05-10"),
     genres: "RPG,Adventure",
+    playStatus: "FINISHED",
+    rating: 8.5,
     deletedAt: null,
   },
   {
-    id: "game-g2",
-    title: "G2 实体游戏",
+    id: "game-sold",
+    title: "G2 已卖出游戏",
+    developer: "DevB",
+    publisher: "PubB",
+    releaseDate: iso("2024-11-01"),
+    genres: "Action",
+    playStatus: "FINISHED",
+    rating: 7,
+    deletedAt: null,
+  },
+  {
+    id: "game-free",
+    title: "G3 免费领取游戏",
+    developer: "DevC",
+    publisher: "PubC",
+    releaseDate: iso("2025-08-20"),
+    genres: "Indie",
+    playStatus: "PLAYING",
+    rating: null,
+    deletedAt: null,
+  },
+  {
+    id: "game-sub",
+    title: "G4 订阅游戏",
+    developer: "DevD",
+    publisher: "PubD",
+    releaseDate: iso("2026-01-05"),
+    genres: "Strategy",
+    playStatus: "BACKLOG",
+    rating: null,
+    deletedAt: null,
+  },
+  {
+    id: "game-backlog",
+    title: "G5 未评分游戏",
+    developer: "DevE",
+    publisher: "PubE",
+    releaseDate: iso("2025-12-01"),
+    genres: "Indie",
+    playStatus: "BACKLOG",
+    rating: null,
+    deletedAt: null,
+  },
+  {
+    id: "game-rated",
+    title: "G6 高分游戏",
+    developer: "DevF",
+    publisher: "PubF",
+    releaseDate: iso("2024-06-15"),
+    genres: "RPG",
+    playStatus: "COMPLETED",
+    rating: 9.5,
+    deletedAt: null,
+  },
+  {
+    id: "game-wish",
+    title: "G7 愿望单游戏",
+    developer: null,
+    publisher: null,
+    releaseDate: null,
+    genres: "Simulation",
+    playStatus: "BACKLOG",
+    rating: null,
+    deletedAt: null,
+  },
+];
+
+export const fixtureGameOwnerships: GameOwnershipStatisticRow[] = [
+  {
+    id: "own-multi-steam",
+    gameId: "game-multi",
+    platform: "Steam",
+    store: "steam",
+    purchaseChannel: null,
+    mediaFormat: "DIGITAL",
+    acquisitionType: "PURCHASED",
+    ownershipStatus: "ACTIVE",
+    originalPrice: 68,
+    originalCurrency: "CNY",
+    paidAmountCny: 68,
+    purchaseDate: iso("2026-01-10"),
+    soldAmountCny: null,
+    soldDate: null,
+    soldChannel: null,
+    deletedAt: null,
+    createdAt: iso("2026-01-10"),
+  },
+  {
+    id: "own-multi-switch",
+    gameId: "game-multi",
     platform: "Switch",
     store: "jd",
-    mediaFormat: "Cartridge",
-    status: "SOLD",
-    price: 300,
-    purchaseDate: iso("2026-01-15"),
-    soldDate: iso("2026-03-01"),
-    soldPrice: 200,
-    playtimeMinutes: 300, // 5 小时
-    genres: "Action",
-    deletedAt: null,
-  },
-  {
-    id: "game-g3",
-    title: "G3 零时长游戏",
-    platform: "Steam",
-    store: "steam",
-    mediaFormat: "Digital",
-    status: "BACKLOG",
-    price: 60,
-    purchaseDate: iso("2026-02-01"),
-    soldDate: null,
-    soldPrice: null,
-    playtimeMinutes: 0,
-    genres: "Indie",
-    deletedAt: null,
-  },
-  {
-    id: "game-g4",
-    title: "G4 愿望单",
-    platform: "Steam",
-    store: "steam",
-    mediaFormat: "Digital",
-    status: "WISHLIST",
-    price: 200,
+    purchaseChannel: "京东",
+    mediaFormat: "CARTRIDGE",
+    acquisitionType: "PURCHASED",
+    ownershipStatus: "ACTIVE",
+    originalPrice: 380,
+    originalCurrency: "CNY",
+    paidAmountCny: 350,
     purchaseDate: iso("2026-02-10"),
+    soldAmountCny: null,
     soldDate: null,
-    soldPrice: null,
-    playtimeMinutes: 0,
-    genres: "Strategy",
+    soldChannel: null,
     deletedAt: null,
+    createdAt: iso("2026-02-10"),
+  },
+  {
+    id: "own-sold",
+    gameId: "game-sold",
+    platform: "Switch",
+    store: null,
+    purchaseChannel: "线下",
+    mediaFormat: "CARTRIDGE",
+    acquisitionType: "PURCHASED",
+    ownershipStatus: "SOLD",
+    originalPrice: 300,
+    originalCurrency: "CNY",
+    paidAmountCny: 300,
+    purchaseDate: iso("2026-01-15"),
+    soldAmountCny: 200,
+    soldDate: iso("2026-03-10"),
+    soldChannel: "闲鱼",
+    deletedAt: null,
+    createdAt: iso("2026-01-15"),
+  },
+  {
+    id: "own-free",
+    gameId: "game-free",
+    platform: "Steam",
+    store: "steam",
+    purchaseChannel: null,
+    mediaFormat: "DIGITAL",
+    acquisitionType: "FREE_CLAIM",
+    ownershipStatus: "ACTIVE",
+    originalPrice: null,
+    originalCurrency: null,
+    paidAmountCny: 0,
+    purchaseDate: iso("2026-02-01"),
+    soldAmountCny: null,
+    soldDate: null,
+    soldChannel: null,
+    deletedAt: null,
+    createdAt: iso("2026-02-01"),
+  },
+  {
+    id: "own-sub",
+    gameId: "game-sub",
+    platform: "PS5",
+    store: "psn",
+    purchaseChannel: null,
+    mediaFormat: "DIGITAL",
+    acquisitionType: "SUBSCRIPTION",
+    ownershipStatus: "ACTIVE",
+    originalPrice: null,
+    originalCurrency: null,
+    paidAmountCny: 0,
+    purchaseDate: iso("2026-03-01"),
+    soldAmountCny: null,
+    soldDate: null,
+    soldChannel: null,
+    deletedAt: null,
+    createdAt: iso("2026-03-01"),
+  },
+  {
+    id: "own-backlog",
+    gameId: "game-backlog",
+    platform: "Steam",
+    store: "steam",
+    purchaseChannel: null,
+    mediaFormat: "DIGITAL",
+    acquisitionType: "PURCHASED",
+    ownershipStatus: "ACTIVE",
+    originalPrice: 60,
+    originalCurrency: "CNY",
+    paidAmountCny: 60,
+    purchaseDate: iso("2026-02-20"),
+    soldAmountCny: null,
+    soldDate: null,
+    soldChannel: null,
+    deletedAt: null,
+    createdAt: iso("2026-02-20"),
+  },
+  {
+    id: "own-rated",
+    gameId: "game-rated",
+    platform: "Steam",
+    store: "steam",
+    purchaseChannel: null,
+    mediaFormat: "DIGITAL",
+    acquisitionType: "PURCHASED",
+    ownershipStatus: "ACTIVE",
+    originalPrice: 120,
+    originalCurrency: "CNY",
+    paidAmountCny: 120,
+    purchaseDate: iso("2026-01-20"),
+    soldAmountCny: null,
+    soldDate: null,
+    soldChannel: null,
+    deletedAt: null,
+    createdAt: iso("2026-01-20"),
   },
 ];
 
 export const fixtureGameAddOns: GameAddOnStatisticRow[] = [
   {
-    id: "dlc-g1-1",
-    gameId: "game-g1",
-    name: "G1 季票",
-    type: "SeasonPass",
-    amount: 30,
-    purchaseDate: iso("2026-01-10"),
+    id: "dlc-free-1",
+    ownershipId: "own-free",
+    name: "G3 付费 DLC",
+    type: "DLC",
+    originalAmount: 30,
+    originalCurrency: "CNY",
+    paidAmountCny: 30,
+    purchaseDate: iso("2026-02-15"),
     includeInCost: true,
+    deletedAt: null,
   },
+];
+
+export const fixtureGameWishes: GameWishStatisticRow[] = [
   {
-    id: "dlc-g2-1",
-    gameId: "game-g2",
-    name: "G2 扩展包",
-    type: "Expansion",
-    amount: 50,
-    purchaseDate: iso("2026-01-20"),
-    includeInCost: true,
+    id: "wish-wish-1",
+    gameId: "game-wish",
+    desiredPlatform: "Switch",
+    priority: "HIGH",
+    targetPrice: 350,
+    targetCurrency: "CNY",
+    createdAt: iso("2026-03-05"),
   },
 ];

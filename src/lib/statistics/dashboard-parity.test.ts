@@ -9,6 +9,8 @@ import {
   fixtureAssetMaintenance,
   fixtureGames,
   fixtureGameAddOns,
+  fixtureGameOwnerships,
+  fixtureGameWishes,
   fixtureSubscriptionBills,
   fixtureSubscriptions,
   iso,
@@ -26,7 +28,7 @@ function fakeRepository(): StatisticsRepository {
       return { subscriptions: fixtureSubscriptions, bills: fixtureSubscriptionBills };
     },
     async loadGameRows() {
-      return { games: fixtureGames, addOns: fixtureGameAddOns };
+      return { games: fixtureGames, ownerships: fixtureGameOwnerships, addOns: fixtureGameAddOns, wishes: fixtureGameWishes };
     },
     async earliestEventDate() {
       return iso("2026-01-01");
@@ -85,7 +87,7 @@ test("首页与统计页订阅月度/年度估算一致", async () => {
   assert.equal(metric(dashboard.subscriptions, "annual-estimate").value, 600);
 });
 
-test("首页与统计页游戏累计投入与整体每小时成本一致", async () => {
+test("首页与统计页游戏累计投入与当前持有投入一致", async () => {
   const repo = fakeRepository();
   const dashboard = await getDashboardStatistics({ repository: repo, now: NOW });
   const report = await getStatisticsReport(
@@ -97,11 +99,11 @@ test("首页与统计页游戏累计投入与整体每小时成本一致", async
     metric(report.domain!, "total-invested").value,
   );
   assert.equal(
-    metric(dashboard.games, "overall-hourly-cost").value,
-    metric(report.domain!, "overall-hourly-cost").value,
+    metric(dashboard.games, "current-invested").value,
+    metric(report.domain!, "current-invested").value,
   );
-  assert.equal(metric(dashboard.games, "total-invested").value, 560);
-  assert.equal(metric(dashboard.games, "overall-hourly-cost").value, 20);
+  assert.equal(metric(dashboard.games, "total-invested").value, 928);
+  assert.equal(metric(dashboard.games, "current-invested").value, 628);
 });
 
 test("首页摘要按业务域分域展示，无跨域合计字段", async () => {

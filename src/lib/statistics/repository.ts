@@ -10,7 +10,9 @@ import type {
   AssetMaintenanceStatisticRow,
   AssetStatisticRow,
   GameAddOnStatisticRow,
+  GameOwnershipStatisticRow,
   GameStatisticRow,
+  GameWishStatisticRow,
   SubscriptionBillStatisticRow,
   SubscriptionStatisticRow,
 } from "./test-fixtures";
@@ -30,7 +32,9 @@ export type SubscriptionRows = {
 
 export type GameRows = {
   games: GameStatisticRow[];
+  ownerships: GameOwnershipStatisticRow[];
   addOns: GameAddOnStatisticRow[];
+  wishes: GameWishStatisticRow[];
 };
 
 export interface StatisticsRepository {
@@ -127,51 +131,85 @@ async function loadSubscriptionRows(): Promise<SubscriptionRows> {
   return { subscriptions, bills };
 }
 
-/** 游戏窄字段查询：排除软删除，携带统计所需追加内容 */
+/** 游戏窄字段查询：档案 + 多持有版本 + 追加消费 + 愿望信息（仅统计所需字段） */
 async function loadGameRows(): Promise<GameRows> {
-  const [games, addOns] = await Promise.all([
+  const [games, ownerships, addOns, wishes] = await Promise.all([
     prisma.game.findMany({
       where: { deletedAt: null },
       select: {
         id: true,
         title: true,
-        platform: true,
-        store: true,
-        mediaFormat: true,
-        status: true,
-        price: true,
-        purchaseDate: true,
-        soldDate: true,
-        soldPrice: true,
-        playtimeMinutes: true,
+        developer: true,
+        publisher: true,
+        releaseDate: true,
         genres: true,
+        playStatus: true,
+        rating: true,
         deletedAt: true,
       },
     }),
-    prisma.gameAddOn.findMany({
+    prisma.gameOwnership.findMany({
+      where: { deletedAt: null },
       select: {
         id: true,
         gameId: true,
+        platform: true,
+        store: true,
+        purchaseChannel: true,
+        mediaFormat: true,
+        acquisitionType: true,
+        ownershipStatus: true,
+        originalPrice: true,
+        originalCurrency: true,
+        paidAmountCny: true,
+        purchaseDate: true,
+        soldAmountCny: true,
+        soldDate: true,
+        soldChannel: true,
+        deletedAt: true,
+        createdAt: true,
+      },
+    }),
+    prisma.gameAddOn.findMany({
+      where: { deletedAt: null },
+      select: {
+        id: true,
+        ownershipId: true,
         name: true,
         type: true,
-        amount: true,
+        originalAmount: true,
+        originalCurrency: true,
+        paidAmountCny: true,
         purchaseDate: true,
         includeInCost: true,
+        deletedAt: true,
+      },
+    }),
+    prisma.gameWish.findMany({
+      select: {
+        id: true,
+        gameId: true,
+        desiredPlatform: true,
+        priority: true,
+        targetPrice: true,
+        targetCurrency: true,
+        createdAt: true,
       },
     }),
   ]);
-  return { games, addOns };
+  return { games, ownerships, addOns, wishes };
 }
 
-/** 最早业务事件日期：用于「全部」范围自动对齐粒度 */
+/** 最早业务事件日期：用于「全部」范围自动对齐粒度（含游戏持有版本购买/追加/卖出） */
 async function earliestEventDate(): Promise<Date | null> {
-  const [assetMin, addOnMin, maintenanceMin, subBillMin, gameMin, gameAddOnMin] = await Promise.all([
+  const [assetMin, addOnMin, maintenanceMin, subBillMin, ownershipMin, ownershipSoldMin, gameAddOnMin] = await Promise.all([
     prisma.asset.aggregate({ where: { deletedAt: null }, _min: { purchaseDate: true } }),
     prisma.addOn.aggregate({ _min: { purchaseDate: true } }),
     prisma.maintenanceRecord.aggregate({ _min: { date: true } }),
     prisma.subscriptionBill.aggregate({ _min: { billDate: true } }),
-    prisma.game.aggregate({ where: { deletedAt: null }, _min: { purchaseDate: true } }),
-    prisma.gameAddOn.aggregate({ _min: { purchaseDate: true } }),
+    prisma.gameOwnership.aggregate({ where: { deletedAt: null }, _min: { purchaseDate: true } }),
+    prisma.gameOwnership.aggregate({ where: { deletedAt: null }, _min: { soldDate: true } }),
+    prisma.gameAddOn.aggregate({ where: { deletedAt: null }, _min: { purchaseDate: true } }),
   ]);
 
   const dates = [
@@ -179,7 +217,8 @@ async function earliestEventDate(): Promise<Date | null> {
     addOnMin._min.purchaseDate,
     maintenanceMin._min.date,
     subBillMin._min.billDate,
-    gameMin._min.purchaseDate,
+    ownershipMin._min.purchaseDate,
+    ownershipSoldMin._min.soldDate,
     gameAddOnMin._min.purchaseDate,
   ].filter((date): date is Date => !!date);
 

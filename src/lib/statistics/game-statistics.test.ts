@@ -2,8 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildGameStatistics } from "./game-statistics";
 import { buildBuckets } from "./range";
-import { STATISTICS_FIXTURE_NOW, fixtureGames, fixtureGameAddOns, iso } from "./test-fixtures";
-import type { GameStatisticRow, GameAddOnStatisticRow } from "./test-fixtures";
+import {
+  STATISTICS_FIXTURE_NOW,
+  fixtureGames,
+  fixtureGameOwnerships,
+  fixtureGameAddOns,
+  fixtureGameWishes,
+  iso,
+} from "./test-fixtures";
+import type { GameStatisticRow, GameOwnershipStatisticRow, GameAddOnStatisticRow, GameWishStatisticRow } from "./test-fixtures";
 import type { StatisticsFilters } from "./types";
 
 const NOW = STATISTICS_FIXTURE_NOW;
@@ -20,12 +27,16 @@ function allFilters(): StatisticsFilters {
 
 function build(overrides?: {
   games?: GameStatisticRow[];
+  ownerships?: GameOwnershipStatisticRow[];
   addOns?: GameAddOnStatisticRow[];
+  wishes?: GameWishStatisticRow[];
   filters?: StatisticsFilters;
 }) {
   return buildGameStatistics({
     games: overrides?.games ?? fixtureGames,
+    ownerships: overrides?.ownerships ?? fixtureGameOwnerships,
     addOns: overrides?.addOns ?? fixtureGameAddOns,
+    wishes: overrides?.wishes ?? fixtureGameWishes,
     filters: overrides?.filters ?? allFilters(),
     buckets: buildBuckets(overrides?.filters ?? allFilters()),
     now: NOW,
@@ -38,126 +49,173 @@ function metric(stats: ReturnType<typeof build>, key: string) {
   return found;
 }
 
-test("游戏库累计投入包含计入成本 DLC，排除 WISHLIST", () => {
+function trendSum(stats: ReturnType<typeof build>, key: string, field: string) {
+  const trend = stats.trends[key];
+  assert.ok(trend, `trend ${key} not found`);
+  return trend.reduce((sum, point) => sum + (point.values[field] ?? 0), 0);
+}
+
+function monthSum(stats: ReturnType<typeof build>, key: string, month: string, field: string) {
+  const trend = stats.trends[key];
+  assert.ok(trend, `trend ${key} not found`);
+  const matched = trend.filter((p) => p.key.startsWith(month));
+  assert.ok(matched.length > 0, `no bucket for ${month} in ${key}`);
+  return matched.reduce((sum, point) => sum + (point.values[field] ?? 0), 0);
+}
+
+function distributionValue(stats: ReturnType<typeof build>, prefix: string, name: string) {
+  const found = stats.distributions.find((d) => d.key.startsWith(prefix) && d.name === name);
+  assert.ok(found, `distribution ${prefix}-${name} not found`);
+  return found;
+}
+
+// ===== 核心金额指标 =====
+
+test("cumulative and current investment include body plus included add-ons", () => {
   const stats = build();
-  assert.equal(metric(stats, "total-invested").value, 560); // G1 150 + G2 350 + G3 60
+  assert.equal(metric(stats, "total-invested").value, 928);
+  assert.equal(metric(stats, "current-invested").value, 628);
 });
 
-test("游戏真实成本扣除实体卖出金额", () => {
+test("recovery only counts sold versions and real cost allows negative values", () => {
   const stats = build();
-  assert.equal(metric(stats, "real-cost").value, 360); // 150 + 150 + 60
+  assert.equal(metric(stats, "recovered").value, 200);
+  assert.equal(metric(stats, "real-cost").value, 728);
+
+  // 卖出价高于投入 → 单个版本真实成本为负；构造卖出 400 > 投入 300
+  const negative = build({
+    ownerships: fixtureGameOwnerships.map((o) =>
+      o.id === "own-sold" ? { ...o, soldAmountCny: 400 } : o
+    ),
+  });
+  assert.equal(metric(negative, "real-cost").value, 928 - 400);
 });
 
-test("整体每小时成本使用加权公式", () => {
+test("period net spend buckets by purchase, add-on, and sale dates", () => {
   const stats = build();
-  // (150 + 150) / (10 + 5) = 20
-  assert.equal(metric(stats, "overall-hourly-cost").value, 20);
+  assert.equal(metric(stats, "period-net-spend").value, 728);
+  const purchaseTotal = trendSum(stats, "cash-flow", "purchase");
+  assert.equal(purchaseTotal, 898);
+  assert.equal(trendSum(stats, "cash-flow", "addon"), 30);
+  assert.equal(trendSum(stats, "cash-flow", "recovery"), 200);
+  assert.equal(trendSum(stats, "cash-flow", "net"), 728);
 });
 
-test("已拥有游戏数排除 WISHLIST", () => {
+test("cash-flow buckets split by month", () => {
   const stats = build();
-  assert.equal(metric(stats, "owned-count").value, 3);
+  assert.equal(monthSum(stats, "cash-flow", "2026-01", "purchase"), 488);
+  assert.equal(monthSum(stats, "cash-flow", "2026-02", "purchase"), 410);
+  assert.equal(monthSum(stats, "cash-flow", "2026-02", "addon"), 30);
+  assert.equal(monthSum(stats, "cash-flow", "2026-03", "recovery"), 200);
+  assert.equal(monthSum(stats, "cash-flow", "2026-03", "net"), -200);
 });
 
-test("通关率分母排除 WISHLIST，SOLD 不自动视为通关", () => {
+// ===== 数量与效率指标 =====
+
+test("collection count counts catalogs, not ownership rows", () => {
   const stats = build();
-  // FINISHED 1 / 3 = 33.33%
-  const value = metric(stats, "completion-rate").value;
-  assert.ok(value !== null);
-  assert.equal(Math.round(value * 10000) / 10000, 0.3333);
+  assert.equal(metric(stats, "current-collection-count").value, 6);
+  assert.equal(metric(stats, "active-ownership-count").value, 6);
 });
 
-test("总游玩时长以小时输出", () => {
+test("completion rate uses catalog-level play status", () => {
   const stats = build();
-  assert.equal(metric(stats, "total-playtime-hours").value, 15);
+  assert.equal(metric(stats, "completion-rate").value, 0.5);
 });
 
-test("期间新增投入按游戏与追加内容购买日期归集", () => {
-  const feb = allFilters();
-  feb.from = iso("2026-02-01");
-  feb.to = iso("2026-02-28");
-  const stats = build({ filters: feb });
-  assert.equal(metric(stats, "period-new-invested").value, 60); // G3 02-01
-});
-
-test("零游玩时长游戏不进入每小时成本分子分母并产生质量提示", () => {
+test("add-on share relates included add-ons to total investment", () => {
   const stats = build();
-  const issue = stats.quality.find((q) => q.code === "zero-playtime");
-  assert.ok(issue);
-  assert.equal(issue.count, 1); // G3
-  assert.equal(issue.domain, "games");
+  assert.equal(metric(stats, "add-on-invested").value, 30);
+  assert.equal(metric(stats, "add-on-share").value, 0.03);
 });
 
-test("平台分布可按投入与数量输出", () => {
+test("paid average and median ignore free, gift, and subscription versions", () => {
   const stats = build();
-  const byInvested = stats.distributions.find((d) => d.key === "platform-invested-Steam");
-  assert.ok(byInvested);
-  // G1 150 + G3 60 = 210（G4 WISHLIST 排除）
-  assert.equal(byInvested.value, 210);
-  const byCount = stats.distributions.find((d) => d.key === "platform-count-Steam");
-  assert.ok(byCount);
-  assert.equal(byCount.value, 2);
+  assert.equal(metric(stats, "paid-average-price").value, 179.6);
+  assert.equal(metric(stats, "paid-median-price").value, 120);
 });
 
-test("WISHLIST 不进入平台投入分布", () => {
+test("duplicate purchase metrics keep the earliest paid version", () => {
   const stats = build();
-  const switchInvested = stats.distributions.find((d) => d.key === "platform-invested-Switch");
-  assert.ok(switchInvested);
-  assert.equal(switchInvested.value, 350); // G2 300 + DLC 50
+  assert.equal(metric(stats, "duplicate-purchase-count").value, 1);
+  assert.equal(metric(stats, "duplicate-purchase-invested").value, 350);
 });
 
-test("DLC includeInCost=false 不进入投入", () => {
-  const addOns = fixtureGameAddOns.map((a) => (a.id === "dlc-g1-1" ? { ...a, includeInCost: false } : a));
-  const stats = build({ addOns });
-  // G1 120（DLC 30 不计入）+ G2 350 + G3 60 = 530
-  assert.equal(metric(stats, "total-invested").value, 530);
-});
-
-test("Digital 标为 SOLD 时不扣除卖出金额", () => {
-  const games = fixtureGames.map((g) =>
-    g.id === "game-g1" ? { ...g, mediaFormat: "Digital", status: "SOLD", soldPrice: 100 } : g,
-  );
-  const stats = build({ games });
-  // G1 总投入 150，Digital 不扣回收 → 真实成本 150
-  assert.equal(metric(stats, "real-cost").value, 360); // G1 150 + G2 150 + G3 60
-});
-
-test("DLC 无购买日期：进入累计快照，不进入趋势并提示", () => {
-  const addOns = fixtureGameAddOns.map((a) => (a.id === "dlc-g2-1" ? { ...a, purchaseDate: null } : a));
-  const stats = build({ addOns });
-  // 累计投入仍含 G2 DLC 50
-  assert.equal(metric(stats, "total-invested").value, 560);
-  const issue = stats.quality.find((q) => q.code === "addon-missing-purchase-date");
-  assert.ok(issue);
-  assert.equal(issue.count, 1);
-});
-
-test("只有零时长游戏时整体每小时成本为 null 而非 0", () => {
-  const games = fixtureGames.map((g) => (g.id === "game-g1" ? { ...g, playtimeMinutes: 0 } : g));
-  const games2 = games.map((g) => (g.id === "game-g2" ? { ...g, playtimeMinutes: 0 } : g));
-  const stats = build({ games: games2 });
-  assert.equal(metric(stats, "overall-hourly-cost").value, null);
-});
-
-test("多类型字段分布保持 count，不伪造百分比", () => {
+test("recovery rate uses sold physical versions only", () => {
   const stats = build();
-  const genreCount = stats.distributions.filter((d) => d.key.startsWith("genre-")).reduce((s, d) => s + (d.count ?? 0), 0);
-  // G1 有两个类型，genre 总和可大于已拥有游戏数（3）
-  assert.ok(genreCount >= 3);
+  assert.equal(metric(stats, "recovery-rate").value, 0.67);
 });
 
-test("缺购买日期游戏产生质量提示", () => {
-  const games = fixtureGames.map((g) => (g.id === "game-g3" ? { ...g, purchaseDate: null } : g));
-  const stats = build({ games });
-  const issue = stats.quality.find((q) => q.code === "missing-purchase-date");
-  assert.ok(issue);
-  assert.equal(issue.count, 1);
-});
-
-test("每小时成本排行只统计游玩时长大于 0 的游戏", () => {
+test("rated average ignores unscored catalogs", () => {
   const stats = build();
-  const hourly = stats.rankings.filter((r) => r.key.startsWith("top-hourly-cost-"));
-  // G3 零时长不进入
-  assert.ok(hourly.every((r) => !r.title.includes("G3 零时长游戏")));
-  assert.ok(hourly.length >= 1);
+  assert.equal(metric(stats, "rated-average").value, 8.33);
+});
+
+// ===== 愿望单独立统计 =====
+
+test("wishlist metrics stay separate from asset metrics", () => {
+  const stats = build();
+  assert.equal(metric(stats, "wishlist-count").value, 1);
+  assert.ok(distributionValue(stats, "wishlist-priority", "HIGH").value >= 1);
+  assert.ok(distributionValue(stats, "wishlist-platform", "Switch").value >= 1);
+  assert.equal(metric(stats, "current-collection-count").value, 6, "仅愿望单游戏不进入收藏数");
+});
+
+// ===== 趋势 =====
+
+test("new paid ownerships trend counts purchased versions per bucket", () => {
+  const stats = build();
+  assert.equal(monthSum(stats, "new-paid-ownerships", "2026-01", "value"), 3);
+  assert.equal(monthSum(stats, "new-paid-ownerships", "2026-02", "value"), 2);
+  assert.equal(monthSum(stats, "new-paid-ownerships", "2026-03", "value"), 0);
+});
+
+// ===== 构成 =====
+
+test("platform distribution uses active version counts and cumulative investment", () => {
+  const stats = build();
+  assert.equal(distributionValue(stats, "platform-count", "Steam").value, 4);
+  assert.equal(distributionValue(stats, "platform-count", "Switch").value, 1);
+  assert.equal(distributionValue(stats, "platform-invested", "Steam").value, 278);
+});
+
+test("play status distribution counts catalogs, not versions", () => {
+  const stats = build();
+  assert.equal(distributionValue(stats, "play-status", "FINISHED").value, 2);
+  assert.equal(distributionValue(stats, "play-status", "BACKLOG").value, 2);
+  assert.equal(distributionValue(stats, "play-status", "COMPLETED").value, 1);
+});
+
+test("rating band distribution only counts rated catalogs", () => {
+  const stats = build();
+  assert.equal(distributionValue(stats, "rating-band", "9.0-10.0").value, 1);
+  assert.equal(distributionValue(stats, "rating-band", "8.0-8.5").value, 1);
+});
+
+// ===== 数据质量 =====
+
+test("quality flags paid version missing paid CNY, purchase date, and incomplete sales", () => {
+  const stats = build({
+    ownerships: fixtureGameOwnerships.map((o) => {
+      if (o.id === "own-multi-steam") return { ...o, paidAmountCny: null };
+      if (o.id === "own-backlog") return { ...o, purchaseDate: null };
+      if (o.id === "own-sold") return { ...o, soldDate: null };
+      return o;
+    }),
+  });
+  const codes = stats.quality.map((q) => q.code);
+  assert.ok(codes.includes("missing-paid-cny"));
+  assert.ok(codes.includes("missing-purchase-date"));
+  assert.ok(codes.includes("incomplete-sale"));
+});
+
+test("all old playtime outputs are gone from the statistics contract", () => {
+  const stats = build();
+  const keys = stats.metrics.map((m) => m.key).join(",");
+  assert.ok(!keys.includes("playtime"));
+  assert.ok(!keys.includes("hourly"));
+  const allOutput = JSON.stringify(stats);
+  assert.ok(!allOutput.includes("playtimeMinutes"));
+  assert.ok(!allOutput.includes("total-playtime-hours"));
+  assert.ok(!allOutput.includes("overall-hourly-cost"));
 });

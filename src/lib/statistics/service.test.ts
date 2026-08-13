@@ -9,6 +9,8 @@ import {
   fixtureAssetMaintenance,
   fixtureGames,
   fixtureGameAddOns,
+  fixtureGameOwnerships,
+  fixtureGameWishes,
   fixtureSubscriptionBills,
   fixtureSubscriptions,
   iso,
@@ -41,7 +43,7 @@ function fakeRepository(callLog: CallLog, failGames = false): StatisticsReposito
     async loadGameRows() {
       callLog.push("games");
       if (failGames) throw new Error("boom: database exploded");
-      return { games: fixtureGames, addOns: fixtureGameAddOns };
+      return { games: fixtureGames, ownerships: fixtureGameOwnerships, addOns: fixtureGameAddOns, wishes: fixtureGameWishes };
     },
     async earliestEventDate() {
       return iso("2026-01-01");
