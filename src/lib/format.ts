@@ -55,6 +55,40 @@ export const gameAddOnTypeLabel: Record<string, string> = {
   Other: "其他"
 };
 
+// ===== 游戏库 v2：档案 / 持有版本维度标签 =====
+// 旧 gameStatusLabel / gameMediaFormatLabel 在 Task 15 全站迁移完成后移除。
+
+export const gamePlayStatusLabel: Record<string, string> = {
+  BACKLOG: "未开始",
+  PLAYING: "在玩",
+  FINISHED: "已通关",
+  COMPLETED: "全收集",
+  PAUSED: "暂停",
+  DROPPED: "弃坑",
+  ARCHIVED: "归档"
+};
+
+export const gameOwnershipStatusLabel: Record<string, string> = {
+  ACTIVE: "持有中",
+  SOLD: "已卖出",
+  RETURNED: "已归还",
+  ACCESS_ENDED: "已失去访问权"
+};
+
+export const gameAcquisitionTypeLabel: Record<string, string> = {
+  PURCHASED: "购买",
+  FREE_CLAIM: "免费领取",
+  GIFT: "赠送",
+  SUBSCRIPTION: "订阅获得",
+  BORROWED: "借用"
+};
+
+export const gameMediaFormatV2Label: Record<string, string> = {
+  DIGITAL: "数字版",
+  CARTRIDGE: "卡带",
+  DISC: "光盘"
+};
+
 let serverCookies: (() => any) | undefined;
 if (typeof window === "undefined") {
   try {
