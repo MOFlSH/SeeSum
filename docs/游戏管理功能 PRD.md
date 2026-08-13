@@ -1,3 +1,15 @@
+> ## ⚠️ 本文档已过时（superseded）
+>
+> 本文档描述的旧版游戏管理模型（单条 Game 记录承载平台/价格/游玩时长，`GameStatus` 含 WISHLIST/SOLD，
+> `GameMediaFormat` 含 SubscriptionIncluded/Borrowed/Gift，以及 playtimeMinutes/startedAt/finishedAt/
+> worthKeeping 等字段）已被 **「档案 + 多持有版本」模型** 取代。
+>
+> 现行设计与实现请参阅：
+> - [`docs/游戏库重构优化 PRD.md`](./游戏库重构优化%20PRD.md)（新口径与数据模型）
+> - [`docs/wiki/12-game-management.md`](./wiki/12-game-management.md)（最新实现说明）
+>
+> 本文件仅作历史存档保留，不再更新；其内容不代表当前系统行为。
+
 # SeeSum 游戏管理功能 PRD
 
 > 状态：头脑风暴稿  

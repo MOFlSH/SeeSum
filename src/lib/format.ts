@@ -24,27 +24,6 @@ export const billingCycleLabel: Record<string, string> = {
   CUSTOM: "自定义周期"
 };
 
-export const gameStatusLabel: Record<string, string> = {
-  WISHLIST: "想玩",
-  BACKLOG: "已拥有未开始",
-  PLAYING: "在玩",
-  FINISHED: "已通关",
-  COMPLETED: "全收集",
-  PAUSED: "暂停",
-  DROPPED: "弃坑",
-  ARCHIVED: "归档",
-  SOLD: "已卖出"
-};
-
-export const gameMediaFormatLabel: Record<string, string> = {
-  Digital: "数字版",
-  Cartridge: "卡带",
-  Disc: "光盘",
-  SubscriptionIncluded: "订阅库",
-  Borrowed: "借用",
-  Gift: "礼物"
-};
-
 export const gameAddOnTypeLabel: Record<string, string> = {
   DLC: "DLC",
   SeasonPass: "季票",
@@ -54,9 +33,6 @@ export const gameAddOnTypeLabel: Record<string, string> = {
   PhysicalBonus: "实体限定",
   Other: "其他"
 };
-
-// ===== 游戏库 v2：档案 / 持有版本维度标签 =====
-// 旧 gameStatusLabel / gameMediaFormatLabel 在 Task 15 全站迁移完成后移除。
 
 export const gamePlayStatusLabel: Record<string, string> = {
   BACKLOG: "未开始",

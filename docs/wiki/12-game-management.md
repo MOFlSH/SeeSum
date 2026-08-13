@@ -2,22 +2,26 @@
 
 ## 12.1 系统概述
 
-游戏管理系统是 SeeSum 在实物资产与订阅管理之外的第三个功能域，允许用户管理实体游戏（卡带/光盘）和数字游戏的所有权、游玩进度与成本，并通过外部数据源自动补全元数据、封面和 Steam 库游戏。
+游戏管理系统是 SeeSum 在实物资产与订阅管理之外的第三个功能域。v2 采用「档案 + 多持有版本」模型：一个游戏档案（Game）承载标题、评分、游玩状态、备注与外部元数据；同一款游戏在不同平台/载体的购入记录拆分到多个持有版本（GameOwnership），避免同一游戏多平台时评分/状态重复维护。追加消费（DLC 等）挂靠在具体持有版本下。
 
 ### 核心能力
 
 | 能力 | 说明 |
 | :--- | :--- |
-| 游戏资产 CRUD | 创建、状态流转、编辑、软删除（回收站）、卖出回血 |
-| 外部数据搜索 | 同时搜索 Steam Store / RAWG / IGDB，归一化候选后导入 |
-| 元数据同步 | 从外部重新拉取开发商/发行商/类型/简介等元数据，不覆盖用户已编辑字段 |
-| 封面缓存 | 下载远程封面到本地 `uploads/games/`，缩放为 300×400 webp 缩略图 |
-| Steam 库导入 | 通过 Steam Web API 拉取已拥有游戏列表，供用户逐条导入 |
+| 档案与持有版本 | 档案（标题/评分/状态/备注）与持有版本（平台/载体/获得方式/金额/卖出）分离，互不重复 |
+| 愿望单 | 独立愿望单记录（优先级/目标价格），转购入时原子迁移并保存目标价快照 |
+| 生命周期 | 持有版本可卖出（实体）、归还（借用）、结束访问权（订阅），事务 + 状态保护 |
+| 外部数据搜索 | 同时搜索 Steam Store / RAWG / IGDB，归一化候选后导入（我的游戏 / 愿望单） |
+| 元数据同步 | 从外部重新拉取开发商/发行商/类型/简介等，**不覆盖**评分/游玩状态/备注 |
+| 封面缓存 | 下载远程封面到本地 `uploads/games/`，缩放为缩略图 |
+| Steam 库导入 | 通过 Steam Web API 拉取已拥有列表，预览分类后确认导入；**忽略一切游玩时长** |
 | API 配置管理 | 在 `/settings/game-integrations` 页面管理三方 API Key，加密存储本地 |
+
+**口径约定（全站一致）**：不记录、不展示、不统计游玩时长 / 每小时成本 / 日均成本 / 「值得保留」等旧口径；投入金额统一使用人民币实际支付（`paidAmountCny`），原币字段仅作留档。
 
 ## 12.2 数据模型
 
-### Game（核心模型）
+### Game（档案，仅元数据）
 
 `prisma/schema.prisma` → `model Game`
 
@@ -25,110 +29,105 @@
 | :--- | :--- | :--- |
 | `id` | String (cuid) | 主键 |
 | `title` | String | 游戏标题 |
-| `originalTitle` | String? | 外文原名（IGDB 提供） |
-| `platform` | String | Steam / Switch / PS5 / PS4 / Xbox / Epic / GOG / AppStore / Other |
-| `mediaFormat` | GameMediaFormat (enum) | Digital / Cartridge / Disc / SubscriptionIncluded / Borrowed / Gift |
-| `status` | GameStatus (enum) | WISHLIST / BACKLOG / PLAYING / FINISHED / COMPLETED / PAUSED / DROPPED / SOLD / ARCHIVED |
-| `price` | Float | 购入价（CNY） |
-| `purchaseDate` | DateTime? | 购入日期 |
-| `store` | String? | 购买商店（Steam / Nintendo eShop 等） |
-| `region` | String? | 区服（CN / HK / JP / US / EU 等） |
-| `purchaseChannel` | String? | 购买渠道（淘宝 / 京东 / 二手） |
-| `orderNumber` | String? | 订单号 |
-| `sellPrice` | Float? | 卖出价格 |
-| `sellDate` | DateTime? | 卖出日期 |
-| `sellChannel` | String? | 卖出渠道 |
-| `playtimeMinutes` | Int? | 游玩时长 |
-| `developer` | String? | 开发商 |
-| `publisher` | String? | 发行商 |
-| `genre` | String? | 类型（逗号分隔） |
-| `releaseDate` | String? | 发售日期 |
-| `description` | String? | 游戏简介 |
-| `coverPath` | String? | 本地封面路径（以 `/uploads/` 开头） |
-| `externalCoverUrl` | String? | 远程封面 URL（候选导入时保存） |
-| `imageSyncedAt` | DateTime? | 封面最后同步时间 |
+| `originalTitle` | String? | 外文原名 |
+| `sortTitle` | String? | 排序标题 |
+| `description` | String? | 简介 |
+| `coverImage` / `heroImage` | String? | 本地封面 / 横幅路径 |
+| `externalCoverUrl` | String? | 外部原始封面 URL（刷新/重试用） |
+| `developer` / `publisher` | String? | 开发商 / 发行商 |
+| `releaseDate` | DateTime? | 发售日期 |
+| `genres` | String? | 类型（逗号分隔） |
+| `playStatus` | GamePlayStatus (enum) | BACKLOG / PLAYING / FINISHED / COMPLETED / PAUSED / DROPPED / ARCHIVED |
+| `rating` | Float? | 评分 1.0–10.0（0.5 步进） |
 | `notes` | String? | 用户备注 |
-| `deletedAt` | DateTime? | 软删除时间戳（非空表示已删除） |
+| `deletedAt` | DateTime? | 软删除时间戳 |
 | `createdAt` / `updatedAt` | DateTime | 审计字段 |
 
-**关系**：
-- `externalLinks` → `GameExternalLink[]`（外部平台链接）
-- `addOns` → `GameAddOn[]`（DLC / 追加内容）
+档案**不包含**平台、价格、购入日期等交易字段——全部归持有版本。
 
-### GameExternalLink
+### GameOwnership（持有版本）
 
 | 字段 | 类型 | 说明 |
 | :--- | :--- | :--- |
 | `id` | String (cuid) | 主键 |
 | `gameId` | String | 外键 → Game |
-| `source` | String | 数据源：steam / rawg / igdb |
-| `externalId` | String | 外部平台上的 ID |
-| `url` | String? | 外部平台上的商店页 URL |
-| `rawSnapshot` | String? | 候选原始快照 JSON（trim 后仅保留标题/年份/平台等核心字段） |
-| `createdAt` / `updatedAt` | DateTime | 审计字段 |
-
-### GameAddOn
-
-| 字段 | 类型 | 说明 |
-| :--- | :--- | :--- |
-| `id` | String (cuid) | 主键 |
-| `gameId` | String | 外键 → Game |
-| `name` | String | DLC / 追加内容名称 |
-| `price` | Float? | 购入价 |
-| `includeInCost` | Boolean | 是否计入游戏总投入成本 |
+| `editionName` | String? | 标准版 / 豪华版 / 年度版 |
+| `platform` | String | Steam / Switch / PS5 / PS4 / Xbox / Epic / GOG / AppStore / Other |
+| `region` | String? | 区服（CN / HK / JP / US / EU 等） |
+| `mediaFormat` | GameMediaFormat (enum) | DIGITAL / CARTRIDGE / DISC |
+| `acquisitionType` | GameAcquisitionType (enum) | PURCHASED / FREE_CLAIM / GIFT / SUBSCRIPTION / BORROWED |
+| `ownershipStatus` | GameOwnershipStatus (enum) | ACTIVE / SOLD / RETURNED / ACCESS_ENDED（默认 ACTIVE） |
+| `store` | String? | 购买商店 |
+| `purchaseChannel` / `orderNumber` | String? | 购买渠道 / 订单号 |
+| `originalPrice` / `originalCurrency` | Float? / String? | 原币金额（仅留档，成对填写） |
+| `paidAmountCny` | Float? | **人民币实际支付金额（所有统计统一使用）**；付费购入手动创建必填，Steam 导入可暂为 null 待补全 |
 | `purchaseDate` | DateTime? | 购入日期 |
+| `soldOriginalPrice` / `soldOriginalCurrency` | Float? / String? | 卖出原币金额 |
+| `soldAmountCny` | Float? | 人民币实际回收金额 |
+| `soldDate` / `soldChannel` | DateTime? / String? | 卖出日期 / 渠道 |
+| `wishTargetPriceSnapshot` / `wishTargetCurrencySnapshot` | Float? / String? | 愿望单转购入时的目标价快照 |
+| `deletedAt` | DateTime? | 软删除时间戳 |
+
+生命周期约束（服务层事务 + `updateMany` 状态保护）：
+- SOLD：仅 PURCHASED 且实体载体（CARTRIDGE / DISC）可卖出
+- RETURNED：仅 BORROWED 可归还
+- ACCESS_ENDED：仅 SUBSCRIPTION 可结束访问权
+- 卖出日期不得早于购入日期
+
+### GameWish（愿望单，档案唯一）
+
+| 字段 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `id` | String (cuid) | 主键 |
+| `gameId` | String (unique) | 外键 → Game，一个档案至多一条愿望 |
+| `desiredPlatform` | String? | 期望平台 |
+| `priority` | String | HIGH / MEDIUM / LOW |
+| `targetPrice` / `targetCurrency` | Float? / String? | 目标价格（成对填写） |
 | `notes` | String? | 备注 |
-| `createdAt` / `updatedAt` | DateTime | 审计字段 |
 
-### GameMetadataCache（外部搜索缓存）
+转购入（`POST /api/games/[id]/wish/acquire`）在单事务内：重读愿望 → 创建持有版本并复制目标价快照 → 删除愿望。
 
-| 字段 | 类型 | 说明 |
-| :--- | :--- | :--- |
-| `id` | String (cuid) | 主键 |
-| `source` | String | 数据源：steam / rawg / igdb |
-| `cacheKey` | String | 缓存键（搜索关键词或 externalId） |
-| `payload` | String | JSON 序列化候选结果 |
-| `expiresAt` | DateTime | 过期时间（搜索 24h，详情 7d） |
-| `createdAt` / `updatedAt` | DateTime | 审计字段 |
-
-Index：`(source, cacheKey)` + `(expiresAt)`
-
-### IntegrationSetting（三方 API 本地配置）
+### GameAddOn（追加消费，挂持有版本）
 
 | 字段 | 类型 | 说明 |
 | :--- | :--- | :--- |
 | `id` | String (cuid) | 主键 |
-| `provider` | String | steam / rawg / igdb |
-| `key` | String | steamWebApiKey / steamId64 / rawgApiKey / igdbClientId / igdbClientSecret / igdbAccessToken |
-| `valueEncrypted` | String | AES-GCM 加密后的值 |
-| `valuePreview` | String? | 掩码预览（如 abcd••••wxyz） |
-| `source` | String | ui / env（配置来源） |
-| `lastTestedAt` | DateTime? | 最后测试时间 |
-| `lastStatus` | String? | ok / missing / invalid / failed / untested |
-| `lastErrorType` | String? | CONFIG_MISSING / UNAUTHORIZED / RATE_LIMITED / NETWORK_TIMEOUT / PROVIDER_UNAVAILABLE / INVALID_RESPONSE |
-| `expiresAt` | DateTime? | 仅 IGDB access token |
-| `createdAt` / `updatedAt` | DateTime | 审计字段 |
+| `ownershipId` | String | 外键 → GameOwnership |
+| `name` | String | 名称（DLC / 季票等） |
+| `type` | String? | DLC / SeasonPass / Expansion / Upgrade / InGamePurchase / PhysicalBonus / Other |
+| `originalAmount` / `originalCurrency` | Float? / String? | 原币金额 |
+| `paidAmountCny` | Float | 人民币实际支付金额 |
+| `purchaseDate` | DateTime? | 购入日期 |
+| `includeInCost` | Boolean | 是否计入持有版本投入 |
+| `description` / `attachment` | String? | 备注 / 附件路径 |
 
-Unique Index：`(provider, key)`，Index：`(provider)`
+### GameExternalLink（外部平台链接，结构不变）
 
-### GameStatus 枚举
+| 字段 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `id` | String (cuid) | 主键 |
+| `gameId` | String | 外键 → Game |
+| `source` | String | steam / rawg / igdb / manual |
+| `externalId` | String? | 外部平台 ID |
+| `url` | String? | 商店页 URL |
+| `lastSyncedAt` | DateTime? | 最后同步时间 |
+| `rawSnapshot` | String? | 候选原始快照（trim 后仅保留核心字段） |
+
+### GameMetadataCache / IntegrationSetting
+
+结构不变（见下文 12.4 / 12.7），`IntegrationSetting` 用于三方 API 配置，不随备份导出。
+
+### 枚举
 
 ```
-WISHLIST | BACKLOG | PLAYING | FINISHED | COMPLETED | PAUSED | DROPPED | SOLD | ARCHIVED
+GamePlayStatus:     BACKLOG | PLAYING | FINISHED | COMPLETED | PAUSED | DROPPED | ARCHIVED
+GameOwnershipStatus: ACTIVE | SOLD | RETURNED | ACCESS_ENDED
+GameAcquisitionType: PURCHASED | FREE_CLAIM | GIFT | SUBSCRIPTION | BORROWED
+GameMediaFormat:    DIGITAL | CARTRIDGE | DISC
+GameWishPriority:   HIGH | MEDIUM | LOW
 ```
 
-状态流转规则：
-- PLAYING 和 FINISHED 有专用的「标记为在玩 / 标记为已通关」按钮
-- SOLD 仅限 Cartridge / Disc 载体
-- ARCHIVED 表示归档，不再参与日常统计
-
-### GameMediaFormat 枚举
-
-```
-Digital | Cartridge | Disc | SubscriptionIncluded | Borrowed | Gift
-```
-
-- Switch / PS5 / PS4 / Xbox 平台必须选择 Digital / Cartridge / Disc 之一
+旧口径（WISHLIST / SOLD 状态、SubscriptionIncluded / Borrowed / Gift 载体、playtimeMinutes / startedAt / finishedAt / worthKeeping 字段）已在 v2 中移除；愿望单与卖出改为独立记录/状态。
 
 ## 12.3 目录结构
 
@@ -221,15 +220,19 @@ src/
 ### 12.4.2 候选导入流程
 
 ```
-用户选择候选 + 填写购买信息
-  → POST /api/games/import-candidate
-    → 1. 重复检测
-         - strong: 同 source + externalId 已存在 → 409 + strongMatch=true
-         - weak: 同 normalizedTitle + platform + mediaFormat → 409 + weakMatches[]
-    → 2. 创建 Game（基础字段 + coverPath/cached 封面）
-    → 3. 创建 GameExternalLink（含 rawSnapshot）
-    → 4. 异步下载封面（不阻塞响应）
+用户选择候选 + 加入方式（我的游戏 / 愿望单）
+  → POST /api/games/import-candidate（destination: "ownership" | "wishlist"）
+    → 1. 分类（Task 12 import-service）：
+         - NEW_GAME                → 直接导入（创建档案）
+         - ADD_OWNERSHIP           → 直接导入（复用档案，追加持有版本）
+         - POSSIBLE_DUPLICATE      → 409 + matches，用户确认后带 skipDuplicateCheck 重试
+         - EXACT_OWNERSHIP_EXISTS  → 409（同平台版本已存在）
+    → 2. 事务内：创建/复用档案 → 创建外部链接 → 创建持有版本或愿望
+    → 3. 封面缓存（事务外，失败不阻断导入）
+    → 4. 返回 { game, ownership?, wish?, coverDownloaded, warnings }
 ```
+
+契约：外部候选快照**不含** playtime 等时长字段；元数据同步更新标题/开发商等，但**不覆盖**评分、游玩状态、备注；付费购入缺少 `paidAmountCny` 时返回 warnings 提示补全，绝不虚构价格。
 
 ### 12.4.3 元数据同步
 
@@ -237,8 +240,18 @@ src/
 POST /api/games/[id]/sync-metadata
   → 1. 读取 GameExternalLink
   → 2. 调用 provider.getDetails(externalId)
-  → 3. 合并（只覆盖 description/genres/developer/publisher/releaseDate，不覆盖用户已编辑字段）
+  → 3. 合并（只覆盖 description/genres/developer/publisher/releaseDate 等元数据，不覆盖评分/游玩状态/备注）
 ```
+
+### 12.4.3a Steam 库导入（预览 + 确认）
+
+```
+POST /api/games/import/steam-owned   → 只读预览：规范化 + 分类（NEW_GAME / ADD_OWNERSHIP / POSSIBLE_DUPLICATE / EXACT_OWNERSHIP_EXISTS），不写库
+PUT  /api/games/import/steam-owned   → 单事务应用选中行
+```
+
+- 上游可能返回 `playtime_forever` / `rtime_last_played`，但预览只解构 `appid / name / img_icon_url`，响应**绝不包含时间字段**。
+- 导入的持有版本为 Steam / DIGITAL / PURCHASED / ACTIVE，`paidAmountCny = null`、无购买日期——Steam 不提供实际支付金额，UI 提示补全，统计质量面板以 `missing-paid-cny` 提示。
 
 ### 12.4.4 Provider 适配器接口
 
@@ -268,78 +281,79 @@ IGDB token 缓存优先级：
 
 ## 12.5 API 路由清单
 
-### 游戏 CRUD
+### 档案与持有版本
 
 | 方法 | 路径 | 说明 |
 | :--- | :--- | :--- |
-| GET | `/api/games` | 列表支持筛选/排序/关键词搜索，不支持 include 维护记录 |
-| POST | `/api/games` | 创建游戏（含 Zod 校验） |
-| GET | `/api/games/[id]` | 详情 |
-| PATCH | `/api/games/[id]` | 更新状态/字段 |
-| DELETE | `/api/games/[id]` | 软删除（deletedAt = now） |
+| GET | `/api/games` | 列表（view=library/history/wishlist、筛选、排序、搜索） |
+| POST | `/api/games` | 创建档案 |
+| GET / PUT / PATCH / DELETE | `/api/games/[id]` | 详情 / 更新 / 状态流转(trash/restore/status/cover) / 软删除 |
+| POST | `/api/games/[id]/ownerships` | 添加持有版本 |
+| PATCH / DELETE | `/api/games/[id]/ownerships/[ownershipId]` | 更新 / 软删除持有版本 |
+| POST | `/api/games/[id]/ownerships/[ownershipId]/sell` | 卖出（仅实体付费版本） |
+| POST | `/api/games/[id]/ownerships/[ownershipId]/return` | 归还（仅借用） |
+| POST | `/api/games/[id]/ownerships/[ownershipId]/end-access` | 结束访问权（仅订阅） |
+| POST | `/api/games/[id]/ownerships/[ownershipId]/addons` | 添加追加消费 |
+| PATCH / DELETE | `/api/games/[id]/ownerships/[ownershipId]/addons/[addonId]` | 更新 / 删除追加消费 |
+
+### 愿望单与合并
+
+| 方法 | 路径 | 说明 |
+| :--- | :--- | :--- |
+| PUT / DELETE | `/api/games/[id]/wish` | 新增/更新 / 移除愿望单 |
+| POST | `/api/games/[id]/wish/acquire` | 愿望转购入（单事务，保存目标价快照） |
+| POST | `/api/games/merge` | 档案合并（逐字段选择 + 双愿望显式解析） |
 
 ### 外部数据集成
 
 | 方法 | 路径 | 说明 |
 | :--- | :--- | :--- |
-| GET | `/api/games/search` | 搜索外部数据源，支持 q/platform/limit |
-| GET | `/api/games/providers/status` | 返回各 provider 启用/禁用状态 |
-| POST | `/api/games/import-candidate` | 导入候选（含重复检测+409 冲突响应） |
+| GET | `/api/games/search` | 搜索外部数据源（候选列表） |
+| POST | `/api/games/import-candidate` | 导入候选（destination 双目的地 + 四级分类） |
 | POST | `/api/games/[id]/sync-metadata` | 同步元数据 |
 | POST | `/api/games/[id]/cover/retry` | 重试封面下载 |
-| POST | `/api/games/import/steam-owned` | Steam 库导入 |
+| POST / PUT | `/api/games/import/steam-owned` | Steam 库预览 / 应用 |
+| GET | `/api/games/metrics` | 游戏统计摘要（type=summary/trend，与首页/洞察同口径） |
 
 ### 三方 API 配置管理
 
 | 方法 | 路径 | 说明 |
 | :--- | :--- | :--- |
 | GET | `/api/settings/game-integrations` | 获取脱敏配置视图 |
-| PUT | `/api/settings/game-integrations/[provider]` | 保存配置 |
-| DELETE | `/api/settings/game-integrations/[provider]` | 清除 UI 配置（回落 env） |
+| PUT / DELETE | `/api/settings/game-integrations/[provider]` | 保存 / 清除配置 |
 | POST | `/api/settings/game-integrations/[provider]` | 测试连接 |
 | POST | `/api/settings/game-integrations/igdb/refresh-token` | 刷新 IGDB token |
 
 ## 12.6 页面与组件
 
-### 游戏列表页 `/games`
+### 游戏库页 `/games`
 
-- [game-manager.tsx](file:///h:/WORK/SeeSum/src/components/game-manager.tsx)：客户端逻辑，包含搜索/筛选/排序/分页
-  - 搜索防抖 + AbortController 取消过期请求
-  - 筛选：platform / mediaFormat / status
-  - 排序：title / price / playtimeMinutes / purchaseDate / createdAt
-- 每行显示：封面缩略图、标题、状态 pill、平台、载体、购买价、游玩时长、操作按钮
-- 顶部按钮：「搜索导入」→ GameSearchDrawer、「新增游戏」→ GameDrawer
+- [game-library-shell.tsx](file:///h:/WORK/SeeSum/src/components/games/game-library-shell.tsx)：主壳（我的游戏 / 愿望单双视图、顶部摘要、组合筛选、6 种排序、网格/表格切换、防抖搜索 + AbortController）
+- [game-library-list.tsx](file:///h:/WORK/SeeSum/src/components/games/game-library-list.tsx) / [game-card.tsx](file:///h:/WORK/SeeSum/src/components/games/game-card.tsx)：列表与卡片（封面、状态、评分、平台、版本数、累计/当前投入、最近购入）
+- [game-wish-list.tsx](file:///h:/WORK/SeeSum/src/components/games/game-wish-list.tsx)：愿望单卡片（优先级、目标价）
+- [game-list-state.ts](file:///h:/WORK/SeeSum/src/components/games/game-list-state.ts)：URL 可恢复的状态解析（view/search/筛选/排序）
+- 抽屉：[game-catalog-drawer.tsx](file:///h:/WORK/SeeSum/src/components/games/game-catalog-drawer.tsx)（档案）、[game-ownership-drawer.tsx](file:///h:/WORK/SeeSum/src/components/games/game-ownership-drawer.tsx)（持有版本）、[game-wish-drawer.tsx](file:///h:/WORK/SeeSum/src/components/games/game-wish-drawer.tsx)（愿望）
+- **卡片不展示游玩时长 / 日均成本 / 每小时成本 / 购买结论**；愿望单「已购入」走 acquire 事务接口
 
 ### 搜索导入抽屉
 
-- [game-search-drawer.tsx](file:///h:/WORK/SeeSum/src/components/game-search-drawer.tsx)
-  - 步骤一：搜索输入（防抖 280ms），显示候选列表（封面、标题、年份、平台、数据源 badge）
-  - 步骤二：选中候选后进入购买表单（平台、载体、购买价、日期、商店、区服、初始状态）
-  - 重复检测：处理 409 响应，提供「仍然保存」按钮
-  - 数据源状态条：显示各 provider 是否可用
+- [game-import-drawer.tsx](file:///h:/WORK/SeeSum/src/components/games/game-import-drawer.tsx)：搜索 / Steam 库双模式
+  - 搜索模式：候选列表 → 加入方式（加入我的游戏 / 加入愿望单）→ 持有版本或愿望字段
+  - Steam 模式：输入 SteamID64 → 预览分类列表（新档案/追加版本可勾选，疑似重复/已存在提示）→ 确认导入
+- [game-merge-drawer.tsx](file:///h:/WORK/SeeSum/src/components/games/game-merge-drawer.tsx)：档案合并（逐字段选择保留 + 双愿望显式解析）
 
 ### 游戏详情页 `/games/[id]`
 
-- 标题区：封面大图（或空图标）、标题、platform/status pill、操作按钮
-- 概览区：卡片式展示购买信息、状态和时间线
-- [game-detail-actions.tsx](file:///h:/WORK/SeeSum/src/components/game-detail-actions.tsx)：操作栏组件
-  - 编辑 → GameDrawer
-  - 标记为在玩 / 已通关
-  - 卖出回血（仅 Cartridge/Disc）
-  - 同步元数据（有外部链接时）
-  - 重试封面（有 externalCoverUrl 时）
-  - 移至回收站（删除确认）
+- [game-detail-shell.tsx](file:///h:/WORK/SeeSum/src/components/games/game-detail-shell.tsx)：五区块（档案信息 / 持有版本 / 成本分析 / 按版本分组的追加消费 / 外部数据）
+- [game-ownership-card.tsx](file:///h:/WORK/SeeSum/src/components/games/game-ownership-card.tsx)：持有版本卡片（含上下文生命周期按钮：卖出仅实体付费、归还仅借用、结束访问权仅订阅）
+- [game-detail-actions.tsx](file:///h:/WORK/SeeSum/src/components/games/game-detail-actions.tsx) / [game-ownership-actions.tsx](file:///h:/WORK/SeeSum/src/components/games/game-ownership-actions.tsx)：标题区与版本操作
+- 成本摘要：累计投入 / 当前持有投入 / 累计回收 / **允许为负**的真实成本；卖出用表单面板而非 prompt
 
 ### 三方 API 配置页 `/settings/game-integrations`
 
 - 服务端渲染初始视图（`force-dynamic`）
 - 顶部状态摘要（可用数据源 / 未配置 / 最近测试时间）
-- 三张数据源卡片，每张包含：
-  - 字段列表（掩码预览 + 来源标签）
-  - 编辑表单（密码模式输入，留空不修改，环境变量字段不可编辑）
-  - 测试连接按钮（返回 ok / missing / invalid / failed）
-  - 刷新 Token 按钮（仅 IGDB）
-  - 清除配置按钮（确认后回落环境变量）
+- 三张数据源卡片（掩码预览 + 来源标签 / 编辑表单 / 测试连接 / 刷新 Token（IGDB）/ 清除配置）
 - 底部「本地优先说明」区块
 
 ## 12.7 安全与加密
@@ -365,28 +379,35 @@ IGDB token 缓存优先级：
 
 ## 12.8 成本计算
 
-- 游戏总投入成本 = 购入价 + `includeInCost=true` 的 DLC/附加项价格
-- 日均成本 = 总投入成本 / 持有天数（使用 `positiveDaysBetween` 或 `heldDays`）
-- 卖出后真实成本 = 总投入成本 - 卖出价格
-- [game-cost.ts#computeGameCost](file:///h:/WORK/SeeSum/src/lib/game-cost.ts) 导出 `computeGameCost`，详情页通过 `gameMetrics` 调用
-- [game-metrics.ts](file:///h:/WORK/SeeSum/src/lib/game-metrics.ts) 提供聚合指标
+- 持有版本投入 = `paidAmountCny` + 该版本 `includeInCost=true` 的追加消费
+- 累计投入（total-invested）= 全部非软删版本（含已卖出）投入之和
+- 当前持有投入（current-invested）= 仅 `ownershipStatus=ACTIVE` 版本投入之和
+- 累计回收（recovered）= 已卖出版本的 `soldAmountCny` 之和
+- 真实成本（real-cost）= 累计投入 − 累计回收，**允许为负**
+- 统计与首页、`/insights` 共用 `src/lib/games/cost.ts` 纯函数（`ownershipCost` / `gameCost` / `duplicatePurchaseCost` / `median`），并通过 `dashboard-parity` 测试保证口径一致
+- 愿望单、游玩状态变化不产生时间线事件；时间线仅记录购入 / 追加消费 / 卖出回收三类事实
 
 ## 12.9 关键文件速查
 
 | 文件 | 职责 |
 | :--- | :--- |
-| `src/lib/game-service.ts` | 游戏 CRUD、候选导入、重复检测、元数据同步、封面重试 |
-| `src/lib/game-cost.ts` | 游戏成本计算（购入 + DLC + 卖出） |
-| `src/lib/game-metrics.ts` | 游戏统计指标 |
+| `src/lib/games/types.ts` | 领域 DTO 与枚举联合类型 |
+| `src/lib/games/schemas.ts` | Zod 校验（档案/持有/愿望/追加）与生命周期动作校验 |
+| `src/lib/games/cost.ts` | 成本纯函数（投入/回收/真实成本/中位数/重复购买） |
+| `src/lib/games/options.ts` | label / option 数组 |
+| `src/lib/games/catalog-service.ts` | 档案列表/创建/合并/重复识别/元数据同步 |
+| `src/lib/games/ownership-service.ts` | 持有版本生命周期（卖出/归还/结束访问权） |
+| `src/lib/games/wish-service.ts` / `add-on-service.ts` | 愿望单 / 追加消费 |
+| `src/lib/games/import-service.ts` | 候选导入（四级分类 + 事务） |
+| `src/lib/games/steam-import.ts` | Steam 库预览与批量应用（忽略时间字段） |
+| `src/lib/games/errors.ts` | 稳定错误码与 `toGameErrorResponse` |
+| `src/lib/games/mappers.ts` / `database.ts` / `cover.ts` | 行→DTO 映射 / 窄数据库注入 / 封面重试 |
 | `src/lib/game-metadata/service.ts` | 搜索编排引擎（并行调用 + 缓存 + 合并 + 评分） |
-| `src/lib/game-metadata/normalize.ts` | 标题规整、年份提取、候选评分、去重合并 |
-| `src/lib/game-metadata/config.ts` | 配置读取（UI > env > 空） |
-| `src/lib/game-metadata/encryption.ts` | AES-GCM 加密工具 |
-| `src/lib/game-metadata/integration-config-service.ts` | 配置管理（保存/清除/测试/视图） |
-| `src/lib/game-metadata/integration-test-service.ts` | 连接测试（Steam/RAWG/IGDB） |
-| `src/lib/game-metadata/image-cache.ts` | 封面下载、sharp 缩略图（动态 import） |
-| `src/components/game-search-drawer.tsx` | 搜索导入 UI |
+| `src/lib/game-metadata/config.ts` / `encryption.ts` / `image-cache.ts` | 配置 / 加密 / 封面缓存 |
+| `src/lib/statistics/game-statistics.ts` | 游戏统计纯函数（17 指标键 + 现金流趋势 + 分布 + 质量码） |
+| `src/components/games/*` | 游戏库 / 详情 / 抽屉 UI 组件 |
 | `src/components/game-integrations-manager.tsx` | API 配置 UI |
+| `scripts/reset-game-library-v2.cjs` | 安全一次性重置（`db:reset:games-v2`，备份后重建游戏表） |
 
 ## 12.10 环境变量
 
