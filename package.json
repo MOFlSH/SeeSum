@@ -23,6 +23,7 @@
     "lint": "next lint",
     "db:generate": "npm run check:node && prisma generate",
     "db:push": "npm run check:node && node prisma/init-db.cjs",
+    "db:reset:games-v2": "npm run check:node && node scripts/reset-game-library-v2.cjs",
     "db:seed": "npm run check:node && tsx prisma/seed.ts",
     "setup": "npm run check:node && npm install && npm run repair:native && npm run db:generate && npm run db:push && npm run db:seed"
   },

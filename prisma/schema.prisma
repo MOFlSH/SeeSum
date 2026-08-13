@@ -245,101 +245,145 @@ model SubscriptionBill {
 
 // ===== 游戏管理 =====
 
-enum GameStatus {
-  WISHLIST     // 想玩
-  BACKLOG      // 已拥有未开始
-  PLAYING      // 在玩
-  FINISHED     // 已通关
-  COMPLETED    // 全收集 / 白金 / 全成就
-  PAUSED       // 暂停
-  DROPPED      // 弃坑
-  ARCHIVED     // 归档
-  SOLD         // 已卖出，仅卡带 / 光盘
+enum GamePlayStatus {
+  BACKLOG // 未开始
+  PLAYING // 在玩
+  FINISHED // 已通关
+  COMPLETED // 全收集 / 白金 / 全成就
+  PAUSED // 暂停
+  DROPPED // 弃坑
+  ARCHIVED // 归档
+}
+
+enum GameOwnershipStatus {
+  ACTIVE // 持有中
+  SOLD // 已卖出
+  RETURNED // 已归还
+  ACCESS_ENDED // 已失去访问权
+}
+
+enum GameAcquisitionType {
+  PURCHASED // 购买
+  FREE_CLAIM // 免费领取
+  GIFT // 赠送
+  SUBSCRIPTION // 订阅获得
+  BORROWED // 借用
 }
 
 enum GameMediaFormat {
-  Digital              // 数字版
-  Cartridge            // 卡带
-  Disc                 // 光盘
-  SubscriptionIncluded // 订阅库
-  Borrowed             // 借用
-  Gift                 // 礼物
+  DIGITAL // 数字版
+  CARTRIDGE // 卡带
+  DISC // 光盘
 }
 
 model Game {
-  id              String           @id @default(cuid())
-  title           String
-  originalTitle   String?
-  sortTitle       String?
-  description     String?
-  coverImage      String?
-  heroImage       String?
-  externalCoverUrl String?          // 外部原始封面 URL，仅用于刷新或重试
-  imageSyncedAt   DateTime?        // 图片缓存时间
+  id             String          @id @default(cuid())
+  title          String
+  originalTitle  String?
+  sortTitle      String?
+  description    String?
+  coverImage     String?
+  heroImage      String?
+  externalCoverUrl String?
+  imageSyncedAt  DateTime?
+  developer      String?
+  publisher      String?
+  releaseDate    DateTime?
+  genres         String? // 逗号分隔的类型列表
+  playStatus     GamePlayStatus  @default(BACKLOG)
+  rating         Float? // 1.0-10.0，0.5 步进
+  notes          String?
+  deletedAt      DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
 
-  platform        String           // Steam / Switch / PS5 / Xbox / Epic / GOG / AppStore / Other
-  store           String?          // 购买商店
-  mediaFormat     GameMediaFormat  @default(Digital)
-  status          GameStatus       @default(BACKLOG)
-
-  price           Float            @default(0)
-  currency        String           @default("CNY")
-  purchaseDate    DateTime?
-  purchaseChannel String?
-  orderNumber     String?
-  region          String?          // CN / HK / JP / US / EU 等
-
-  soldDate        DateTime?
-  soldPrice       Float?
-  soldChannel     String?
-
-  developer       String?
-  publisher       String?
-  releaseDate     DateTime?
-  genres          String?          // 逗号分隔的类型列表
-
-  playtimeMinutes Int              @default(0)
-  startedAt       DateTime?
-  finishedAt      DateTime?
-  lastPlayedAt    DateTime?
-
-  rating          Int?             // 1-5
-  worthKeeping    String?          // keep / observe / archive
-  notes           String?
-
-  deletedAt       DateTime?
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
-
-  addOns          GameAddOn[]
-  externalLinks   GameExternalLink[]
+  ownerships     GameOwnership[]
+  wish           GameWish?
+  externalLinks  GameExternalLink[]
 
   @@index([deletedAt])
-  @@index([status])
+  @@index([playStatus])
+  @@index([updatedAt])
+  @@index([releaseDate])
+}
+
+model GameOwnership {
+  id                      String               @id @default(cuid())
+  gameId                  String
+  editionName             String? // 标准版、豪华版、年度版等
+  platform                String // Steam / Switch / PS5 / Xbox / Epic / GOG 等
+  region                  String? // CN / HK / JP / US / EU 等
+  mediaFormat             GameMediaFormat
+  acquisitionType         GameAcquisitionType
+  ownershipStatus         GameOwnershipStatus  @default(ACTIVE)
+  store                   String?
+  purchaseChannel         String?
+  orderNumber             String?
+  originalPrice           Float?
+  originalCurrency        String?
+  paidAmountCny           Float? // 人民币实际支付金额，所有统计统一使用此字段
+  purchaseDate            DateTime?
+  soldOriginalPrice       Float?
+  soldOriginalCurrency    String?
+  soldAmountCny           Float? // 人民币实际回收金额
+  soldDate                DateTime?
+  soldChannel             String?
+  wishTargetPriceSnapshot Float?
+  wishTargetCurrencySnapshot String?
+  deletedAt               DateTime?
+  createdAt               DateTime             @default(now())
+  updatedAt               DateTime             @updatedAt
+
+  game                    Game                 @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  addOns                  GameAddOn[]
+
+  @@index([gameId, ownershipStatus])
   @@index([platform])
   @@index([mediaFormat])
-  @@index([updatedAt])
+  @@index([acquisitionType])
   @@index([purchaseDate])
+  @@index([soldDate])
+  @@index([deletedAt])
+}
+
+model GameWish {
+  id              String   @id @default(cuid())
+  gameId          String   @unique
+  desiredPlatform String?
+  priority        String // HIGH / MEDIUM / LOW
+  targetPrice     Float?
+  targetCurrency  String?
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  game            Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
+
+  @@index([priority])
+  @@index([desiredPlatform])
 }
 
 model GameAddOn {
-  id              String    @id @default(cuid())
-  gameId          String
+  id              String          @id @default(cuid())
+  ownershipId     String
   name            String
-  type            String?   // DLC / SeasonPass / Expansion / Upgrade / InGamePurchase / PhysicalBonus / Other
-  amount          Float     @default(0)
+  type            String? // DLC / SeasonPass / Expansion / Upgrade / InGamePurchase / PhysicalBonus / Other
+  originalAmount  Float?
+  originalCurrency String?
+  paidAmountCny   Float
   purchaseDate    DateTime?
   purchaseChannel String?
   orderNumber     String?
-  includeInCost   Boolean   @default(true)
+  includeInCost   Boolean         @default(true)
   description     String?
   attachment      String?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime? @updatedAt
-  game            Game      @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  deletedAt       DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  ownership       GameOwnership   @relation(fields: [ownershipId], references: [id], onDelete: Cascade)
 
-  @@index([gameId, createdAt])
+  @@index([ownershipId, createdAt])
   @@index([purchaseDate])
+  @@index([deletedAt])
 }
 
 model GameExternalLink {
