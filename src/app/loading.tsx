@@ -27,11 +27,6 @@ export default function Loading() {
           ))}
         </div>
       </div>
-      <div style={{ width: 340, display: "flex", flexDirection: "column", gap: 16 }}>
-        <Skeleton className="card" style={{ height: 200 }} />
-        <Skeleton className="card" style={{ height: 160 }} />
-        <Skeleton className="card" style={{ height: 120 }} />
-      </div>
     </div>
   );
 }

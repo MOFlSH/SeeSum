@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { AssetCover } from "@/components/asset-cover";
 import { CategoryPie } from "@/components/charts";
-import { DashboardInsightsPanel } from "@/components/dashboard-insights-panel";
 import { TrendChartCard } from "@/components/trend-chart-card";
 import { Icon } from "@/components/icon";
 import { currency, statusLabel } from "@/lib/format";
@@ -193,17 +192,6 @@ export default async function DashboardPage() {
         </div>
       </section>
 
-      <aside className="insight-panel">
-        <h2>今日洞悉</h2>
-        <div className="insight-section">
-          <div className="insight-title"><Icon name="money-cny-circle" size="card" />订阅支出</div>
-          <div className="subscription-summary">
-            <div><span>年度估算</span><strong>{currency(m.annualSubscription)} / 年</strong></div>
-            <div><span>月度估算</span><strong>{currency(m.monthSubscription)} / 月</strong></div>
-          </div>
-        </div>
-        <DashboardInsightsPanel items={data.dashboardInsightItems} />
-      </aside>
     </div>
   );
 }

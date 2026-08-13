@@ -1056,7 +1056,7 @@ html[data-mode="dark"] .theme-swatch[data-theme-choice="cafe-beige"]::before {
 
 .dashboard-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-columns: minmax(0, 1fr);
   gap: 26px;
 }
 
