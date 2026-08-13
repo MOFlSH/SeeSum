@@ -1,61 +1,63 @@
 import { NextResponse } from "next/server";
-import { GameService } from "@/lib/game-service";
+import { gameCatalogService } from "@/lib/games/catalog-service";
 import { GameMetadataService } from "@/lib/game-metadata/service";
+import { toGameErrorResponse } from "@/lib/games/errors";
 
 /**
  * POST /api/games/[id]/sync-metadata
- * 从外部数据源刷新游戏元数据
- * 参见 PRD 6.15 缓存、限流与重试
- *
- * 用户手动编辑过的字段永远不被外部刷新覆盖
- * 只刷新 description / developer / publisher / releaseDate / genres
- *
- * 请求体（可选）：
- *   { source?: string, externalId?: string }
- * 不传则从 GameExternalLink 表读取最近一条
+ * 从外部数据源刷新游戏元数据（PRD 6.5 / 12.2）。
+ * 元数据同步绝不覆盖评分、游玩状态、备注与消费数据。
  */
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await context.params;
     const body = await request.json().catch(() => ({}));
 
-    // 读取游戏当前 externalLinks
-    const game = await GameService.getById(id);
+    const game = await gameCatalogService.getById(id);
     if (!game) {
-      return NextResponse.json({ error: "GAME_NOT_FOUND" }, { status: 404 });
+      return NextResponse.json({ error: "游戏档案不存在", code: "GAME_NOT_FOUND" }, { status: 404 });
     }
 
     let source = body.source;
     let externalId = body.externalId;
 
-    // 未指定则取最近一条 externalLink
-    if ((!source || !externalId) && game.externalLinks && game.externalLinks.length > 0) {
+    if ((!source || !externalId) && game.externalLinks.length > 0) {
       const link = game.externalLinks[0];
       source = link.source;
       externalId = link.externalId ?? undefined;
     }
 
     if (!source || !externalId) {
-      return NextResponse.json(
-        { error: "没有可刷新的外部数据源" },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "没有可刷新的外部数据源", code: "INVALID_INPUT" }, { status: 400 });
     }
 
-    const candidate = await GameMetadataService.getDetails(source, externalId);
-    if (!candidate) {
+    const normalized = await GameMetadataService.getDetails(source, externalId);
+    if (!normalized) {
       return NextResponse.json(
-        { error: "外部数据源暂时不可用或未找到该游戏" },
+        { error: "外部数据源暂时不可用或未找到该游戏", code: "INTERNAL_ERROR" },
         { status: 502 }
       );
     }
 
-    const updated = await GameService.syncMetadata(id, candidate);
+    // NormalizedGameCandidate -> 目录服务候选（数组字段取首项、类型拼接）
+    const candidate = {
+      title: normalized.title,
+      originalTitle: normalized.originalTitle ?? null,
+      description: normalized.description ?? null,
+      coverImage: normalized.coverUrl ?? null,
+      heroImage: normalized.heroUrl ?? null,
+      developer: normalized.developers[0] ?? null,
+      publisher: normalized.publishers[0] ?? null,
+      releaseDate: normalized.releaseDate ?? null,
+      genres: normalized.genres.length > 0 ? normalized.genres.join(", ") : null,
+      externalLinks: [
+        { source: normalized.source, externalId: normalized.externalId, url: normalized.storeUrl ?? null }
+      ]
+    };
+
+    const updated = await gameCatalogService.syncMetadata(id, candidate);
     return NextResponse.json({ game: updated });
-  } catch (error: any) {
-    return NextResponse.json(
-      { error: error.message || "Internal Server Error" },
-      { status: 500 }
-    );
+  } catch (error) {
+    return toGameErrorResponse(error);
   }
 }
