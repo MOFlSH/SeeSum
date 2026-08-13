@@ -202,6 +202,7 @@ export function toGameOwnershipDTO(row: MapperOwnership, addOns: MapperAddOn[]):
     wishTargetCurrencySnapshot: row.wishTargetCurrencySnapshot,
     addOns: addOns.map(toGameAddOnDTO),
     cost: { invested: cost.invested, recovered: cost.recovered, realCost: cost.realCost },
+    deletedAt: iso(row.deletedAt),
     createdAt: iso(row.createdAt) ?? "",
     updatedAt: iso(row.updatedAt) ?? ""
   };

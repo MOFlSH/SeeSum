@@ -83,6 +83,7 @@ export type GameOwnershipDTO = {
   wishTargetCurrencySnapshot: string | null;
   addOns: GameAddOnDTO[];
   cost: { invested: number; recovered: number; realCost: number };
+  deletedAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
