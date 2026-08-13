@@ -1,94 +1,85 @@
 import { NextResponse } from "next/server";
-import { GameService } from "@/lib/game-service";
+import { createGameImportService } from "@/lib/games/import-service";
+import { prisma } from "@/lib/prisma";
+import { toGameErrorResponse } from "@/lib/games/errors";
+
+const importService = createGameImportService(prisma);
 
 /**
  * POST /api/games/import-candidate
- * 导入外部候选为本地游戏
- * 参见 PRD 6.11 保存候选与本地识别
+ * 导入外部候选为本地游戏（Task 12）。
  *
  * 请求体：
  *   {
- *     source: "steam" | "rawg" | "igdb",
- *     externalId: string,
- *     candidateSnapshot: NormalizedGameCandidate,
- *     userInput: {
- *       platform, mediaFormat, price, purchaseDate, store, region, status,
- *       purchaseChannel, orderNumber, currency
- *     },
+ *     destination: "ownership" | "wishlist",
+ *     candidateSnapshot: ImportCandidateSnapshot,
+ *     ownershipInput?: { platform, mediaFormat, acquisitionType, paidAmountCny, purchaseDate, store, ... },
+ *     wishInput?: { priority, targetPrice, targetCurrency, ... },
  *     skipDuplicateCheck?: boolean
  *   }
  *
- * 重复检测：
- *   1. 强匹配：source + externalId 已存在 → 返回 409
- *   2. 弱匹配：title + platform + mediaFormat 已存在 → 返回 409 并附上弱匹配列表
- *   用户可在前端选择"继续保存"，此时传 skipDuplicateCheck: true
+ * 重复分类（不自动写入）：
+ *   - NEW_GAME                → 直接导入
+ *   - ADD_OWNERSHIP           → 直接导入（复用档案，追加持有版本）
+ *   - EXACT_OWNERSHIP_EXISTS  → 409（同平台版本已存在）
+ *   - POSSIBLE_DUPLICATE      → 409 + matches，前端确认后带 skipDuplicateCheck 重试
+ *
+ * 契约：外部候选绝不包含游玩时长；元数据同步不覆盖评分/游玩状态/备注；
+ * 付费购入缺少实际支付金额时返回 warnings 提示补全，绝不虚构价格。
  */
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
-    const { source, externalId, candidateSnapshot, userInput, skipDuplicateCheck } = body;
+    const body = await request.json().catch(() => null);
+    if (!body) {
+      return NextResponse.json({ error: "请求体必须是合法 JSON", code: "INVALID_INPUT" }, { status: 400 });
+    }
 
-    if (!source || !externalId || !candidateSnapshot || !userInput) {
+    const { destination, candidateSnapshot, ownershipInput, wishInput, skipDuplicateCheck } = body ?? {};
+
+    if (!candidateSnapshot?.title || !candidateSnapshot?.source || !candidateSnapshot?.externalId) {
       return NextResponse.json(
-        { error: "缺少必要参数：source / externalId / candidateSnapshot / userInput" },
+        { error: "candidateSnapshot 必须包含 title / source / externalId", code: "INVALID_INPUT" },
+        { status: 400 }
+      );
+    }
+    if (destination !== "ownership" && destination !== "wishlist") {
+      return NextResponse.json(
+        { error: "destination 必须是 ownership 或 wishlist", code: "INVALID_INPUT" },
         { status: 400 }
       );
     }
 
-    if (!userInput.platform || !userInput.mediaFormat || !userInput.status) {
-      return NextResponse.json(
-        { error: "userInput 必须包含 platform / mediaFormat / status" },
-        { status: 400 }
-      );
-    }
-
-    // 重复检测
+    // 重复分类（skipDuplicateCheck 时跳过，直接写入）
     if (!skipDuplicateCheck) {
-      const duplicate = await GameService.checkDuplicate({
-        source,
-        externalId,
-        title: candidateSnapshot.title,
-        platform: userInput.platform,
-        mediaFormat: userInput.mediaFormat
-      });
-
-      if (duplicate.strongMatch) {
+      const { klass, matches } = await importService.classify(candidateSnapshot);
+      if (klass === "EXACT_OWNERSHIP_EXISTS") {
         return NextResponse.json(
-          {
-            error: "这个游戏可能已录入（同数据源同 externalId 已存在）",
-            duplicate: true,
-            strongMatch: true,
-            weakMatches: duplicate.weakMatches
-          },
+          { error: "该游戏在同一平台已存在持有版本", code: "EXACT_OWNERSHIP_EXISTS", duplicate: true },
           { status: 409 }
         );
       }
-
-      if (duplicate.weakMatches.length > 0) {
+      if (klass === "POSSIBLE_DUPLICATE") {
         return NextResponse.json(
           {
-            error: "这个游戏可能已录入（同标题同平台同载体已存在）",
+            error: "疑似重复游戏，需要用户确认",
+            code: "POSSIBLE_DUPLICATE",
             duplicate: true,
-            strongMatch: false,
-            weakMatches: duplicate.weakMatches
+            matches
           },
           { status: 409 }
         );
       }
     }
 
-    const result = await GameService.importCandidate({
-      source,
-      externalId,
+    const result = await importService.importCandidate({
+      destination,
       candidateSnapshot,
-      userInput
+      ownershipInput,
+      wishInput
     });
 
     return NextResponse.json(result, { status: 201 });
-  } catch (error: any) {
-    return NextResponse.json(
-      { error: error.message || "Internal Server Error" },
-      { status: 500 }
-    );
+  } catch (error) {
+    return toGameErrorResponse(error);
   }
 }

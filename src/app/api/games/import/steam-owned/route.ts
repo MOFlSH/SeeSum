@@ -1,36 +1,28 @@
 import { NextResponse } from "next/server";
 import { getGameMetadataConfig, isSteamOwnedImportAvailable } from "@/lib/game-metadata/config";
+import { createGameImportService } from "@/lib/games/import-service";
+import { applySteamImport, buildSteamImportPreview, type SteamOwnedRawRow } from "@/lib/games/steam-import";
+import { toGameErrorResponse } from "@/lib/games/errors";
+import { prisma } from "@/lib/prisma";
+
+const importService = createGameImportService(prisma);
 
 /**
- * POST /api/games/import/steam-owned
- * 通过 Steam Web API GetOwnedGames 导入用户已拥有的游戏
- * 参见 PRD 6.14 Steam 调用策略
+ * Steam 库导入（Task 13）：
+ * - POST /api/games/import/steam-owned → 只读预览（规范化 + 分类），不写库
+ * - PUT  /api/games/import/steam-owned → 单事务应用选中的预览行
  *
- * 请求体：
- *   { steamId?: string }
- *
- * 需要 STEAM_WEB_API_KEY（环境变量或设置页配置）
- * steamId 可选：如果不传，使用设置页保存的默认 SteamID64
- * 只能导入 Steam 平台，mediaFormat 默认为 Digital
- * 游玩时长可写入 playtimeMinutes
- * 购买价格、购买日期通常拿不到，必须让用户补充
- *
- * 隐私设置导致拿不到数据时，不视为错误，只显示解释
+ * 契约：
+ * - 上游可能返回 playtime_forever / rtime_last_played，但预览只解构
+ *   appid / name / img_icon_url，响应绝不包含时间字段。
+ * - Steam 不提供实际支付金额与购买日期：导入时 paidAmountCny 保持 null，
+ *   由 UI 提示用户补全，绝不虚构价格。
  */
-
-type SteamOwnedGame = {
-  appid: number;
-  name: string;
-  playtime_forever: number; // 分钟
-  img_icon_url?: string;
-  img_logo_url?: string;
-  rtime_last_played?: number;
-};
 
 type SteamGetOwnedGamesResponse = {
   response: {
     game_count?: number;
-    games?: SteamOwnedGame[];
+    games?: SteamOwnedRawRow[];
   };
 };
 
@@ -41,17 +33,16 @@ export async function POST(request: Request) {
     const config = await getGameMetadataConfig();
     if (!isSteamOwnedImportAvailable(config)) {
       return NextResponse.json(
-        { error: "未配置 Steam Web API Key，无法导入 Steam 库" },
+        { error: "未配置 Steam Web API Key，无法导入 Steam 库", code: "INVALID_INPUT" },
         { status: 400 }
       );
     }
 
     const body = await request.json().catch(() => ({}));
-    // 优先使用请求体中的 steamId，否则使用默认 SteamID64
     const steamId = String(body.steamId ?? "").trim() || config.defaultSteamId64 || "";
     if (!steamId) {
       return NextResponse.json(
-        { error: "缺少 steamId 参数，且未配置默认 SteamID64" },
+        { error: "缺少 steamId 参数，且未配置默认 SteamID64", code: "INVALID_INPUT" },
         { status: 400 }
       );
     }
@@ -64,60 +55,71 @@ export async function POST(request: Request) {
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), STEAM_API_TIMEOUT_MS);
+    let data: SteamGetOwnedGamesResponse;
     try {
       const res = await fetch(url, { signal: controller.signal });
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
           return NextResponse.json(
-            { error: "Steam Web API Key 无效或已过期" },
+            { error: "Steam Web API Key 无效或已过期", code: "STEAM_AUTH_FAILED" },
             { status: 401 }
           );
         }
         return NextResponse.json(
-          { error: `Steam Web API 请求失败：${res.status}` },
+          { error: `Steam Web API 请求失败：${res.status}`, code: "STEAM_API_ERROR" },
           { status: 502 }
         );
       }
-
-      const data = (await res.json()) as SteamGetOwnedGamesResponse;
-      if (!data?.response?.games) {
-        // 隐私设置导致拿不到数据，不视为错误
-        return NextResponse.json({
-          games: [],
-          message: "Steam 个人资料或游戏库为空，请检查 SteamID 是否正确，以及 Steam 隐私设置是否允许公开游戏库"
-        });
-      }
-
-      const games = data.response.games.map((g) => ({
-        source: "steam" as const,
-        externalId: String(g.appid),
-        title: g.name,
-        playtimeMinutes: g.playtime_forever ?? 0,
-        lastPlayedAt: g.rtime_last_played ? new Date(g.rtime_last_played * 1000).toISOString() : null,
-        coverUrl: g.img_logo_url
-          ? `https://cdn.akamai.steamstatic.com/steam/apps/${g.appid}/header.jpg`
-          : null,
-        storeUrl: `https://store.steampowered.com/app/${g.appid}`
-      }));
-
-      return NextResponse.json({
-        games,
-        gameCount: data.response.game_count ?? games.length,
-        message: null
-      });
+      data = (await res.json()) as SteamGetOwnedGamesResponse;
     } finally {
       clearTimeout(timer);
     }
-  } catch (error: any) {
-    if (error?.name === "AbortError") {
+
+    const rawRows = data?.response?.games ?? [];
+    if (rawRows.length === 0) {
+      // 隐私设置导致拿不到数据，不视为错误
+      return NextResponse.json({
+        preview: { rows: [], counts: { NEW_GAME: 0, ADD_OWNERSHIP: 0, POSSIBLE_DUPLICATE: 0, EXACT_OWNERSHIP_EXISTS: 0 }, warnings: [] },
+        message: "Steam 个人资料或游戏库为空，请检查 SteamID 是否正确，以及 Steam 隐私设置是否允许公开游戏库"
+      });
+    }
+
+    const preview = await buildSteamImportPreview(rawRows, prisma, importService);
+    return NextResponse.json({ preview });
+  } catch (error: unknown) {
+    if (error instanceof Error && error.name === "AbortError") {
+      return NextResponse.json({ error: "Steam Web API 请求超时", code: "STEAM_TIMEOUT" }, { status: 504 });
+    }
+    return toGameErrorResponse(error);
+  }
+}
+
+export async function PUT(request: Request) {
+  try {
+    const body = await request.json().catch(() => null);
+    const rows = Array.isArray(body?.rows) ? body.rows : [];
+    if (rows.length === 0) {
       return NextResponse.json(
-        { error: "Steam Web API 请求超时" },
-        { status: 504 }
+        { error: "请选择要导入的 Steam 游戏", code: "INVALID_INPUT" },
+        { status: 400 }
       );
     }
-    return NextResponse.json(
-      { error: error.message || "Internal Server Error" },
-      { status: 500 }
+    const validRows = rows.filter(
+      (row: { appid?: unknown; title?: unknown; klass?: unknown }) =>
+        typeof row?.appid === "number" &&
+        typeof row?.title === "string" &&
+        (row.klass === "NEW_GAME" || row.klass === "ADD_OWNERSHIP")
     );
+    if (validRows.length === 0) {
+      return NextResponse.json(
+        { error: "没有可导入的条目（仅 NEW_GAME / ADD_OWNERSHIP 可导入）", code: "INVALID_INPUT" },
+        { status: 400 }
+      );
+    }
+
+    const result = await applySteamImport(prisma, { rows: validRows });
+    return NextResponse.json(result);
+  } catch (error) {
+    return toGameErrorResponse(error);
   }
 }

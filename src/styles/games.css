@@ -1106,3 +1106,30 @@ html[data-mode="dark"] .addon-chip.active {
 .trash-game-title-row { display: flex; align-items: center; gap: 8px; }
 .trash-game-title-row strong { font-size: 13px; }
 .trash-game-meta { font-size: 11px; color: var(--weak); }
+
+/* ===== 导入抽屉：搜索 / Steam 双模式 ===== */
+.game-import-tabs {
+  display: inline-flex;
+  gap: 4px;
+  background: var(--control-surface-soft);
+  padding: 3px;
+  border-radius: 10px;
+  margin-bottom: 14px;
+}
+.game-import-tab {
+  border: none;
+  background: transparent;
+  padding: 6px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+}
+.game-import-tab.active {
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: var(--control-shadow);
+}
+.game-import-candidate-possible_duplicate .pill {
+  color: #b8860b;
+}

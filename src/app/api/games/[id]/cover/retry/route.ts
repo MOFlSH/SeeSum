@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { gameCatalogService } from "@/lib/games/catalog-service";
-import { GameService } from "@/lib/game-service";
+import { retryGameCoverDownload } from "@/lib/games/cover";
 import { gameError, toGameErrorResponse } from "@/lib/games/errors";
+import { prisma } from "@/lib/prisma";
 
 /**
  * POST /api/games/[id]/cover/retry
@@ -14,7 +15,7 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
     const game = await gameCatalogService.getById(id);
     if (!game) throw gameError("GAME_NOT_FOUND");
 
-    const result = await GameService.retryCoverDownload(id);
+    const result = await retryGameCoverDownload(prisma, id);
     if (!result.ok) {
       return NextResponse.json({ error: result.error, code: "INVALID_INPUT" }, { status: 400 });
     }
