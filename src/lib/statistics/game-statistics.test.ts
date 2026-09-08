@@ -114,7 +114,8 @@ test("cash-flow buckets split by month", () => {
 
 test("collection count counts catalogs, not ownership rows", () => {
   const stats = build();
-  assert.equal(metric(stats, "current-collection-count").value, 6);
+  assert.equal(metric(stats, "current-collection-count").value, 5);
+  assert.equal(metric(stats, "active-ownership-count").value, 6);
   assert.equal(metric(stats, "active-ownership-count").value, 6);
 });
 
@@ -158,7 +159,7 @@ test("wishlist metrics stay separate from asset metrics", () => {
   assert.equal(metric(stats, "wishlist-count").value, 1);
   assert.ok(distributionValue(stats, "wishlist-priority", "HIGH").value >= 1);
   assert.ok(distributionValue(stats, "wishlist-platform", "Switch").value >= 1);
-  assert.equal(metric(stats, "current-collection-count").value, 6, "仅愿望单游戏不进入收藏数");
+  assert.equal(metric(stats, "current-collection-count").value, 5, "仅愿望单和纯历史游戏不进入当前收藏数");
 });
 
 // ===== 趋势 =====

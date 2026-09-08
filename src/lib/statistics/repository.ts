@@ -149,7 +149,7 @@ async function loadGameRows(): Promise<GameRows> {
       },
     }),
     prisma.gameOwnership.findMany({
-      where: { deletedAt: null },
+      where: { deletedAt: null, game: { deletedAt: null } },
       select: {
         id: true,
         gameId: true,
@@ -171,7 +171,10 @@ async function loadGameRows(): Promise<GameRows> {
       },
     }),
     prisma.gameAddOn.findMany({
-      where: { deletedAt: null },
+      where: {
+        deletedAt: null,
+        ownership: { deletedAt: null, game: { deletedAt: null } }
+      },
       select: {
         id: true,
         ownershipId: true,
@@ -186,6 +189,7 @@ async function loadGameRows(): Promise<GameRows> {
       },
     }),
     prisma.gameWish.findMany({
+      where: { game: { deletedAt: null } },
       select: {
         id: true,
         gameId: true,
@@ -207,9 +211,9 @@ async function earliestEventDate(): Promise<Date | null> {
     prisma.addOn.aggregate({ _min: { purchaseDate: true } }),
     prisma.maintenanceRecord.aggregate({ _min: { date: true } }),
     prisma.subscriptionBill.aggregate({ _min: { billDate: true } }),
-    prisma.gameOwnership.aggregate({ where: { deletedAt: null }, _min: { purchaseDate: true } }),
-    prisma.gameOwnership.aggregate({ where: { deletedAt: null }, _min: { soldDate: true } }),
-    prisma.gameAddOn.aggregate({ where: { deletedAt: null }, _min: { purchaseDate: true } }),
+    prisma.gameOwnership.aggregate({ where: { deletedAt: null, game: { deletedAt: null } }, _min: { purchaseDate: true } }),
+    prisma.gameOwnership.aggregate({ where: { deletedAt: null, game: { deletedAt: null } }, _min: { soldDate: true } }),
+    prisma.gameAddOn.aggregate({ where: { deletedAt: null, ownership: { deletedAt: null, game: { deletedAt: null } } }, _min: { purchaseDate: true } }),
   ]);
 
   const dates = [

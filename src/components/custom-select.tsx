@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "@/components/icon";
 
 type Option = {
@@ -15,9 +15,35 @@ type CustomSelectProps = {
   onChange: (value: string) => void;
   options: Option[];
   placeholder?: string;
+  ariaLabel?: string;
   className?: string;
   style?: React.CSSProperties;
   disabled?: boolean;
+};
+
+const fieldLabels: Record<string, string> = {
+  acquisitionType: "获得方式",
+  autoRenew: "续费模式",
+  billingCycle: "计费周期",
+  categoryId: "分类",
+  gameStatus: "游戏状态",
+  locationId: "位置",
+  mediaFormat: "载体",
+  parentId: "上级位置",
+  paymentMethod: "付款方式",
+  platform: "平台",
+  playStatus: "游玩状态",
+  priority: "优先级",
+  sort: "排序",
+  status: "状态",
+  subscriptionSource: "订阅来源",
+  tagId: "标签",
+  targetType: "使用成本目标",
+  targetUnit: "目标单位",
+  type: "事件类型",
+  wishPlatform: "期望平台",
+  wishPriority: "愿望优先级",
+  ownershipStatus: "持有状态"
 };
 
 export function CustomSelect({
@@ -26,14 +52,16 @@ export function CustomSelect({
   onChange,
   options,
   placeholder = "请选择",
+  ariaLabel,
   className = "",
   style,
   disabled = false
 }: CustomSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const containerRef = useRef<HTMLDivElement>(null);
+  const selectId = useId();
 
-  // Close dropdown when clicking outside
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
@@ -45,6 +73,83 @@ export function CustomSelect({
   }, []);
 
   const selectedOption = options.find((opt) => opt.value === value);
+  const selectedIndex = options.findIndex((opt) => opt.value === value && !opt.disabled);
+  const firstEnabledIndex = options.findIndex((opt) => !opt.disabled);
+  const fieldLabel = ariaLabel ?? fieldLabels[name ?? ""] ?? (placeholder !== "请选择" ? placeholder : undefined);
+  const accessibleName = fieldLabel
+    ? `${fieldLabel}，当前${selectedOption?.label ?? placeholder}`
+    : undefined;
+
+  useEffect(() => {
+    if (isOpen) {
+      setHighlightedIndex(selectedIndex >= 0 ? selectedIndex : firstEnabledIndex);
+    }
+  }, [firstEnabledIndex, isOpen, selectedIndex]);
+
+  function openDropdown() {
+    setHighlightedIndex(selectedIndex >= 0 ? selectedIndex : firstEnabledIndex);
+    setIsOpen(true);
+  }
+
+  function selectOption(index: number) {
+    const option = options[index];
+    if (!option || option.disabled) return;
+    onChange(option.value);
+    setIsOpen(false);
+    setHighlightedIndex(index);
+  }
+
+  function moveHighlight(direction: 1 | -1) {
+    if (options.length === 0) return;
+    setHighlightedIndex((current) => {
+      let next = current < 0 ? (direction === 1 ? -1 : options.length) : current;
+      for (let step = 0; step < options.length; step += 1) {
+        next = (next + direction + options.length) % options.length;
+        if (!options[next].disabled) return next;
+      }
+      return current;
+    });
+  }
+
+  function handleTriggerKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
+    if (disabled) return;
+    if (event.key === "Escape" && isOpen) {
+      event.preventDefault();
+      setIsOpen(false);
+      return;
+    }
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      if (!isOpen) openDropdown();
+      else moveHighlight(1);
+      return;
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      if (!isOpen) openDropdown();
+      else moveHighlight(-1);
+      return;
+    }
+    if (event.key === "Home" && isOpen) {
+      event.preventDefault();
+      setHighlightedIndex(firstEnabledIndex);
+      return;
+    }
+    if (event.key === "End" && isOpen) {
+      event.preventDefault();
+      for (let index = options.length - 1; index >= 0; index -= 1) {
+        if (!options[index].disabled) {
+          setHighlightedIndex(index);
+          break;
+        }
+      }
+      return;
+    }
+    if ((event.key === "Enter" || event.key === " ") && isOpen) {
+      event.preventDefault();
+      selectOption(highlightedIndex);
+    }
+  }
 
   return (
     <div
@@ -57,9 +162,13 @@ export function CustomSelect({
         type="button"
         disabled={disabled}
         className={`custom-select-trigger ${isOpen ? "open" : ""} ${disabled ? "disabled" : ""}`}
-        onClick={() => !disabled && setIsOpen(!isOpen)}
+        onClick={() => !disabled && (isOpen ? setIsOpen(false) : openDropdown())}
+        onKeyDown={handleTriggerKeyDown}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
+        aria-controls={isOpen ? `${selectId}-listbox` : undefined}
+        aria-label={accessibleName}
+        aria-activedescendant={isOpen && highlightedIndex >= 0 ? `${selectId}-option-${highlightedIndex}` : undefined}
       >
         <span className="custom-select-label">
           {selectedOption ? selectedOption.label : placeholder}
@@ -72,22 +181,21 @@ export function CustomSelect({
       </button>
 
       {isOpen && (
-        <ul className="custom-select-dropdown" role="listbox">
-          {options.map((opt) => {
+        <ul className="custom-select-dropdown" id={`${selectId}-listbox`} role="listbox" aria-label={fieldLabel ?? "选项"}>
+          {options.map((opt, index) => {
             const isSelected = opt.value === value;
             const isDisabled = opt.disabled;
             return (
               <li
                 key={opt.value}
+                id={`${selectId}-option-${index}`}
                 role="option"
                 aria-selected={isSelected}
                 aria-disabled={isDisabled}
-                className={`custom-select-option ${isSelected ? "selected" : ""} ${isDisabled ? "disabled" : ""}`}
-                onClick={() => {
-                  if (isDisabled) return;
-                  onChange(opt.value);
-                  setIsOpen(false);
-                }}
+                className={`custom-select-option ${isSelected ? "selected" : ""} ${isDisabled ? "disabled" : ""} ${highlightedIndex === index ? "highlighted" : ""}`}
+                onMouseEnter={() => !isDisabled && setHighlightedIndex(index)}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => selectOption(index)}
               >
                 <span>{opt.label}</span>
                 {isSelected && <Icon name="check" size={12} className="custom-select-check" />}

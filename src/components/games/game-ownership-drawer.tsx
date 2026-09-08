@@ -1,7 +1,6 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { useRouter } from "next/navigation";
 import { DatePicker, todayDate } from "@/components/date-picker";
 import { CustomSelect } from "@/components/custom-select";
 import { Icon } from "@/components/icon";
@@ -30,7 +29,6 @@ export function GameOwnershipDrawer({
   onClose: () => void;
   onSaved?: (message: string) => void;
 }) {
-  const router = useRouter();
   const [mediaFormat, setMediaFormat] = useState("DIGITAL");
   const [acquisitionType, setAcquisitionType] = useState(acquireMode ? "PURCHASED" : "FREE_CLAIM");
   const [platform, setPlatform] = useState("Steam");
@@ -85,7 +83,6 @@ export function GameOwnershipDrawer({
       }
       onSaved?.(acquireMode ? "已转为持有版本，愿望信息已移除" : "持有版本已新增");
       onClose();
-      router.refresh();
     } finally {
       setSaving(false);
     }

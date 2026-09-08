@@ -1,55 +1,83 @@
-import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { saveAssetImage, safeFileName } from "@/lib/thumbnail";
+import { saveAssetImage } from "@/lib/thumbnail";
 import { fetchSafeRemoteUrl } from "@/lib/url-validator";
+import {
+  ATTACHMENT_MAX_BYTES,
+  COVER_MAX_BYTES,
+  REMOTE_TIMEOUT_MS,
+  UploadError,
+  assertUploadSize,
+  readResponseBodyWithLimit,
+  resolveAssetStorageDir,
+  safeFileName,
+  storeAttachment
+} from "@/lib/upload";
 
 export async function POST(request: Request) {
-  const form = await request.formData();
-  const file = form.get("file");
-  const sourceUrl = String(form.get("url") ?? "");
-  const assetId = String(form.get("assetId") ?? "");
-  const purpose = String(form.get("purpose") ?? "attachment");
-  if (!assetId) return NextResponse.json({ error: "Missing assetId" }, { status: 400 });
+  try {
+    const form = await request.formData();
+    const file = form.get("file");
+    const sourceUrl = String(form.get("url") ?? "");
+    const assetId = String(form.get("assetId") ?? "");
+    const purpose = String(form.get("purpose") ?? "attachment");
+    if (purpose !== "cover" && purpose !== "attachment") throw new UploadError("无效的上传用途");
+    resolveAssetStorageDir(path.resolve(process.cwd(), "uploads", "assets"), assetId);
+    const asset = await prisma.asset.findFirst({ where: { id: assetId, deletedAt: null }, select: { id: true } });
+    if (!asset) throw new UploadError("资产不存在", 404);
 
-  let bytes: Buffer;
-  let fileName: string;
-  let fileType: string;
+    let bytes: Buffer;
+    let fileName: string;
+    let fileType: string;
+    const limit = purpose === "cover" ? COVER_MAX_BYTES : ATTACHMENT_MAX_BYTES;
 
-  if (file instanceof File) {
-    bytes = Buffer.from(await file.arrayBuffer());
-    fileName = file.name;
-    fileType = file.type || "application/octet-stream";
-  } else if (sourceUrl) {
-    const remote = await fetchSafeRemoteUrl(sourceUrl);
-    if (!remote.ok) return NextResponse.json({ error: remote.error }, { status: 400 });
-    const { response, url } = remote;
-    if (!response.ok) return NextResponse.json({ error: "Unable to fetch image URL" }, { status: 400 });
-    const contentType = response.headers.get("content-type") ?? "application/octet-stream";
-    if (!contentType.startsWith("image/")) return NextResponse.json({ error: "URL is not an image" }, { status: 400 });
-    bytes = Buffer.from(await response.arrayBuffer());
-    const urlName = safeFileName(decodeURIComponent(url.pathname.split("/").pop() || "remote-cover.jpg"));
-    fileName = urlName.includes(".") ? urlName : `${urlName}.jpg`;
-    fileType = contentType;
-  } else {
-    return NextResponse.json({ error: "Missing file or URL" }, { status: 400 });
+    if (file instanceof File) {
+      assertUploadSize(file.size, limit);
+      bytes = Buffer.from(await file.arrayBuffer());
+      fileName = file.name;
+      fileType = file.type || "application/octet-stream";
+    } else if (sourceUrl) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), REMOTE_TIMEOUT_MS);
+      try {
+        const remote = await fetchSafeRemoteUrl(sourceUrl, { signal: controller.signal });
+        if (!remote.ok) throw new UploadError(remote.error);
+        const { response, url } = remote;
+        if (!response.ok) throw new UploadError("无法读取远程图片");
+        const contentType = response.headers.get("content-type") ?? "application/octet-stream";
+        if (!contentType.startsWith("image/")) throw new UploadError("URL 不是图片");
+        bytes = await readResponseBodyWithLimit(response, limit, controller.signal);
+        const urlName = safeFileName(decodeURIComponent(url.pathname.split("/").pop() || "remote-cover.jpg"));
+        fileName = urlName.includes(".") ? urlName : `${urlName}.jpg`;
+        fileType = contentType;
+      } catch (error) {
+        if (controller.signal.aborted && !(error instanceof UploadError)) throw new UploadError("远程读取超时", 504);
+        throw error;
+      } finally {
+        clearTimeout(timeout);
+      }
+    } else {
+      throw new UploadError("缺少文件或 URL");
+    }
+
+    if (purpose === "cover") {
+      if (!fileType.startsWith("image/")) throw new UploadError("资产封面必须是图片");
+      return NextResponse.json(await saveAssetImage(assetId, bytes, fileName));
+    }
+
+    const attachment = await storeAttachment({
+      uploadsRoot: path.resolve(process.cwd(), "uploads", "assets"),
+      assetId,
+      bytes,
+      fileName,
+      fileType,
+      createAttachment: (data) => prisma.attachment.create({ data })
+    });
+    return NextResponse.json(attachment);
+  } catch (error) {
+    if (error instanceof UploadError) return NextResponse.json({ error: error.message }, { status: error.status });
+    console.error("[upload] 上传失败", error);
+    return NextResponse.json({ error: "上传失败，请稍后重试" }, { status: 500 });
   }
-
-  const isImage = fileType.startsWith("image/");
-  if (purpose === "cover") {
-    if (!isImage) return NextResponse.json({ error: "Asset icon must be an image" }, { status: 400 });
-    return NextResponse.json(await saveAssetImage(assetId, bytes, fileName));
-  }
-
-  const dir = path.join(process.cwd(), "uploads", "assets", assetId, "attachments");
-  await mkdir(dir, { recursive: true });
-  const safeName = `${Date.now()}-${safeFileName(fileName)}`;
-  const filePath = path.join(dir, safeName);
-  await writeFile(filePath, bytes);
-
-  const attachment = await prisma.attachment.create({
-    data: { assetId, fileName, filePath: `/uploads/assets/${assetId}/attachments/${safeName}`, fileType, fileSize: bytes.length }
-  });
-  return NextResponse.json(attachment);
 }

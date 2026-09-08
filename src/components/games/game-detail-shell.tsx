@@ -103,16 +103,16 @@ export function GameDetailShell({ game }: { game: GameDTO }) {
   const summary = game.summary;
 
   return (
-    <section className="game-detail-page">
-      <div className="game-hero card">
-        <div className="game-hero-toolbar">
+    <section className="asset-detail-page game-detail-page">
+      <div className="asset-hero card refined-detail-hero game-hero">
+        <div className="refined-detail-toolbar game-hero-toolbar">
           <Link className="asset-back-link" href="/games">
             <Icon name="arrow-left" size="card" />返回游戏库
           </Link>
           <GameDetailActions game={game} onToast={showToast} />
         </div>
-        <div className="game-hero-main">
-          <div className="game-hero-cover">
+        <div className="asset-hero-main game-hero-main">
+          <div className="asset-cover-large game-hero-cover">
             {cover ? (
               <img src={cover} alt={game.title} />
             ) : (
@@ -121,8 +121,8 @@ export function GameDetailShell({ game }: { game: GameDTO }) {
               </div>
             )}
           </div>
-          <div className="game-hero-copy">
-            <div className="game-hero-kicker">
+          <div className="asset-hero-copy game-hero-copy">
+            <div className="refined-detail-kicker game-hero-kicker">
               <div className="asset-hero-badges">
                 <span className={`pill green game-status-badge ${playStatusClass(game.playStatus)}`}>
                   {gamePlayStatusLabel[game.playStatus] ?? game.playStatus}
@@ -146,30 +146,38 @@ export function GameDetailShell({ game }: { game: GameDTO }) {
         </div>
       </div>
 
-      <div className="asset-metrics-grid game-metrics-grid">
-        <div className="card metric-card game-metric-card featured">
-          <div className="game-metric-label"><span><Icon name="wallet-3" size="tag" /></span><div className="metric-label">累计投入</div></div>
+      <div className="asset-metrics-grid refined-metrics-grid game-metrics-grid">
+        <div className="card metric-card refined-metric-card featured">
+          <div className="refined-metric-label"><span><Icon name="wallet-3" size="tag" /></span><div className="metric-label">累计投入</div></div>
           <div className="metric-value">{currency(summary.totalInvested)}</div>
           <p>含本体与计入成本的追加消费</p>
         </div>
-        <div className="card metric-card game-metric-card">
-          <div className="game-metric-label"><span><Icon name="funds" size="tag" /></span><div className="metric-label">当前持有投入</div></div>
+        <div className="card metric-card refined-metric-card">
+          <div className="refined-metric-label"><span><Icon name="funds" size="tag" /></span><div className="metric-label">当前持有投入</div></div>
           <div className="metric-value">{currency(summary.currentInvested)}</div>
           <p>仅 ACTIVE 持有版本</p>
         </div>
-        <div className="card metric-card game-metric-card">
-          <div className="game-metric-label"><span><Icon name="refund-line" size="tag" /></span><div className="metric-label">累计回收</div></div>
+        <div className="card metric-card refined-metric-card">
+          <div className="refined-metric-label"><span><Icon name="refund-line" size="tag" /></span><div className="metric-label">累计回收</div></div>
           <div className="metric-value">{currency(summary.recovered)}</div>
           <p>已卖出版本回收合计</p>
         </div>
-        <div className="card metric-card game-metric-card">
-          <div className="game-metric-label"><span><Icon name="line-chart-line" size="tag" /></span><div className="metric-label">历史真实成本</div></div>
+        <div className="card metric-card refined-metric-card">
+          <div className="refined-metric-label"><span><Icon name="line-chart-line" size="tag" /></span><div className="metric-label">历史真实成本</div></div>
           <div className="metric-value">{currency(summary.realCost)}</div>
           <p>累计投入 − 累计回收，允许为负</p>
         </div>
       </div>
 
-      <section className="card asset-detail-section">
+      <div className="asset-detail-tabs refined-detail-tabs game-detail-tabs">
+        <nav className="asset-detail-tab-list" aria-label="游戏详情">
+          <a className="asset-detail-tab" href="#game-ownerships"><Icon name="gamepad" size="tag" />持有版本</a>
+          <a className="asset-detail-tab" href="#game-external-data"><Icon name="links" size="tag" />外部数据</a>
+          {game.notes && <a className="asset-detail-tab" href="#game-notes"><Icon name="sticky-note" size="tag" />备注</a>}
+        </nav>
+      </div>
+
+      <section className="card asset-detail-section game-detail-section" id="game-ownerships">
         <div className="asset-section-head">
           <div>
             <span className="eyebrow">Ownerships</span>
@@ -195,7 +203,7 @@ export function GameDetailShell({ game }: { game: GameDTO }) {
         )}
       </section>
 
-      <section className="card asset-detail-section">
+      <section className="card asset-detail-section game-detail-section" id="game-external-data">
         <div className="asset-section-head">
           <div>
             <span className="eyebrow">External Data</span>
@@ -223,7 +231,7 @@ export function GameDetailShell({ game }: { game: GameDTO }) {
       </section>
 
       {game.notes && (
-        <section className="card asset-detail-section">
+        <section className="card asset-detail-section game-detail-section" id="game-notes">
           <div className="asset-section-head">
             <div>
               <span className="eyebrow">Notes</span>

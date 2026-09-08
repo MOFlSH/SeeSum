@@ -23,7 +23,7 @@ export function GameLibraryList({
   if (mode === "table") {
     return (
       <div className="card game-library-table">
-        <table>
+        <table className="table">
           <thead>
             <tr>
               <th>游戏</th>

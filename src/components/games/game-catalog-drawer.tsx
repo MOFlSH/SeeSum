@@ -1,7 +1,6 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { useRouter } from "next/navigation";
 import { DatePicker, isoDate } from "@/components/date-picker";
 import { CustomSelect } from "@/components/custom-select";
 import { Icon } from "@/components/icon";
@@ -21,7 +20,6 @@ export function GameCatalogDrawer({
   onClose: () => void;
   onSaved?: (message: string) => void;
 }) {
-  const router = useRouter();
   const isEdit = Boolean(game);
   const [playStatus, setPlayStatus] = useState(game?.playStatus ?? "BACKLOG");
   const [releaseDate, setReleaseDate] = useState(game?.releaseDate ? isoDate(game.releaseDate) : "");
@@ -73,7 +71,6 @@ export function GameCatalogDrawer({
       }
       onSaved?.(isEdit ? "游戏档案已更新" : "游戏已创建");
       onClose();
-      router.refresh();
     } finally {
       setSaving(false);
     }
@@ -81,7 +78,7 @@ export function GameCatalogDrawer({
 
   return (
     <div className="record-drawer-backdrop">
-      <aside className="record-drawer-panel" role="dialog" aria-modal="true" aria-label={title}>
+      <aside className="record-drawer-panel game-record-drawer-panel" role="dialog" aria-modal="true" aria-label={title}>
         <header className="record-drawer-head">
           <div>
             <h2>{title}</h2>
@@ -93,7 +90,10 @@ export function GameCatalogDrawer({
         </header>
         <form className="asset-drawer-form" id="game-catalog-form" onSubmit={submit} style={{ flex: 1, overflowY: "auto", minHeight: 0, padding: "20px 24px" }}>
           <div className="form-section">
-            <h3 className="section-title">基本信息</h3>
+            <h3 className="section-title">
+              <Icon name="file-list-3" size="card" />
+              基本信息
+            </h3>
             <label className="field">
               <span>游戏名称 *</span>
               <input className="input" name="title" defaultValue={game?.title ?? ""} placeholder="例如：塞尔达传说 王国之泪" />
@@ -134,7 +134,10 @@ export function GameCatalogDrawer({
           </div>
 
           <div className="form-section">
-            <h3 className="section-title">状态与评分</h3>
+            <h3 className="section-title">
+              <Icon name="star-line" size="card" />
+              状态与评分
+            </h3>
             <div className="form-grid two">
               <div className="field">
                 <span>游玩状态</span>
@@ -154,7 +157,7 @@ export function GameCatalogDrawer({
           {errors.submit && <p className="form-error">{errors.submit}</p>}
         </form>
         <footer className="record-drawer-footer">
-          <button className="btn" type="button" onClick={onClose}>取消</button>
+          <button className="btn secondary" type="button" onClick={onClose}>取消</button>
           <button className="btn primary" type="submit" form="game-catalog-form" disabled={saving}>
             {saving ? "保存中…" : isEdit ? "保存修改" : "创建游戏"}
           </button>

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { DatePicker, todayDate } from "@/components/date-picker";
 import { CustomSelect } from "@/components/custom-select";
 import { Icon } from "@/components/icon";
@@ -44,6 +43,9 @@ const STEAM_CLASS_LABEL: Record<SteamPreviewRow["klass"], string> = {
 
 type Destination = "ownership" | "wishlist";
 type Mode = "search" | "steam";
+type DuplicateDecision =
+  | { action: "create_separate" }
+  | { action: "use_existing"; targetGameId: string };
 
 function platformLabel(source: string, platforms: string[]): string {
   if (platforms.length > 0) return platforms.slice(0, 3).join(" / ");
@@ -51,7 +53,6 @@ function platformLabel(source: string, platforms: string[]): string {
 }
 
 export function GameImportDrawer({ onClose, onSaved }: { onClose: () => void; onSaved: (message: string) => void }) {
-  const router = useRouter();
   const [mode, setMode] = useState<Mode>("search");
 
   // ===== 搜索导入 =====
@@ -73,6 +74,7 @@ export function GameImportDrawer({ onClose, onSaved }: { onClose: () => void; on
   const [targetPrice, setTargetPrice] = useState("");
   const [targetCurrency, setTargetCurrency] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [duplicateMatches, setDuplicateMatches] = useState<Array<{ gameId: string; title: string }>>([]);
   const [saving, setSaving] = useState(false);
 
   // ===== Steam 库导入 =====
@@ -163,7 +165,7 @@ export function GameImportDrawer({ onClose, onSaved }: { onClose: () => void; on
     if (!steamPreview) return;
     const selectedRows = steamPreview.rows
       .filter((row) => steamSelected.has(row.appid))
-      .map((row) => ({ appid: row.appid, title: row.title, klass: row.klass }));
+      .map(({ appid, title }) => ({ appid, title }));
     if (selectedRows.length === 0) {
       setSteamError("请先勾选要导入的游戏。");
       return;
@@ -181,15 +183,14 @@ export function GameImportDrawer({ onClose, onSaved }: { onClose: () => void; on
         setSteamError(body?.error ?? "Steam 导入失败，请稍后再试。");
         return;
       }
-      onSaved(`已从 Steam 导入 ${body?.imported ?? selectedRows.length} 款游戏`);
+      onSaved(`已从 Steam 导入 ${body?.imported ?? 0} 款，跳过已存在 ${body?.skipped ?? 0} 款`);
       onClose();
-      router.refresh();
     } finally {
       setSaving(false);
     }
   }
 
-  async function submit() {
+  async function submit(duplicateDecision?: DuplicateDecision) {
     const nextErrors: Record<string, string> = {};
     if (!selected) {
       nextErrors.submit = "请先选择一个搜索结果。";
@@ -207,6 +208,7 @@ export function GameImportDrawer({ onClose, onSaved }: { onClose: () => void; on
     if (Object.keys(nextErrors).length > 0 || !selected) return;
 
     setSaving(true);
+    if (duplicateDecision) setDuplicateMatches([]);
     try {
       const res = await fetch("/api/games/import-candidate", {
         method: "POST",
@@ -243,17 +245,20 @@ export function GameImportDrawer({ onClose, onSaved }: { onClose: () => void; on
                   targetPrice: targetPrice === "" ? null : Number(targetPrice),
                   targetCurrency: targetCurrency || null
                 }
-              : undefined
+              : undefined,
+          duplicateDecision
         })
       });
       if (!res.ok) {
         const body = await res.json().catch(() => null);
+        if (body?.code === "POSSIBLE_DUPLICATE" && Array.isArray(body.matches)) {
+          setDuplicateMatches(body.matches);
+        }
         setErrors({ submit: body?.error ?? "导入失败，请稍后再试。" });
         return;
       }
       onSaved(destination === "ownership" ? "已加入我的游戏" : "已加入愿望单");
       onClose();
-      router.refresh();
     } finally {
       setSaving(false);
     }
@@ -266,7 +271,7 @@ export function GameImportDrawer({ onClose, onSaved }: { onClose: () => void; on
 
   return (
     <div className="record-drawer-backdrop">
-      <aside className="record-drawer-panel" role="dialog" aria-modal="true" aria-label="导入游戏">
+      <aside className="record-drawer-panel game-record-drawer-panel" role="dialog" aria-modal="true" aria-label="导入游戏">
         <header className="record-drawer-head">
           <div>
             <h2>导入游戏</h2>
@@ -301,7 +306,10 @@ export function GameImportDrawer({ onClose, onSaved }: { onClose: () => void; on
           {mode === "search" ? (
             <>
               <div className="form-section">
-                <h3 className="section-title">搜索游戏</h3>
+                <h3 className="section-title">
+                  <Icon name="search-line" size="card" />
+                  搜索游戏
+                </h3>
                 <input
                   className="input"
                   value={query}
@@ -343,7 +351,10 @@ export function GameImportDrawer({ onClose, onSaved }: { onClose: () => void; on
               {selected && (
                 <>
                   <div className="form-section">
-                    <h3 className="section-title">加入方式</h3>
+                    <h3 className="section-title">
+                      <Icon name="wallet" size="card" />
+                      加入方式
+                    </h3>
                     <div className="game-import-destination" role="group" aria-label="加入方式">
                       <button type="button" className={`pill ${destination === "ownership" ? "green" : ""}`} aria-pressed={destination === "ownership"} onClick={() => setDestination("ownership")}>加入我的游戏</button>
                       <button type="button" className={`pill ${destination === "wishlist" ? "green" : ""}`} aria-pressed={destination === "wishlist"} onClick={() => setDestination("wishlist")}>加入愿望单</button>
@@ -352,7 +363,10 @@ export function GameImportDrawer({ onClose, onSaved }: { onClose: () => void; on
 
                   {destination === "ownership" ? (
                     <div className="form-section">
-                      <h3 className="section-title">持有版本</h3>
+                      <h3 className="section-title">
+                        <Icon name="shopping-bag-line" size="card" />
+                        持有版本
+                      </h3>
                       <div className="form-grid two">
                         <div className="field">
                           <span>平台 *</span>
@@ -387,7 +401,10 @@ export function GameImportDrawer({ onClose, onSaved }: { onClose: () => void; on
                     </div>
                   ) : (
                     <div className="form-section">
-                      <h3 className="section-title">愿望信息</h3>
+                      <h3 className="section-title">
+                        <Icon name="star-line" size="card" />
+                        愿望信息
+                      </h3>
                       <div className="form-grid two">
                         <div className="field">
                           <span>优先级</span>
@@ -405,6 +422,28 @@ export function GameImportDrawer({ onClose, onSaved }: { onClose: () => void; on
                       </label>
                     </div>
                   )}
+                  {duplicateMatches.length > 0 && (
+                    <div className="form-section game-import-duplicate-panel">
+                      <h3 className="section-title">
+                        <Icon name="git-merge-line" size="card" />
+                        发现疑似重复档案
+                      </h3>
+                      <p className="muted">请选择导入位置；未作选择前不会写入新的记录。</p>
+                      <div className="game-import-candidates">
+                        {duplicateMatches.map((match) => (
+                          <button
+                            className="game-import-candidate"
+                            type="button"
+                            key={match.gameId}
+                            onClick={() => void submit({ action: "use_existing", targetGameId: match.gameId })}
+                          >
+                            <div className="game-import-candidate-copy"><strong>导入到「{match.title}」</strong><span>复用已有档案并新增当前版本</span></div>
+                          </button>
+                        ))}
+                      </div>
+                      <button className="btn secondary" type="button" disabled={saving} onClick={() => void submit({ action: "create_separate" })}>仍创建独立游戏</button>
+                    </div>
+                  )}
                   {errors.submit && <p className="form-error">{errors.submit}</p>}
                 </>
               )}
@@ -412,7 +451,10 @@ export function GameImportDrawer({ onClose, onSaved }: { onClose: () => void; on
           ) : (
             <>
               <div className="form-section">
-                <h3 className="section-title">Steam 库</h3>
+                <h3 className="section-title">
+                  <Icon name="gamepad" size="card" />
+                  Steam 库
+                </h3>
                 <div className="form-grid two">
                   <label className="field">
                     <span>SteamID64</span>
@@ -466,9 +508,9 @@ export function GameImportDrawer({ onClose, onSaved }: { onClose: () => void; on
           )}
         </div>
         <footer className="record-drawer-footer">
-          <button className="btn" type="button" onClick={onClose}>取消</button>
+          <button className="btn secondary" type="button" onClick={onClose}>取消</button>
           {mode === "search" ? (
-            <button className="btn primary" type="button" disabled={saving || !selected} onClick={submit}>
+            <button className="btn primary" type="button" disabled={saving || !selected} onClick={() => void submit()}>
               {saving ? "导入中…" : destination === "ownership" ? "加入我的游戏" : "加入愿望单"}
             </button>
           ) : (

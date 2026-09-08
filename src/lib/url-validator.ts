@@ -74,7 +74,7 @@ export async function validateRemoteHttpUrl(input: string): Promise<UrlValidatio
 
 export async function fetchSafeRemoteUrl(
   input: string,
-  options?: { headers?: Record<string, string> }
+  options?: { headers?: Record<string, string>; signal?: AbortSignal }
 ) {
   let nextUrl = input;
   for (let redirectCount = 0; redirectCount <= MAX_REDIRECTS; redirectCount++) {
@@ -83,7 +83,8 @@ export async function fetchSafeRemoteUrl(
 
     const response = await fetch(check.url, {
       redirect: "manual",
-      headers: options?.headers
+      headers: options?.headers,
+      signal: options?.signal
     });
     if (![301, 302, 303, 307, 308].includes(response.status)) {
       return { ok: true as const, response, url: check.url };

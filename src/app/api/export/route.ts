@@ -1,14 +1,9 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { createBusinessBackup } from "@/lib/backup-service";
 
 export async function GET() {
-  const data = {
-    exportedAt: new Date().toISOString(),
-    assets: await prisma.asset.findMany({ include: { category: true, location: true, tags: { include: { tag: true } }, maintenanceRecords: true, addOns: true, attachments: true, reminders: true } }),
-    categories: await prisma.category.findMany(),
-    tags: await prisma.tag.findMany(),
-    locations: await prisma.location.findMany()
-  };
+  const data = await createBusinessBackup(prisma);
   return new NextResponse(JSON.stringify(data, null, 2), {
     headers: {
       "content-type": "application/json; charset=utf-8",

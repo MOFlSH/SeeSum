@@ -119,6 +119,11 @@
   color: var(--forest);
 }
 
+.custom-select-option.highlighted {
+  background: var(--forest-soft);
+  color: var(--forest);
+}
+
 .custom-select-option.selected {
   background: var(--forest-soft);
   color: var(--forest);

@@ -168,7 +168,12 @@ export function buildGameStatistics(input: GameInput): DomainStatistics {
       : null;
 
   const activeOwnershipCount = liveOwnerships.filter((o) => o.ownershipStatus === "ACTIVE").length;
-  const currentCollectionCount = collectionGames.length;
+  const activeGameIds = new Set(
+    liveOwnerships
+      .filter((ownership) => ownership.ownershipStatus === "ACTIVE")
+      .map((ownership) => ownership.gameId)
+  );
+  const currentCollectionCount = collectionGames.filter((game) => activeGameIds.has(game.id)).length;
 
   // ===== 指标 =====
   const metrics: MetricValue[] = [

@@ -38,7 +38,7 @@ export type SteamImportPreview = {
 };
 
 export type SteamImportSelection = {
-  rows: Array<{ appid: number; title: string; klass: ImportClass }>;
+  rows: Array<{ appid: number; title: string }>;
 };
 
 export type SteamImportApplyResult = {
@@ -114,11 +114,9 @@ export async function buildSteamImportPreview(
 
 /**
  * 应用：单事务导入选中的 Steam 行。
- * - 使用预览时的分类快照（klass），不在事务内重新分类，避免行间相互干扰。
- * - NEW_GAME：创建档案 + Steam 外部链接 + 活跃 DIGITAL/PURCHASED 持有版本（金额 null、无日期）；
- *   若外部链接已存在（并发兜底）则复用档案，不重复创建。
- * - ADD_OWNERSHIP：复用档案 + 追加 Steam 持有版本与外部链接。
- * - 其他分类行（EXACT / POSSIBLE_DUPLICATE）即使被选中也跳过。
+ * - 客户端只提交 appid / title；预览分类只用于展示，不作为写入依据。
+ * - 每行在事务内重新查找非回收站外部链接和 Steam 持有版本，保证重复提交幂等。
+ * - 同一请求内重复 appid 会先去重，数据库中已存在非删除 Steam 版本的行计入 skipped。
  */
 export async function applySteamImport(
   db: GameDatabase,
@@ -128,12 +126,11 @@ export async function applySteamImport(
   let skipped = 0;
 
   const gameIds: string[] = [];
+  const uniqueRows = [...new Map(
+    selection.rows.map((row) => [String(row.appid), { appid: row.appid, title: row.title.trim() }])
+  ).values()];
   await db.$transaction(async (tx) => {
-    for (const row of selection.rows) {
-      if (row.klass !== "NEW_GAME" && row.klass !== "ADD_OWNERSHIP") {
-        skipped += 1;
-        continue;
-      }
+    for (const row of uniqueRows) {
       const appid = String(row.appid);
       // 从外部链接定位档案
       const link = await tx.gameExternalLink.findFirst({
@@ -141,6 +138,17 @@ export async function applySteamImport(
         select: { gameId: true }
       });
       let gameId = link?.gameId ?? null;
+
+      if (gameId) {
+        const existingOwnership = await tx.gameOwnership.findFirst({
+          where: { gameId, platform: "Steam", deletedAt: null },
+          select: { id: true }
+        });
+        if (existingOwnership) {
+          skipped += 1;
+          continue;
+        }
+      }
 
       if (!gameId) {
         const game = await tx.game.create({

@@ -32,6 +32,8 @@ export type GameListState = {
   ratingMax: string;
   sort: GameListSort;
   mode: GameViewMode;
+  wishPriority: "" | "HIGH" | "MEDIUM" | "LOW";
+  wishPlatform: string;
 };
 
 export const DEFAULT_GAME_LIST_STATE: GameListState = {
@@ -47,7 +49,9 @@ export const DEFAULT_GAME_LIST_STATE: GameListState = {
   ratingMin: "",
   ratingMax: "",
   sort: "recent_purchase",
-  mode: "grid"
+  mode: "grid",
+  wishPriority: "",
+  wishPlatform: ""
 };
 
 const VIEWS: GameListView[] = ["library", "history", "wishlist"];
@@ -66,6 +70,7 @@ const OWNERSHIP_STATUSES = ["ACTIVE", "SOLD", "RETURNED", "ACCESS_ENDED"];
 const PLAY_STATUSES = ["BACKLOG", "PLAYING", "FINISHED", "COMPLETED", "PAUSED", "DROPPED", "ARCHIVED"];
 const ACQUISITION_TYPES = ["PURCHASED", "FREE_CLAIM", "GIFT", "SUBSCRIPTION", "BORROWED"];
 const MEDIA_FORMATS = ["DIGITAL", "CARTRIDGE", "DISC"];
+const WISH_PRIORITIES = ["HIGH", "MEDIUM", "LOW"];
 
 function enumOrEmpty(value: string | null, allowed: readonly string[]): string {
   return value && allowed.includes(value) ? value : "";
@@ -96,7 +101,9 @@ export function parseGameListState(searchParams: URLSearchParams): GameListState
     ratingMin: ratingOrEmpty(searchParams.get("ratingMin")),
     ratingMax: ratingOrEmpty(searchParams.get("ratingMax")),
     sort: sortOrDefault(searchParams.get("sort")),
-    mode: searchParams.get("mode") === "table" ? "table" : "grid"
+    mode: searchParams.get("mode") === "table" ? "table" : "grid",
+    wishPriority: enumOrEmpty(searchParams.get("wishPriority"), WISH_PRIORITIES) as GameListState["wishPriority"],
+    wishPlatform: searchParams.get("wishPlatform") ?? ""
   };
 }
 
@@ -116,5 +123,7 @@ export function serializeGameListState(state: GameListState): string {
   if (state.ratingMax) params.set("ratingMax", state.ratingMax);
   if (state.sort !== "recent_purchase") params.set("sort", state.sort);
   if (state.mode !== "grid") params.set("mode", state.mode);
+  if (state.wishPriority) params.set("wishPriority", state.wishPriority);
+  if (state.wishPlatform) params.set("wishPlatform", state.wishPlatform);
   return params.toString();
 }

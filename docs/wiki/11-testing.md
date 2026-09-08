@@ -2,13 +2,14 @@
 
 ## 11.1 测试框架
 
-项目**未引入** vitest / jest 等第三方测试框架,所有单元测试都是用 `tsx` + `node:assert` 自写最小化运行器。位于 `src/lib/*.test.ts` 与 `tests/*.test.ts`。
+项目未引入 Vitest / Jest。TypeScript 测试使用 `tsx` 调用 Node.js 内置的 `node:test`，断言使用 `node:assert`；运行时脚本测试直接使用 `node --test`。测试分布在嵌套的 `src/**/*.test.ts`、`tests/*.test.ts` 与 `scripts/*.test.cjs`。
 
 这种"零依赖测试"的取舍:
 
 - ✅ 启动快、零学习成本、无需配置文件。
 - ✅ 适合"纯函数 + 边界条件"性质的领域单元测试。
-- ⚠️ 缺少 watch、覆盖率、CI 集成,组件级和 E2E 测试不在覆盖范围。
+- ⚠️ 当前没有统一覆盖率门槛；组件级测试仍较少。
+- ✅ 浏览器关键流程使用 Playwright，独立通过 `npm run test:e2e` 执行，不混入默认单元测试入口。
 
 ## 11.2 测试文件清单
 
@@ -38,26 +39,16 @@
 
 ### 11.3.1 文件模板
 
-每个测试文件都遵循大致相同的"自写运行器"模式(伪代码,实际写法见具体文件):
+测试直接使用 Node.js 内置测试 API：
 
 ```ts
-import { strict as assert } from "node:assert";
+import assert from "node:assert/strict";
+import test from "node:test";
 import { targetFunction } from "@/lib/target";
 
-let failed = 0;
-function t(name: string, fn: () => void | Promise<void>) {
-  return Promise.resolve()
-    .then(fn)
-    .catch((e) => { failed++; console.error(`✗ ${name}\n  ${e.message}`); })
-    .then(() => console.log(`✓ ${name}`));
-}
-
-await t("边界情况 1", () => {
+test("边界情况 1", () => {
   assert.equal(targetFunction(...), expected);
 });
-// ... 更多用例
-
-if (failed > 0) process.exit(1);
 ```
 
 ### 11.3.2 运行单个文件
@@ -68,17 +59,29 @@ npx tsx src/lib/cost-utils.test.ts
 npx tsx tests/metrics-helpers.test.ts
 ```
 
-### 11.3.3 批量运行(简易脚本,非内置)
-
-可以临时用 shell 一次性跑完:
+### 11.3.3 默认测试入口
 
 ```bash
-# 找到所有 test.ts 并跑(注意:Windows PowerShell 与 *nix shell 语法不同)
-npx tsx src/lib/*.test.ts
-npx tsx tests/*.test.ts
+npm test
 ```
 
-> 当前仓库没有 `npm test` 脚本,运行需直接用 `tsx`。后续可补一个 npm script 统一调度。
+默认入口按顺序执行 Node 版本检查、`better-sqlite3` 原生模块健康检查、`scripts/*.test.cjs`，以及 `src/**/*.test.ts` 和 `tests/*.test.ts`。测试必须使用临时数据库和临时目录，不能读写本地真实数据库或 `uploads`。
+
+若切换 Node.js 大版本后出现 ABI 不匹配：
+
+```bash
+npm run repair:native
+```
+
+也可以分组运行：
+
+```bash
+npm run test:scripts
+npm run test:unit
+npm run test:e2e
+```
+
+Playwright 会先运行统计 E2E 的隔离环境准备脚本。不要让 E2E 指向真实业务数据库。
 
 ## 11.4 覆盖范围(当前)
 
@@ -100,7 +103,7 @@ npx tsx tests/*.test.ts
 
 - 组件级测试(`AssetManager` / `SubscriptionDetailPage` / `LocationManager` 等)。
 - API route 集成测试。
-- E2E(可考虑 Playwright,但目前不在项目计划内)。
+- 更完整的 API route 故障注入与组件键盘交互覆盖。
 
 ## 11.5 写测试的实践建议
 
@@ -112,7 +115,5 @@ npx tsx tests/*.test.ts
 
 ## 11.6 后续可考虑的方向
 
-- 加一个 `npm test` script:用 `tsx` 跑完所有 `**/*.test.ts`。
-- 引入轻量 runner(如 `node --test`)替代手写 assert 模板。
-- 引入 Playwright 给关键流程加 E2E(新增/编辑/删除资产、订阅续费自动重算)。
-- 引入 `tsc --noEmit` + 上述测试的 CI gate。
+- 引入覆盖率统计与最低门槛。
+- 将 `npx tsc --noEmit`、`npm test` 与关键 Playwright 用例接入 CI gate。

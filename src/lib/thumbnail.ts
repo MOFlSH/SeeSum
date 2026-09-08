@@ -1,10 +1,9 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
+import { resolveAssetStorageDir, safeFileName } from "@/lib/upload";
 
-export function safeFileName(name: string) {
-  return name.replace(/[^\w.\-\u4e00-\u9fa5]/g, "_");
-}
+export { safeFileName } from "@/lib/upload";
 
 async function stickerThumbnail(bytes: Buffer) {
   const base = await sharp(bytes)
@@ -32,13 +31,15 @@ async function stickerThumbnail(bytes: Buffer) {
     .toBuffer();
 }
 
-export async function saveAssetImage(assetId: string, bytes: Buffer, originalName: string) {
-  const baseDir = path.join(process.cwd(), "uploads", "assets", assetId);
+export async function saveAssetImage(
+  assetId: string,
+  bytes: Buffer,
+  originalName: string,
+  uploadsRoot = path.resolve(process.cwd(), "uploads", "assets")
+) {
+  const baseDir = resolveAssetStorageDir(uploadsRoot, assetId);
   const imageDir = path.join(baseDir, "images");
   const thumbDir = path.join(baseDir, "thumbs");
-  await mkdir(imageDir, { recursive: true });
-  await mkdir(thumbDir, { recursive: true });
-
   const parsed = path.parse(safeFileName(originalName));
   const stamp = Date.now();
   const originalFileName = `${stamp}-${parsed.name || "image"}${parsed.ext || ".jpg"}`;
@@ -46,8 +47,19 @@ export async function saveAssetImage(assetId: string, bytes: Buffer, originalNam
   const originalDiskPath = path.join(imageDir, originalFileName);
   const thumbDiskPath = path.join(thumbDir, thumbFileName);
 
-  await writeFile(originalDiskPath, bytes);
-  await writeFile(thumbDiskPath, await stickerThumbnail(bytes));
+  const thumbnailBytes = await stickerThumbnail(bytes);
+  await mkdir(imageDir, { recursive: true });
+  await mkdir(thumbDir, { recursive: true });
+  try {
+    await writeFile(originalDiskPath, bytes);
+    await writeFile(thumbDiskPath, thumbnailBytes);
+  } catch (error) {
+    await Promise.all([
+      unlink(originalDiskPath).catch(() => undefined),
+      unlink(thumbDiskPath).catch(() => undefined)
+    ]);
+    throw error;
+  }
 
   return {
     originalPath: `/uploads/assets/${assetId}/images/${originalFileName}`,

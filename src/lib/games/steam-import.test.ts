@@ -119,8 +119,8 @@ test("apply creates catalog, Steam external link, and active digital ownership w
     prisma,
     {
       rows: [
-        { appid: 1245620, title: "Hollow Knight", klass: "NEW_GAME" },
-        { appid: 367520, title: "Hollow Knight", klass: "NEW_GAME" }
+        { appid: 1245620, title: "Hollow Knight" },
+        { appid: 367520, title: "Hollow Knight" }
       ]
     }
   );
@@ -148,7 +148,7 @@ test("apply reuses existing catalog and adds only the ownership when link exists
   const game = await prisma.game.create({ data: { title: "Hollow Knight" } });
   await prisma.gameExternalLink.create({ data: { gameId: game.id, source: "steam", externalId: "1245620" } });
 
-  const result = await applySteamImport(prisma, { rows: [{ appid: 1245620, title: "Hollow Knight", klass: "NEW_GAME" }] });
+  const result = await applySteamImport(prisma, { rows: [{ appid: 1245620, title: "Hollow Knight" }] });
 
   assert.equal(result.imported, 1);
   assert.equal(result.games[0]?.id, game.id, "应复用档案");
@@ -173,10 +173,34 @@ test("apply skips rows whose exact Steam ownership already exists", async () => 
     }
   });
 
-  const result = await applySteamImport(prisma, { rows: [{ appid: 1245620, title: "Hollow Knight", klass: "EXACT_OWNERSHIP_EXISTS" }] });
+  const result = await applySteamImport(prisma, { rows: [{ appid: 1245620, title: "Hollow Knight" }] });
 
   assert.equal(result.imported, 0);
   assert.equal(result.skipped, 1);
   const ownerships = await prisma.gameOwnership.count();
   assert.equal(ownerships, 1);
+});
+
+test("applying the same Steam selection twice is idempotent", async () => {
+  const selection = { rows: [{ appid: 620, title: "Portal 2" }] };
+  const first = await applySteamImport(prisma, selection);
+  const second = await applySteamImport(prisma, selection);
+
+  assert.equal(first.imported, 1);
+  assert.equal(second.imported, 0);
+  assert.equal(second.skipped, 1);
+  assert.equal(await prisma.gameOwnership.count({ where: { platform: "Steam" } }), 1);
+});
+
+test("deduplicates appids in one request and ignores stale client classification", async () => {
+  const result = await applySteamImport(prisma, {
+    rows: [
+      { appid: 730, title: "Counter-Strike 2" },
+      { appid: 730, title: "Old Client Preview Title" }
+    ]
+  });
+
+  assert.equal(result.imported, 1);
+  assert.equal(await prisma.gameOwnership.count({ where: { platform: "Steam" } }), 1);
+  assert.equal(await prisma.game.count(), 1);
 });

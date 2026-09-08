@@ -56,7 +56,10 @@ export async function GET(request: Request) {
         | "title"
         | "updated"
         | undefined,
-      deleted: searchParams.get("deleted") === "true"
+      deleted: searchParams.get("deleted") === "true",
+      excludeId: searchParams.get("excludeId") ?? undefined,
+      wishPriority: (searchParams.get("wishPriority") ?? undefined) as "HIGH" | "MEDIUM" | "LOW" | undefined,
+      wishPlatform: searchParams.get("wishPlatform") ?? undefined
     };
     const games = await gameCatalogService.list(filters);
     return NextResponse.json(games);

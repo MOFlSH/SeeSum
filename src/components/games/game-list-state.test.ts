@@ -4,9 +4,9 @@ import { parseGameListState, serializeGameListState, DEFAULT_GAME_LIST_STATE } f
 
 test("parses view, filters, sort, and mode from URL", () => {
   const params = new URLSearchParams(
-    "view=wishlist&search=zelda&platform=Switch&ownershipStatus=ACTIVE&playStatus=PLAYING" +
+      "view=wishlist&search=zelda&platform=Switch&ownershipStatus=ACTIVE&playStatus=PLAYING" +
       "&acquisitionType=PURCHASED&mediaFormat=CARTRIDGE&store=Steam&genre=action" +
-      "&ratingMin=7&ratingMax=9.5&sort=total_invested&mode=table"
+      "&ratingMin=7&ratingMax=9.5&sort=total_invested&mode=table&wishPriority=HIGH&wishPlatform=Switch"
   );
   const state = parseGameListState(params);
   assert.equal(state.view, "wishlist");
@@ -22,6 +22,8 @@ test("parses view, filters, sort, and mode from URL", () => {
   assert.equal(state.ratingMax, "9.5");
   assert.equal(state.sort, "total_invested");
   assert.equal(state.mode, "table");
+  assert.equal(state.wishPriority, "HIGH");
+  assert.equal(state.wishPlatform, "Switch");
 });
 
 test("invalid values fall back to library view, recent purchase sort, and grid mode", () => {
@@ -71,16 +73,22 @@ test("serialize round-trips a full state", () => {
     ratingMin: "",
     ratingMax: "",
     sort: "priority",
-    mode: "grid"
+    mode: "grid",
+    wishPriority: "HIGH",
+    wishPlatform: "Switch"
   };
   const query = serializeGameListState(state);
   assert.ok(query.includes("view=wishlist"));
   assert.ok(query.includes("search=hollow"));
   assert.ok(query.includes("platform=Steam"));
   assert.ok(query.includes("acquisitionType=GIFT"));
+  assert.ok(query.includes("wishPriority=HIGH"));
+  assert.ok(query.includes("wishPlatform=Switch"));
   const reparsed = parseGameListState(new URLSearchParams(query));
   assert.equal(reparsed.view, "wishlist");
   assert.equal(reparsed.search, "hollow");
   assert.equal(reparsed.platform, "Steam");
   assert.equal(reparsed.acquisitionType, "GIFT");
+  assert.equal(reparsed.wishPriority, "HIGH");
+  assert.equal(reparsed.wishPlatform, "Switch");
 });

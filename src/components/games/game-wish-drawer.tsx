@@ -1,7 +1,6 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { useRouter } from "next/navigation";
 import { CustomSelect } from "@/components/custom-select";
 import { Icon } from "@/components/icon";
 import type { GameDTO } from "@/lib/games/types";
@@ -21,7 +20,6 @@ export function GameWishDrawer({
   onClose: () => void;
   onSaved?: (message: string) => void;
 }) {
-  const router = useRouter();
   const wish = game.wish;
   const [priority, setPriority] = useState(wish?.priority ?? "MEDIUM");
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -62,7 +60,6 @@ export function GameWishDrawer({
       }
       onSaved?.(wish ? "愿望信息已更新" : "已加入愿望单");
       onClose();
-      router.refresh();
     } finally {
       setSaving(false);
     }

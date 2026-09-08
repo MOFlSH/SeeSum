@@ -17,8 +17,11 @@ export type GameListFilters = {
   genre?: string;
   ratingMin?: number;
   ratingMax?: number;
-  sort?: "recent_purchase" | "total_invested" | "current_invested" | "rating" | "title" | "updated";
+  sort?: "recent_purchase" | "total_invested" | "current_invested" | "rating" | "title" | "updated" | "priority" | "target_price" | "wish_created";
   deleted?: boolean;
+  excludeId?: string;
+  wishPriority?: "HIGH" | "MEDIUM" | "LOW";
+  wishPlatform?: string;
 };
 
 export type DuplicateCandidate = {
@@ -97,6 +100,10 @@ function normalizeTitle(value: string): string {
   return value.trim().toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
+export function effectiveSortTitle(sortTitle: string | null | undefined, title: string): string {
+  return sortTitle?.trim() || title.trim();
+}
+
 function buildViewWhere(view: GameListFilters["view"]) {
   switch (view) {
     case "library":
@@ -108,8 +115,8 @@ function buildViewWhere(view: GameListFilters["view"]) {
           { ownerships: { none: { deletedAt: null, ownershipStatus: "ACTIVE" } } }
         ]
       };
-    case "wishlist":
-      return { wish: { isNot: null } };
+      case "wishlist":
+        return { wish: { isNot: null } };
   }
 }
 
@@ -221,6 +228,15 @@ export function createGameCatalogService(db: GameDatabase): GameCatalogService {
         deletedAt: filters.deleted ? { not: null } : null,
         ...buildViewWhere(filters.view)
       };
+      if (filters.excludeId) where.id = { not: filters.excludeId };
+      if (filters.view === "wishlist" && (filters.wishPriority || filters.wishPlatform)) {
+        where.wish = {
+          is: {
+            ...(filters.wishPriority ? { priority: filters.wishPriority } : {}),
+            ...(filters.wishPlatform ? { desiredPlatform: filters.wishPlatform } : {})
+          }
+        };
+      }
       if (filters.search) {
         where.OR = [
           { title: { contains: filters.search } },
@@ -240,9 +256,9 @@ export function createGameCatalogService(db: GameDatabase): GameCatalogService {
         where.ownerships = { some: ownershipFilter };
       }
 
-      let orderBy: Record<string, unknown> | undefined;
+      let orderBy: unknown;
       if (filters.sort === "rating") orderBy = { rating: "desc" as const };
-      else if (filters.sort === "title") orderBy = { sortTitle: "asc" as const };
+      else if (filters.sort === "title") orderBy = [{ sortTitle: "asc" as const }, { title: "asc" as const }, { id: "asc" as const }];
       else if (filters.sort === "updated") orderBy = { updatedAt: "desc" as const };
       else orderBy = { updatedAt: "desc" as const };
 
@@ -268,6 +284,15 @@ export function createGameCatalogService(db: GameDatabase): GameCatalogService {
         dtos.sort((a, b) => b.summary.totalInvested - a.summary.totalInvested);
       } else if (filters.sort === "current_invested") {
         dtos.sort((a, b) => b.summary.currentInvested - a.summary.currentInvested);
+      } else if (filters.sort === "title") {
+        dtos.sort((a, b) => {
+          const bySortTitle = effectiveSortTitle(a.sortTitle, a.title).localeCompare(
+            effectiveSortTitle(b.sortTitle, b.title),
+            undefined,
+            { sensitivity: "base" }
+          );
+          return bySortTitle || a.id.localeCompare(b.id);
+        });
       }
 
       return dtos;
@@ -290,7 +315,7 @@ export function createGameCatalogService(db: GameDatabase): GameCatalogService {
         data: {
           title: parsed.title,
           originalTitle: parsed.originalTitle ?? null,
-          sortTitle: parsed.sortTitle ?? null,
+            sortTitle: effectiveSortTitle(parsed.sortTitle, parsed.title),
           description: parsed.description ?? null,
           coverImage: parsed.coverImage ?? null,
           heroImage: parsed.heroImage ?? null,
@@ -316,7 +341,10 @@ export function createGameCatalogService(db: GameDatabase): GameCatalogService {
       const data: Record<string, unknown> = {};
       if (parsed.title !== undefined) data.title = parsed.title;
       if (parsed.originalTitle !== undefined) data.originalTitle = parsed.originalTitle;
-      if (parsed.sortTitle !== undefined) data.sortTitle = parsed.sortTitle;
+      if (parsed.sortTitle !== undefined) data.sortTitle = effectiveSortTitle(parsed.sortTitle, parsed.title ?? existing.title);
+      else if (parsed.title !== undefined && (!existing.sortTitle || existing.sortTitle.trim() === existing.title.trim())) {
+        data.sortTitle = parsed.title;
+      }
       if (parsed.description !== undefined) data.description = parsed.description;
       if (parsed.coverImage !== undefined) data.coverImage = parsed.coverImage;
       if (parsed.heroImage !== undefined) data.heroImage = parsed.heroImage;
@@ -489,9 +517,14 @@ export function createGameCatalogService(db: GameDatabase): GameCatalogService {
       if (!existing) throw gameError("GAME_NOT_FOUND");
 
       const data: Record<string, unknown> = {};
-      if (candidate.title !== undefined) data.title = candidate.title;
+      if (candidate.title !== undefined) {
+        data.title = candidate.title;
+        if (candidate.sortTitle === undefined && (!existing.sortTitle || existing.sortTitle.trim() === existing.title.trim())) {
+          data.sortTitle = candidate.title;
+        }
+      }
       if (candidate.originalTitle !== undefined) data.originalTitle = candidate.originalTitle;
-      if (candidate.sortTitle !== undefined) data.sortTitle = candidate.sortTitle;
+      if (candidate.sortTitle !== undefined) data.sortTitle = effectiveSortTitle(candidate.sortTitle, candidate.title ?? existing.title);
       if (candidate.description !== undefined) data.description = candidate.description;
       if (candidate.coverImage !== undefined) data.coverImage = candidate.coverImage;
       if (candidate.heroImage !== undefined) data.heroImage = candidate.heroImage;

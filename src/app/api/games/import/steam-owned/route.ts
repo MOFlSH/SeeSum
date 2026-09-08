@@ -4,6 +4,7 @@ import { createGameImportService } from "@/lib/games/import-service";
 import { applySteamImport, buildSteamImportPreview, type SteamOwnedRawRow } from "@/lib/games/steam-import";
 import { toGameErrorResponse } from "@/lib/games/errors";
 import { prisma } from "@/lib/prisma";
+import { z } from "zod";
 
 const importService = createGameImportService(prisma);
 
@@ -97,27 +98,13 @@ export async function POST(request: Request) {
 export async function PUT(request: Request) {
   try {
     const body = await request.json().catch(() => null);
-    const rows = Array.isArray(body?.rows) ? body.rows : [];
-    if (rows.length === 0) {
-      return NextResponse.json(
-        { error: "请选择要导入的 Steam 游戏", code: "INVALID_INPUT" },
-        { status: 400 }
-      );
-    }
-    const validRows = rows.filter(
-      (row: { appid?: unknown; title?: unknown; klass?: unknown }) =>
-        typeof row?.appid === "number" &&
-        typeof row?.title === "string" &&
-        (row.klass === "NEW_GAME" || row.klass === "ADD_OWNERSHIP")
-    );
-    if (validRows.length === 0) {
-      return NextResponse.json(
-        { error: "没有可导入的条目（仅 NEW_GAME / ADD_OWNERSHIP 可导入）", code: "INVALID_INPUT" },
-        { status: 400 }
-      );
-    }
-
-    const result = await applySteamImport(prisma, { rows: validRows });
+    const selection = z.object({
+      rows: z.array(z.object({
+        appid: z.number().int().positive(),
+        title: z.string().trim().min(1).max(200)
+      }).strict()).min(1, "请选择要导入的 Steam 游戏")
+    }).strict().parse(body);
+    const result = await applySteamImport(prisma, selection);
     return NextResponse.json(result);
   } catch (error) {
     return toGameErrorResponse(error);

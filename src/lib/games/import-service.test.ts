@@ -206,3 +206,58 @@ test("import: purchased via external source without amount warns instead of inve
     "应提示用户补全金额"
   );
 });
+
+test("import: possible duplicate can be explicitly imported into an existing catalog", async () => {
+  const target = await prisma.game.create({ data: { title: "Hollow Knight", developer: "Team Cherry" } });
+  const result = await service.importCandidate({
+    destination: "ownership",
+    candidateSnapshot: { ...candidate, externalId: "target-import" },
+    duplicateDecision: { action: "use_existing", targetGameId: target.id },
+    ownershipInput: { platform: "Switch", mediaFormat: "CARTRIDGE", acquisitionType: "PURCHASED", paidAmountCny: 200 }
+  });
+
+  assert.equal(result.game.id, target.id);
+  assert.equal(await prisma.game.count(), 1);
+  assert.equal(await prisma.gameOwnership.count({ where: { gameId: target.id } }), 1);
+  assert.equal(await prisma.gameExternalLink.count({ where: { gameId: target.id, externalId: "target-import" } }), 1);
+});
+
+test("import: missing duplicate target is rejected", async () => {
+  await assert.rejects(
+    service.importCandidate({
+      destination: "ownership",
+      candidateSnapshot: { ...candidate, externalId: "missing-target" },
+      duplicateDecision: { action: "use_existing", targetGameId: "does-not-exist" },
+      ownershipInput: { platform: "Steam", mediaFormat: "DIGITAL", acquisitionType: "FREE_CLAIM" }
+    }),
+    (error: unknown) => (error as { code?: string }).code === "GAME_NOT_FOUND"
+  );
+  assert.equal(await prisma.game.count(), 0);
+});
+
+test("import: create_separate explicitly allows a weak duplicate", async () => {
+  const existing = await prisma.game.create({ data: { title: "Hollow Knight", developer: "Team Cherry" } });
+  const result = await service.importCandidate({
+    destination: "ownership",
+    candidateSnapshot: { ...candidate, externalId: "separate-import" },
+    duplicateDecision: { action: "create_separate" },
+    ownershipInput: { platform: "Steam", mediaFormat: "DIGITAL", acquisitionType: "FREE_CLAIM" }
+  });
+
+  assert.notEqual(result.game.id, existing.id);
+  assert.equal(await prisma.game.count(), 2);
+});
+
+test("import: weak duplicate without a decision never writes", async () => {
+  await prisma.game.create({ data: { title: "Hollow Knight", developer: "Team Cherry" } });
+  await assert.rejects(
+    service.importCandidate({
+      destination: "ownership",
+      candidateSnapshot: { ...candidate, externalId: "needs-confirmation" },
+      ownershipInput: { platform: "Steam", mediaFormat: "DIGITAL", acquisitionType: "FREE_CLAIM" }
+    }),
+    (error: unknown) => (error as { code?: string }).code === "GAME_DUPLICATE"
+  );
+  assert.equal(await prisma.game.count(), 1);
+  assert.equal(await prisma.gameOwnership.count(), 0);
+});

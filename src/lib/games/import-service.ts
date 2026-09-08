@@ -45,6 +45,10 @@ export type ImportClassifyResult = {
   matches: Array<{ gameId: string; title: string }>;
 };
 
+export type DuplicateDecision =
+  | { action: "create_separate" }
+  | { action: "use_existing"; targetGameId: string };
+
 export type ImportOwnershipInput = {
   platform: string;
   mediaFormat: "DIGITAL" | "CARTRIDGE" | "DISC";
@@ -71,6 +75,7 @@ export type ImportCandidateBody = {
   candidateSnapshot: ImportCandidateSnapshot;
   ownershipInput?: ImportOwnershipInput;
   wishInput?: ImportWishInput;
+  duplicateDecision?: DuplicateDecision;
 };
 
 export type ImportResult = {
@@ -128,11 +133,14 @@ export function createGameImportService(db: GameDatabase): GameImportService {
     const title = normalizeTitle(snapshot.title);
     const candidates = await tx.game.findMany({ where: { deletedAt: null } });
     return candidates.find(
-      (game) =>
-        normalizeTitle(game.title) === title ||
-        (snapshot.originalTitle != null && normalizeTitle(game.title) === normalizeTitle(snapshot.originalTitle)) ||
-        (game.originalTitle != null && normalizeTitle(game.originalTitle) === title) ||
-        (snapshot.originalTitle != null && game.originalTitle != null && normalizeTitle(game.originalTitle) === normalizeTitle(snapshot.originalTitle))
+      (game) => {
+        const titleMatches =
+          normalizeTitle(game.title) === title ||
+          (snapshot.originalTitle != null && normalizeTitle(game.title) === normalizeTitle(snapshot.originalTitle)) ||
+          (game.originalTitle != null && normalizeTitle(game.originalTitle) === title) ||
+          (snapshot.originalTitle != null && game.originalTitle != null && normalizeTitle(game.originalTitle) === normalizeTitle(snapshot.originalTitle));
+        return titleMatches && developerMatches(snapshot.developer, game) && sameYear(snapshot.releaseDate, game.releaseDate);
+      }
     ) ?? null;
   }
 
@@ -190,7 +198,7 @@ export function createGameImportService(db: GameDatabase): GameImportService {
   }
 
   async function importCandidate(body: ImportCandidateBody): Promise<ImportResult> {
-    const { destination, candidateSnapshot, ownershipInput, wishInput } = body;
+    const { destination, candidateSnapshot, ownershipInput, wishInput, duplicateDecision } = body;
     const { source, externalId, title, coverUrl } = candidateSnapshot;
     const warnings: string[] = [];
 
@@ -198,15 +206,29 @@ export function createGameImportService(db: GameDatabase): GameImportService {
       // 1. 定位或创建档案
       let game = await findGameByExternalLink(tx, source, externalId);
 
+      if (game && duplicateDecision?.action === "use_existing" && game.id !== duplicateDecision.targetGameId) {
+        throw gameError("GAME_DUPLICATE", "外部链接已属于其他游戏档案，不能迁移到指定目标");
+      }
+
       if (!game) {
-        // 无外部链接时，允许复用弱匹配档案（调用方已确认 skipDuplicateCheck 语义）
-        game = await findBestWeakMatch(tx, candidateSnapshot);
+        if (duplicateDecision?.action === "use_existing") {
+          game = await tx.game.findFirst({
+            where: { id: duplicateDecision.targetGameId, deletedAt: null }
+          });
+          if (!game) throw gameError("GAME_NOT_FOUND");
+        } else if (duplicateDecision?.action !== "create_separate") {
+          const weakMatch = await findBestWeakMatch(tx, candidateSnapshot);
+          if (weakMatch) {
+            throw gameError("GAME_DUPLICATE", "疑似重复游戏，需要用户确认");
+          }
+        }
       }
 
       if (!game) {
         game = await tx.game.create({
           data: {
             title,
+            sortTitle: title,
             originalTitle: candidateSnapshot.originalTitle ?? null,
             developer: candidateSnapshot.developer ?? null,
             publisher: candidateSnapshot.publisher ?? null,
@@ -220,6 +242,7 @@ export function createGameImportService(db: GameDatabase): GameImportService {
           where: { id: game.id },
           data: {
             title,
+            sortTitle: game.sortTitle ?? title,
             originalTitle: candidateSnapshot.originalTitle ?? game.originalTitle ?? null,
             developer: candidateSnapshot.developer ?? game.developer ?? null,
             publisher: candidateSnapshot.publisher ?? game.publisher ?? null,

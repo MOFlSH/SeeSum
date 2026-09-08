@@ -202,6 +202,32 @@ test("create returns a DTO with catalog defaults", async () => {
   assert.deepEqual(dto.summary.platforms, []);
 });
 
+test("create and update keep a stable fallback sort title without overwriting custom keys", async () => {
+  const fallback = await service.create({ title: "Zelda" });
+  const custom = await service.create({ title: "The Witcher", sortTitle: "Witcher" });
+  await service.update(fallback.id, { title: "Animal Crossing" });
+  await service.update(custom.id, { title: "The Witcher 3" });
+  await prisma.gameOwnership.createMany({
+    data: [fallback, custom].map((game) => ({
+      gameId: game.id,
+      platform: "Switch",
+      mediaFormat: "CARTRIDGE" as const,
+      acquisitionType: "PURCHASED" as const,
+      paidAmountCny: 100
+    })).concat({
+      gameId: (await service.create({ title: "Zelda" })).id,
+      platform: "Switch",
+      mediaFormat: "CARTRIDGE" as const,
+      acquisitionType: "PURCHASED" as const,
+      paidAmountCny: 100
+    })
+  });
+
+  const rows = await service.list({ view: "library", sort: "title" });
+  assert.deepEqual(rows.map((row) => row.title), ["Animal Crossing", "The Witcher 3", "Zelda"]);
+  assert.equal((await service.getById(custom.id))?.sortTitle, "Witcher");
+});
+
 test("list view=library excludes wishlist-only games and soft-deleted catalogs", async () => {
   const owned = await service.create({ title: "Owned Game" });
   const wishOnly = await service.create({ title: "Wish Game" });
@@ -243,6 +269,22 @@ test("list filters by search, platform, and play status", async () => {
 
   const byStatus = await service.list({ view: "library", playStatus: "FINISHED" });
   assert.deepEqual(byStatus.map((g) => g.id), [game.id]);
+});
+
+test("wishlist filters independently match priority and desired platform", async () => {
+  const switchHigh = await service.create({ title: "Switch High" });
+  const steamHigh = await service.create({ title: "Steam High" });
+  const switchLow = await service.create({ title: "Switch Low" });
+  await prisma.gameWish.createMany({
+    data: [
+      { gameId: switchHigh.id, priority: "HIGH", desiredPlatform: "Switch" },
+      { gameId: steamHigh.id, priority: "HIGH", desiredPlatform: "Steam" },
+      { gameId: switchLow.id, priority: "LOW", desiredPlatform: "Switch" }
+    ]
+  });
+
+  const filtered = await service.list({ view: "wishlist", wishPriority: "HIGH", wishPlatform: "Switch" });
+  assert.deepEqual(filtered.map((game) => game.id), [switchHigh.id]);
 });
 
 test("list sorts by current invested and total invested", async () => {
