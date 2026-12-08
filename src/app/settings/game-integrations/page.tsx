@@ -1,39 +1,38 @@
-import Link from "next/link";
 import { Icon } from "@/components/icon";
 import { GameIntegrationsManager } from "@/components/game-integrations-manager";
 import { GameIntegrationConfigService } from "@/lib/game-metadata/integration-config-service";
+import { getIntegrationCapabilities } from "@/lib/game-metadata/integration-capabilities";
 
 export const dynamic = "force-dynamic";
 
 export default async function GameIntegrationsSettingsPage() {
   const providers = await GameIntegrationConfigService.getProviderViews();
 
-  // 顶部状态摘要
-  const available = providers.filter((p) => p.enabled).map((p) => p.provider);
-  const notConfigured = providers.filter((p) => !p.configured).map((p) => p.provider);
-  const lastTested = providers
-    .map((p) => p.lastTestedAt)
-    .filter(Boolean)
-    .sort((a, b) => (a! < b! ? 1 : -1))[0];
-
+  // 顶部状态摘要按实际能力生成，避免把供应商整体状态与 Steam 的内置搜索混为一谈。
   const providerLabels: Record<string, string> = {
     steam: "Steam",
     rawg: "RAWG",
     igdb: "IGDB"
   };
+  const capabilities = providers.flatMap((provider) =>
+    getIntegrationCapabilities(provider).map((capability) => ({
+      ...capability,
+      provider: providerLabels[provider.provider] ?? provider.provider
+    }))
+  );
+  const availableCapabilities = capabilities.filter((capability) => capability.status === "available");
+  const pendingCapabilities = capabilities.filter((capability) => capability.status !== "available");
+  const lastTested = providers
+    .map((p) => p.lastTestedAt)
+    .filter(Boolean)
+    .sort((a, b) => (a! < b! ? 1 : -1))[0];
 
   return (
-    <section>
-      <div className="page-head">
+    <section aria-labelledby="settings-game-data-title">
+      <div className="settings-detail-head">
         <div>
-          <div className="eyebrow">
-            <Link href="/settings" style={{ color: "var(--muted)", textDecoration: "none" }}>
-              设置
-            </Link>{" "}
-            / 游戏数据源
-          </div>
-          <h1>游戏数据源</h1>
-          <p>管理 Steam、RAWG、IGDB 的本地 API 配置，用于游戏搜索、封面补全和 Steam 库导入。</p>
+          <h2 id="settings-game-data-title">游戏数据源</h2>
+          <p>管理 Steam、RAWG、IGDB 的本地 API 配置，用于游戏搜索、元数据候选、封面补全和可选的 Steam 个人游戏库导入。</p>
         </div>
       </div>
 
@@ -44,20 +43,20 @@ export default async function GameIntegrationsSettingsPage() {
             <span style={{ color: "var(--forest)", display: "flex", alignItems: "center" }}>
               <Icon name="check-line" size="tag" />
             </span>
-            <span style={{ color: "var(--muted)" }}>可用数据源：</span>
+            <span style={{ color: "var(--muted)" }}>当前可用能力：</span>
             <strong>
-              {available.length > 0
-                ? available.map((p) => providerLabels[p] ?? p).join("、")
+              {availableCapabilities.length > 0
+                ? availableCapabilities.map((capability) => capability.provider + " " + capability.label).join("、")
                 : "无"}
             </strong>
           </div>
-          {notConfigured.length > 0 && (
+          {pendingCapabilities.length > 0 && (
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <span style={{ color: "var(--muted)", display: "flex", alignItems: "center" }}>
                 <Icon name="information-line" size="tag" />
               </span>
-              <span style={{ color: "var(--muted)" }}>未配置：</span>
-              <strong>{notConfigured.map((p) => providerLabels[p] ?? p).join("、")}</strong>
+              <span style={{ color: "var(--muted)" }}>待配置或验证：</span>
+              <strong>{pendingCapabilities.map((capability) => capability.provider + " " + capability.label).join("、")}</strong>
             </div>
           )}
           {lastTested && (
@@ -88,15 +87,15 @@ export default async function GameIntegrationsSettingsPage() {
               <a href="https://steamcommunity.com/dev/apikey" target="_blank" rel="noopener noreferrer" style={{ color: "var(--forest)" }}>Steam 开发者页面</a>
               {" "}获取 Web API Key，再填入你的 SteamID64（可在{" "}
               <a href="https://steamid.io/" target="_blank" rel="noopener noreferrer" style={{ color: "var(--forest)" }}>steamid.io</a>
-              {" "}查询）。
+              {" "}查询）。资料需允许公开游戏库；导入结果不包含游玩时长、支付金额或购买日期。
             </p>
           </div>
           <div>
             <strong style={{ color: "var(--body-text)" }}>RAWG</strong>
             <p style={{ margin: "4px 0 0" }}>
-              免费注册{" "}
-              <a href="https://rawg.io/apidocs" target="_blank" rel="noopener noreferrer" style={{ color: "var(--forest)" }}>RAWG 开发者账号</a>
-              {" "}即可获取 API Key。免费额度足够个人使用，可补全类型、平台、发售日期等候选数据。
+              在{" "}
+              <a href="https://rawg.io/apidocs" target="_blank" rel="noopener noreferrer" style={{ color: "var(--forest)" }}>RAWG API 文档</a>
+              {" "}中获取 API Key，可用于类型、平台、发售日期等候选数据。
             </p>
           </div>
           <div>
@@ -104,7 +103,7 @@ export default async function GameIntegrationsSettingsPage() {
             <p style={{ margin: "4px 0 0" }}>
               需要{" "}
               <a href="https://dev.twitch.tv/console" target="_blank" rel="noopener noreferrer" style={{ color: "var(--forest)" }}>Twitch 开发者控制台</a>
-              {" "}注册应用，获取 Client ID 和 Client Secret（必须成对填写）。IGDB 提供最全面的游戏元数据，但需要额外 Token 刷新步骤。
+              {" "}注册应用，获取 Client ID 和 Client Secret（必须成对填写），再通过页面内的测试连接刷新 Token。
             </p>
           </div>
         </div>

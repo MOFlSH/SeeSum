@@ -4,6 +4,7 @@ import type { CSSProperties } from "react";
 import { useEffect, useState } from "react";
 import { DatePicker, isoDate, todayDate } from "@/components/date-picker";
 import { Icon } from "@/components/icon";
+import { renewalModeOf } from "@/lib/subscription-state";
 import { CustomSelect } from "@/components/custom-select";
 import type { Asset, Category, Tag } from "@/lib/types";
 
@@ -26,8 +27,9 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
   // Custom subscription states
   const [price, setPrice] = useState<number>(asset?.price ?? 0);
   const [startDate, setStartDate] = useState<string>(isoDate(asset?.purchaseDate) || (!asset ? todayDate() : ""));
-  const [createFirstBill, setCreateFirstBill] = useState<boolean>(true);
+  const [createFirstBill, setCreateFirstBill] = useState<boolean>(false);
 
+  const [renewalMode, setRenewalMode] = useState(renewalModeOf(asset ?? {}));
   const [notes, setNotes] = useState<string>(asset?.notes ?? "");
 
   // Calculate if a renewal reminder was already set
@@ -39,6 +41,8 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
 
   useEffect(() => {
     setBillingCycle(asset?.billingCycle ?? "MONTHLY");
+    setRenewalMode(renewalModeOf(asset ?? {}));
+    setCreateFirstBill(false);
     setSelectedTagIds(asset?.tags.map((item) => item.tag.id) ?? []);
     setCategoryId(asset?.category?.id ?? meta.categories.find((c) => c.name === "软件服务")?.id ?? "");
     setStatus(asset?.subStatus ?? (asset?.status === "RETIRED" ? "expired" : "active"));
@@ -99,15 +103,19 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
       isSubscription: true,
       billingCycle: billingCycle,
       tagIds,
-      autoRenew: !isBuyout && payload.autoRenew === "on",
+      autoRenew: !isBuyout && renewalMode === "auto",
+      renewalMode: isBuyout ? "stop" : renewalMode,
+      renewalPrice: !isBuyout && payload.renewalPrice !== "" ? Number(payload.renewalPrice) : null,
+      serviceExpiresAt: isBuyout ? null : payload.serviceExpiresAt || null,
+      firstBillDate: payload.firstBillDate || null,
     };
-    const shouldCreateFirstBill = !asset && createFirstBill && body.price > 0 && body.purchaseDate && body.purchaseDate <= todayDate();
+    const shouldCreateFirstBill = Boolean(!asset && createFirstBill && body.price >= 0 && body.firstBillDate);
     body.createInitialBill = shouldCreateFirstBill;
 
     if (!isBuyout) {
       body.nextRenewalDate = payload.nextRenewalDate || null;
       // Handle reminder date calculation
-      if (reminderEnabled && payload.nextRenewalDate) {
+      if (reminderEnabled && renewalMode !== "stop" && payload.nextRenewalDate) {
         const nextRenewal = new Date(payload.nextRenewalDate);
         const reminderDate = new Date(nextRenewal);
         reminderDate.setDate(reminderDate.getDate() - Number(reminderDays));
@@ -181,7 +189,7 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
         <div className="form-grid">
           <div className="field full">
             <label>服务名称</label>
-            <input className="input" name="name" required defaultValue={asset?.name ?? ""} placeholder="例如 ChatGPT Plus, Adobe Creative Cloud" />
+            <input className="input" name="name" required defaultValue={asset?.name ?? ""} placeholder="例如 ChatGPT Plus, Adobe Creative Cloud" data-dialog-autofocus />
           </div>
           <div className="field full">
             <label>描述</label>
@@ -258,15 +266,19 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
             />
           </div>
           <div className="field">
-            <label>{isBuyout ? "买断价格" : "订阅价格"} (CNY)</label>
+            <label htmlFor="subscription-reference-price">{isBuyout ? "买断价格" : "参考周期金额"} (CNY)</label>
             <input
               className="input"
+              id="subscription-reference-price"
               name="price"
               type="number"
               step="0.01"
               value={price}
               onChange={(e) => setPrice(Number(e.target.value))}
+              min="0"
+              aria-describedby="subscription-price-hint"
             />
+            <span className="field-hint" id="subscription-price-hint">用于没有完整账单时的费用折算，不代表实际付款或续费报价。</span>
           </div>
           <div className="field">
             <label>提供商 / 平台</label>
@@ -296,25 +308,31 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
             <input className="input" name="paymentMethod" defaultValue={asset?.paymentMethod ?? asset?.orderNumber ?? ""} placeholder="例如 微信支付、支付宝、信用卡" />
           </div>
           <DatePicker
-            label={isBuyout ? "购买日期" : "本期开始日期"}
+            label={isBuyout ? "购买日期" : "首次启用日期"}
             name="purchaseDate"
             defaultValue={startDate}
             onChange={setStartDate}
           />
-          {!isBuyout && (
-            <DatePicker label="下次续费日期" name="nextRenewalDate" defaultValue={isoDate(asset?.nextRenewalDate)} />
-          )}
-          {!isBuyout && (
-            <div className="field full" style={{ marginTop: 4 }}>
-              <label className="seesum-switch-label">
-                <input name="autoRenew" type="checkbox" defaultChecked={asset?.autoRenew ?? false} />
-                <span>自动续费</span>
-              </label>
+          {!isBuyout && <>
+            <p className="field-hint field full">权益截止日期取手工确认日期与已付账单服务期的最晚日期；预计付款日期可单独填写。</p>
+            <DatePicker label="权益截止日期" name="serviceExpiresAt" defaultValue={isoDate(asset?.serviceExpiresAt)} />
+            <div className="field">
+              <label>续费安排</label>
+              <CustomSelect name="renewalMode" value={renewalMode} onChange={value => setRenewalMode(value as "auto" | "manual" | "stop")}
+                options={[{ value: "auto", label: "自动续费" }, { value: "manual", label: "手动续费" }, { value: "stop", label: "不再续费" }]} />
+              <span className="field-hint">不再续费不会提前结束已购买的权益。</span>
             </div>
-          )}
+            <DatePicker label="下次预计付款日期" name="nextRenewalDate" defaultValue={isoDate(asset?.nextRenewalDate)} />
+            <div className="field">
+              <label htmlFor="subscription-renewal-price">下次续费报价 (CNY)</label>
+              <input className="input" id="subscription-renewal-price" name="renewalPrice" type="number" min="0" step="0.01"
+                defaultValue={asset?.renewalPrice ?? ""} placeholder="未知可留空" aria-describedby="subscription-renewal-price-hint" />
+              <span className="field-hint" id="subscription-renewal-price-hint">填写下一次实际需要支付的报价；未知时不会沿用历史优惠价。</span>
+            </div>
+          </>}
 
           {/* First bill creation checkbox */}
-          {!asset && price > 0 && startDate && startDate <= todayDate() && (
+          {!asset && (
             <div className="field full" style={{ marginTop: 4 }}>
               <div className="first-bill-highlight">
                 <label className="seesum-switch-label" style={{ color: "var(--forest)" }}>
@@ -323,8 +341,10 @@ export function SubscriptionForm({ asset, meta, onClose, onSaved }: Props) {
                     checked={createFirstBill}
                     onChange={(e) => setCreateFirstBill(e.target.checked)}
                   />
-                  <span>将起始日期作为首笔扣费记录 (¥{price})</span>
+                  <span>同时记录一笔已付款（¥{price}）</span>
                 </label>
+                <span className="field-hint">仅在确认实际付款后勾选；服务启用与扣费可以发生在不同日期。</span>
+                {createFirstBill && <DatePicker label="实际扣费日期" name="firstBillDate" defaultValue={todayDate()} required />}
               </div>
             </div>
           )}

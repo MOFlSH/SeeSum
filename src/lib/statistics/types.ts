@@ -54,6 +54,7 @@ export type DistributionItem = {
 };
 
 export type RankingItem = {
+  valueLabel?: string;
   key: string;
   title: string;
   value: number;

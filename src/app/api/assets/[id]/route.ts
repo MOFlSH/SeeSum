@@ -1,3 +1,5 @@
+import { SubscriptionService } from "@/lib/subscription-service";
+import { mapSubscriptionError } from "@/lib/subscription-errors";
 import { NextResponse } from "next/server";
 import { resolveIncludeInCost, syncAddOnIncludeFlags } from "@/lib/cost-utils";
 import { parseDate } from "@/lib/date";
@@ -28,6 +30,19 @@ export async function GET(_: Request, context: { params: Promise<{ id: string }>
 export async function PUT(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
   const body = await request.json();
+  const current = await prisma.asset.findFirst({ where: { id, deletedAt: null }, select: { isSubscription: true } });
+  if (current?.isSubscription) {
+    try {
+      return NextResponse.json(await SubscriptionService.update(id, { ...body,
+        startDate: body.startDate ?? body.purchaseDate,
+        provider: body.provider ?? body.purchaseChannel,
+        status: body.subStatus ?? (body.status === "ACTIVE" ? "active" : body.status === "RETIRED" ? "expired" : body.status)
+      }));
+    } catch (error) {
+      const mapped = mapSubscriptionError(error);
+      return NextResponse.json(mapped.body, { status: mapped.status });
+    }
+  }
   const price = Number(body.price ?? 0);
   const targetDailyCost = targetDailyCostFromGoal({
     targetType: body.targetType,

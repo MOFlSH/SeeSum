@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { DatePicker, isoDate, todayDate } from "@/components/date-picker";
 import { CustomSelect } from "@/components/custom-select";
 import { Icon } from "@/components/icon";
+import { useDialogFocus } from "@/components/use-dialog-focus";
 import type { GameAddOnDTO } from "@/lib/games/types";
 
 const ADD_ON_TYPE_OPTIONS = [
@@ -33,7 +34,7 @@ export function GameAddOnDrawer({
 }) {
   const router = useRouter();
   const isEdit = Boolean(addOn);
-  const [purchaseDate, setPurchaseDate] = useState(addOn?.purchaseDate ? isoDate(addOn.purchaseDate) : todayDate());
+  const [purchaseDate, setPurchaseDate] = useState(addOn ? (addOn.purchaseDate ? isoDate(addOn.purchaseDate) : "") : todayDate());
   const [type, setType] = useState(addOn?.type ?? "");
   const [includeInCost, setIncludeInCost] = useState(addOn?.includeInCost ?? true);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -42,6 +43,12 @@ export function GameAddOnDrawer({
   const endpoint = isEdit
     ? `/api/games/${gameId}/ownerships/${ownershipId}/addons/${addOn?.id}`
     : `/api/games/${gameId}/ownerships/${ownershipId}/addons`;
+
+  function closeDrawer() {
+    if (!saving) onClose();
+  }
+
+  const dialogRef = useDialogFocus<HTMLElement>({ onClose: closeDrawer });
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -84,6 +91,8 @@ export function GameAddOnDrawer({
       onToast(isEdit ? "追加消费已更新" : "追加消费已记录");
       onClose();
       router.refresh();
+    } catch {
+      setErrors({ submit: "网络异常，未能保存追加消费，请重试。" });
     } finally {
       setSaving(false);
     }
@@ -91,13 +100,13 @@ export function GameAddOnDrawer({
 
   return (
     <div className="record-drawer-backdrop">
-      <aside className="record-drawer-panel" role="dialog" aria-modal="true" aria-label="追加消费">
+      <aside ref={dialogRef} className="record-drawer-panel" role="dialog" aria-modal="true" aria-label="追加消费">
         <header className="record-drawer-head">
           <div>
             <h2>{isEdit ? "编辑追加消费" : "记录追加消费"}</h2>
             <p>DLC / 季票 / 扩展包 / 升级包 / 内购等</p>
           </div>
-          <button className="record-icon-btn" type="button" aria-label="关闭" onClick={onClose}>
+          <button className="record-icon-btn" type="button" aria-label="关闭" disabled={saving} onClick={closeDrawer}>
             <Icon name="close" size="card" />
           </button>
         </header>
@@ -106,7 +115,7 @@ export function GameAddOnDrawer({
             <h3 className="section-title">内容信息</h3>
             <label className="field">
               <span>名称 *</span>
-              <input className="input" name="name" defaultValue={addOn?.name ?? ""} placeholder="例如：季票 / 新地图扩展包" />
+              <input className="input" name="name" defaultValue={addOn?.name ?? ""} placeholder="例如：季票 / 新地图扩展包" data-dialog-autofocus />
               {errors.name && <em className="field-error">{errors.name}</em>}
             </label>
             <div className="form-grid two">
@@ -160,7 +169,7 @@ export function GameAddOnDrawer({
           {errors.submit && <p className="form-error">{errors.submit}</p>}
         </form>
         <footer className="record-drawer-footer">
-          <button className="btn" type="button" onClick={onClose}>取消</button>
+          <button className="btn" type="button" disabled={saving} onClick={closeDrawer}>取消</button>
           <button className="btn primary" type="submit" form="game-addon-form" disabled={saving}>
             {saving ? "保存中…" : isEdit ? "保存修改" : "记录"}
           </button>

@@ -1,6 +1,9 @@
 import { ReminderCenterList } from "@/components/reminder-center-list";
 import { prisma } from "@/lib/prisma";
 import { buildReminderCenterItems } from "@/lib/reminder-center";
+import type { ReminderAssetOption, ReminderManagementRecord, ReminderStatus } from "@/lib/reminder-types";
+
+export const dynamic = "force-dynamic";
 
 export default async function RemindersPage() {
   const [assets, reminders] = await Promise.all([
@@ -14,50 +17,39 @@ export default async function RemindersPage() {
         price: true,
         billingCycle: true,
         nextRenewalDate: true,
+        renewalMode: true,
+        renewalPrice: true,
+        subscriptionBills: { where: { status: "upcoming" }, orderBy: { billDate: "asc" }, take: 1, select: { billDate: true, amount: true, status: true } },
+        autoRenew: true,
+        purchaseDate: true,
         warrantyExpireDate: true,
         subStatus: true
       }
     }),
     prisma.reminder.findMany({
-      where: { status: "OPEN" },
+      where: { type: { notIn: ["SUBSCRIPTION_RENEWAL", "WARRANTY_EXPIRY"] } },
       orderBy: { date: "asc" },
       include: { asset: { select: { id: true, name: true } } }
     })
   ]);
   const items = buildReminderCenterItems({ assets, reminders });
-  const overdueCount = items.filter((item) => item.urgency === "overdue").length;
-  const todayCount = items.filter((item) => item.urgency === "today").length;
-  const upcomingCount = items.filter((item) => item.urgency === "upcoming").length;
+  const reminderAssets: ReminderAssetOption[] = assets.map((asset) => ({ id: asset.id, name: asset.name }));
+  const managementReminders: ReminderManagementRecord[] = reminders.map((reminder) => ({
+    id: reminder.id,
+    title: reminder.title,
+    date: reminder.date.toISOString(),
+    status: reminder.status as ReminderStatus,
+    assetId: reminder.assetId,
+    asset: reminder.asset
+  }));
 
   return (
     <section>
       <div className="page-head">
         <div><div className="eyebrow">软件内提醒</div><h1>提醒中心</h1><p>续费、保修、维护和自定义提醒集中处理。</p></div>
       </div>
-      <div className="overview-bar-card reminder-overview-card">
-        <div className="overview-bar-main">
-          <div className="overview-bar-main-stat">
-            <span className="overview-bar-label">待处理事项</span>
-            <strong className="overview-bar-number">{items.length}<span className="overview-bar-unit"> 条</span></strong>
-          </div>
-          <div className="overview-bar-secondary">
-            <div className="overview-bar-stat-item">
-              <span className="overview-bar-label">已逾期</span>
-              <strong className="overview-bar-value">{overdueCount} <span className="overview-bar-unit">条</span></strong>
-            </div>
-            <div className="overview-bar-stat-item">
-              <span className="overview-bar-label">今天</span>
-              <strong className="overview-bar-value">{todayCount} <span className="overview-bar-unit">条</span></strong>
-            </div>
-            <div className="overview-bar-stat-item">
-              <span className="overview-bar-label">30 天内</span>
-              <strong className="overview-bar-value">{upcomingCount} <span className="overview-bar-unit">条</span></strong>
-            </div>
-          </div>
-        </div>
-      </div>
 
-      <ReminderCenterList items={items} />
+      <ReminderCenterList items={items} reminders={managementReminders} assets={reminderAssets} />
     </section>
   );
 }

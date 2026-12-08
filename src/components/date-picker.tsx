@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "@/components/icon";
 
 export function todayDate() {
@@ -28,6 +28,7 @@ function sameDate(a: Date, value: string) {
 }
 
 type DatePickerProps = {
+  ariaLabel?: string;
   label?: string;
   name: string;
   value?: string;
@@ -38,7 +39,23 @@ type DatePickerProps = {
   onChange?: (value: string) => void;
 };
 
-export function DatePicker({ label, name, value, defaultValue = "", error, placeholder, required, onChange }: DatePickerProps) {
+const dateFieldLabels: Record<string, string> = {
+  billDate: "扣费日期",
+  from: "开始日期",
+  nextRenewalDate: "下次续费日期",
+  periodEnd: "服务期结束日期",
+  periodStart: "服务期开始日期",
+  purchaseDate: "购买日期",
+  releaseDate: "发售日期",
+  retiredDate: "退役日期",
+  soldDate: "卖出日期",
+  to: "结束日期",
+  warrantyExpireDate: "保修到期",
+  lostDate: "丢失日期"
+};
+
+export function DatePicker({ ariaLabel, label, name, value, defaultValue = "", error, placeholder, required, onChange }: DatePickerProps) {
+  const fieldId = useId();
   const [internalValue, setInternalValue] = useState(defaultValue);
   const [open, setOpen] = useState(false);
   const [monthPickerOpen, setMonthPickerOpen] = useState(false);
@@ -54,6 +71,9 @@ export function DatePicker({ label, name, value, defaultValue = "", error, place
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties>({});
+  const accessibleLabel = ariaLabel ?? label ?? dateFieldLabels[name] ?? name;
+  const triggerId = `seesum-date-${fieldId}`;
+  const errorId = `${triggerId}-error`;
 
   useEffect(() => {
     function adjustPosition() {
@@ -127,16 +147,35 @@ export function DatePicker({ label, name, value, defaultValue = "", error, place
     setOpen(false);
   }
 
+  function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "Escape" || !open) return;
+    event.preventDefault();
+    setOpen(false);
+    setMonthPickerOpen(false);
+    triggerRef.current?.focus();
+  }
+
   return (
-    <div className="field seesum-date-field">
-      {label && <label>{label}</label>}
+    <div className="field seesum-date-field" onKeyDown={handleKeyDown}>
+      {label && <label htmlFor={triggerId}>{label}</label>}
       <input name={name} required={required} type="hidden" value={selectedValue} />
-      <button ref={triggerRef} className={`seesum-date-trigger ${open ? "active" : ""}`} onClick={() => { setOpen(!open); if (open) setMonthPickerOpen(false); }} type="button">
+      <button
+        ref={triggerRef}
+        id={triggerId}
+        className={`seesum-date-trigger ${open ? "active" : ""}`}
+        aria-label={`${accessibleLabel}，${selectedValue ? `当前${displayDate(selectedValue)}` : "请选择日期"}`}
+        aria-describedby={error ? errorId : undefined}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-required={required}
+        onClick={() => { setOpen(!open); if (open) setMonthPickerOpen(false); }}
+        type="button"
+      >
         <span>{displayDate(selectedValue, placeholder)}</span>
         <Icon name="calendar-2" size="card" />
       </button>
       {open && (
-        <div ref={popoverRef} style={popoverStyle} className="seesum-calendar-popover">
+        <div ref={popoverRef} style={popoverStyle} className="seesum-calendar-popover" role="dialog" aria-label={`${accessibleLabel}选择器`}>
           <div className="seesum-calendar-head">
             <button
               className={`seesum-calendar-title ${monthPickerOpen ? "active" : ""}`}
@@ -218,7 +257,7 @@ export function DatePicker({ label, name, value, defaultValue = "", error, place
           </div>
         </div>
       )}
-      {error && <span className="record-error">{error}</span>}
+      {error && <span id={errorId} className="record-error" role="alert">{error}</span>}
     </div>
   );
 }

@@ -9,6 +9,8 @@ import { GameWishList } from "@/components/games/game-wish-list";
 import {
   parseGameListState,
   serializeGameListState,
+  hasNewGameIntent,
+  removeNewGameIntent,
   type GameListState,
   type GameListView
 } from "@/components/games/game-list-state";
@@ -20,6 +22,7 @@ import {
   currency
 } from "@/lib/format";
 import { abortRequest, isAbortError } from "@/lib/request-abort";
+import { sortWishlist } from "@/lib/games/wishlist-sort";
 import type { GameDTO } from "@/lib/games/types";
 
 const GameCatalogDrawer = dynamic(() => import("@/components/games/game-catalog-drawer").then((m) => m.GameCatalogDrawer), { loading: () => null });
@@ -62,7 +65,7 @@ const LIBRARY_SORT_OPTIONS = [
 ];
 const WISH_SORT_OPTIONS = [
   { value: "priority", label: "优先级" },
-  { value: "target_price", label: "目标价格" },
+  { value: "target_price", label: "目标价格（按币种）" },
   { value: "wish_created", label: "加入时间" }
 ];
 const EMPTY = [{ value: "", label: "全部" }];
@@ -71,21 +74,11 @@ function emptyOptions(options: { value: string; label: string }[]) {
   return [...EMPTY, ...options];
 }
 
-const PRIORITY_RANK: Record<string, number> = { HIGH: 0, MEDIUM: 1, LOW: 2 };
-
-function sortWishlist(games: GameDTO[], sort: string): GameDTO[] {
-  const sorted = [...games];
-  switch (sort) {
-    case "priority":
-      return sorted.sort((a, b) => (PRIORITY_RANK[a.wish?.priority ?? "LOW"] ?? 2) - (PRIORITY_RANK[b.wish?.priority ?? "LOW"] ?? 2));
-    case "target_price":
-      return sorted.sort((a, b) => (a.wish?.targetPrice ?? Infinity) - (b.wish?.targetPrice ?? Infinity));
-    case "wish_created":
-      return sorted.sort((a, b) => (a.wish?.createdAt ?? "").localeCompare(b.wish?.createdAt ?? ""));
-    default:
-      return sorted;
-  }
+function optionLabel(options: { value: string; label: string }[], value: string) {
+  return options.find((option) => option.value === value)?.label ?? value;
 }
+
+type ClearableGameFilterKey = "search" | "platform" | "ownershipStatus" | "playStatus" | "acquisitionType" | "mediaFormat" | "wishPriority" | "wishPlatform";
 
 function yearNetSpend(game: GameDTO, year: number): number {
   let total = 0;
@@ -127,6 +120,51 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
   function patchState(patch: Partial<GameListState>) {
     setState((current) => ({ ...current, ...patch }));
   }
+
+  function clearGameFilter(key: ClearableGameFilterKey) {
+    patchState({ [key]: "" } as Partial<GameListState>);
+  }
+
+  function clearAllGameFilters() {
+    patchState({
+      search: "",
+      platform: "",
+      ownershipStatus: "",
+      playStatus: "",
+      acquisitionType: "",
+      mediaFormat: "",
+      store: "",
+      genre: "",
+      ratingMin: "",
+      ratingMax: "",
+      wishPriority: "",
+      wishPlatform: ""
+    });
+  }
+
+  const isWishlist = state.view === "wishlist";
+  const activeFilters = useMemo(() => {
+    const filters: Array<{ key: ClearableGameFilterKey; label: string; value: string }> = [];
+    if (state.search.trim()) filters.push({ key: "search", label: "名称", value: state.search.trim() });
+    if (isWishlist) {
+      if (state.wishPriority) filters.push({ key: "wishPriority", label: "优先级", value: optionLabel([{ value: "HIGH", label: "高" }, { value: "MEDIUM", label: "中" }, { value: "LOW", label: "低" }], state.wishPriority) });
+      if (state.wishPlatform) filters.push({ key: "wishPlatform", label: "期望平台", value: state.wishPlatform });
+    } else {
+      if (state.platform) filters.push({ key: "platform", label: "平台", value: state.platform });
+      if (state.ownershipStatus) filters.push({ key: "ownershipStatus", label: "持有状态", value: optionLabel(OWNERSHIP_STATUS_OPTIONS, state.ownershipStatus) });
+      if (state.playStatus) filters.push({ key: "playStatus", label: "游玩状态", value: optionLabel(PLAY_STATUS_OPTIONS, state.playStatus) });
+      if (state.acquisitionType) filters.push({ key: "acquisitionType", label: "获得方式", value: optionLabel(ACQUISITION_OPTIONS, state.acquisitionType) });
+      if (state.mediaFormat) filters.push({ key: "mediaFormat", label: "载体", value: optionLabel(MEDIA_OPTIONS, state.mediaFormat) });
+    }
+    return filters;
+  }, [isWishlist, state]);
+
+  useEffect(() => {
+    if (!hasNewGameIntent(initialQuery)) return;
+    setManualCreateOpen(true);
+    const query = removeNewGameIntent(initialQuery);
+    window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+  }, [initialQuery]);
 
   useEffect(() => {
     const query = serializeGameListState(state);
@@ -190,14 +228,12 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
     return { currentCollection, currentInvested, realCost, yearSpend, playing, finished, backlog };
   }, [games]);
 
-  const isWishlist = state.view === "wishlist";
   const sortOptions = isWishlist ? WISH_SORT_OPTIONS : LIBRARY_SORT_OPTIONS;
 
   return (
     <section className="game-library-shell">
       <div className="page-head game-library-page-head">
         <div>
-          <div className="eyebrow">SeeSum v0.1</div>
           <h1>游戏库</h1>
           <p>管理游戏档案、持有版本、愿望单与相关消费记录。</p>
         </div>
@@ -205,7 +241,7 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
           <button className="btn secondary" type="button" onClick={() => setImportOpen(true)}>
             <Icon name="search-line" size="card" />搜索导入
           </button>
-          <button className="btn" type="button" onClick={() => setManualCreateOpen(true)}>
+          <button className="btn btn-light" type="button" onClick={() => setManualCreateOpen(true)}>
             <Icon name="add" size="card" />新增游戏
           </button>
         </div>
@@ -224,7 +260,7 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
                 <strong className="overview-bar-value">{currency(summary.currentInvested)}</strong>
               </div>
               <div className="overview-bar-stat-item">
-                <span className="overview-bar-label">历史真实成本</span>
+                <span className="overview-bar-label" title="累计投入减去已回收金额后的净成本">历史真实成本</span>
                 <strong className="overview-bar-value">{currency(summary.realCost)}</strong>
               </div>
               <div className="overview-bar-stat-item">
@@ -264,20 +300,38 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
           </div>
           {!isWishlist ? (
             <>
-              <CustomSelect name="platform" value={state.platform} onChange={(v) => patchState({ platform: v })} options={emptyOptions(PLATFORM_OPTIONS)} placeholder="全部平台" />
-              <CustomSelect name="ownershipStatus" value={state.ownershipStatus} onChange={(v) => patchState({ ownershipStatus: v })} options={emptyOptions(OWNERSHIP_STATUS_OPTIONS)} placeholder="全部持有状态" />
-              <CustomSelect name="playStatus" value={state.playStatus} onChange={(v) => patchState({ playStatus: v })} options={emptyOptions(PLAY_STATUS_OPTIONS)} placeholder="全部游玩状态" />
-              <CustomSelect name="acquisitionType" value={state.acquisitionType} onChange={(v) => patchState({ acquisitionType: v })} options={emptyOptions(ACQUISITION_OPTIONS)} placeholder="全部获得方式" />
-              <CustomSelect name="mediaFormat" value={state.mediaFormat} onChange={(v) => patchState({ mediaFormat: v })} options={emptyOptions(MEDIA_OPTIONS)} placeholder="全部载体" />
+              <CustomSelect name="platform" value={state.platform} onChange={(v) => patchState({ platform: v })} options={emptyOptions(PLATFORM_OPTIONS)} placeholder="全部平台" selectedLabelPrefix="平台：" />
+              <CustomSelect name="ownershipStatus" value={state.ownershipStatus} onChange={(v) => patchState({ ownershipStatus: v })} options={emptyOptions(OWNERSHIP_STATUS_OPTIONS)} placeholder="全部持有状态" selectedLabelPrefix="持有状态：" />
+              <CustomSelect name="playStatus" value={state.playStatus} onChange={(v) => patchState({ playStatus: v })} options={emptyOptions(PLAY_STATUS_OPTIONS)} placeholder="全部游玩状态" selectedLabelPrefix="游玩状态：" />
+              <CustomSelect name="acquisitionType" value={state.acquisitionType} onChange={(v) => patchState({ acquisitionType: v })} options={emptyOptions(ACQUISITION_OPTIONS)} placeholder="全部获得方式" selectedLabelPrefix="获得方式：" />
+              <CustomSelect name="mediaFormat" value={state.mediaFormat} onChange={(v) => patchState({ mediaFormat: v })} options={emptyOptions(MEDIA_OPTIONS)} placeholder="全部载体" selectedLabelPrefix="载体：" />
             </>
           ) : (
             <>
-              <CustomSelect name="wishPriority" value={state.wishPriority} onChange={(v) => patchState({ wishPriority: v as GameListState["wishPriority"] })} options={[{ value: "", label: "全部优先级" }, { value: "HIGH", label: "高" }, { value: "MEDIUM", label: "中" }, { value: "LOW", label: "低" }]} placeholder="全部优先级" />
-              <CustomSelect name="wishPlatform" value={state.wishPlatform} onChange={(v) => patchState({ wishPlatform: v })} options={emptyOptions(PLATFORM_OPTIONS)} placeholder="全部期望平台" />
+              <CustomSelect name="wishPriority" value={state.wishPriority} onChange={(v) => patchState({ wishPriority: v as GameListState["wishPriority"] })} options={[{ value: "", label: "全部优先级" }, { value: "HIGH", label: "高" }, { value: "MEDIUM", label: "中" }, { value: "LOW", label: "低" }]} placeholder="全部优先级" selectedLabelPrefix="优先级：" />
+              <CustomSelect name="wishPlatform" value={state.wishPlatform} onChange={(v) => patchState({ wishPlatform: v })} options={emptyOptions(PLATFORM_OPTIONS)} placeholder="全部期望平台" selectedLabelPrefix="期望平台：" />
             </>
           )}
-          <CustomSelect name="sort" value={state.sort} onChange={(v) => patchState({ sort: v as GameListState["sort"] })} options={sortOptions} />
         </div>
+        {activeFilters.length > 0 && (
+          <div className="game-library-active-filters" aria-label="当前筛选条件">
+            <span className="game-library-active-filters-label">当前筛选</span>
+            {activeFilters.map((filter) => (
+              <button
+                className="game-library-filter-chip"
+                key={filter.key}
+                type="button"
+                onClick={() => clearGameFilter(filter.key)}
+                aria-label={`移除${filter.label}筛选：${filter.value}`}
+                title={`移除${filter.label}筛选`}
+              >
+                <span>{filter.label}：{filter.value}</span>
+                <Icon name="close" size={12} />
+              </button>
+            ))}
+            <button className="game-library-filter-clear" type="button" onClick={clearAllGameFilters}>清空筛选</button>
+          </div>
+        )}
         <div className="game-library-toolbar-secondary">
           <div className="game-library-tabs segmented-control" role="tablist" aria-label="游戏库视图">
             {TABS.map((tab) => (
@@ -293,13 +347,16 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
               </button>
             ))}
           </div>
-          <div className="segmented-control game-library-view-toggle" role="group" aria-label="视图切换">
-            <button type="button" aria-label="封面视图" aria-pressed={state.mode === "grid"} className={`segmented-btn ${state.mode === "grid" ? "active" : ""}`} onClick={() => patchState({ mode: "grid" })}>
-              <Icon name="layout-grid-line" size="tag" /><span>卡片</span>
-            </button>
-            <button type="button" aria-label="表格视图" aria-pressed={state.mode === "table"} className={`segmented-btn ${state.mode === "table" ? "active" : ""}`} onClick={() => patchState({ mode: "table" })}>
-              <Icon name="table-line" size="tag" /><span>列表</span>
-            </button>
+          <div className="game-library-secondary-actions">
+            <CustomSelect name="sort" value={state.sort} onChange={(v) => patchState({ sort: v as GameListState["sort"] })} options={sortOptions} selectedLabelPrefix="排序：" />
+            <div className="segmented-control game-library-view-toggle" role="group" aria-label="视图切换">
+              <button type="button" aria-label="封面视图" aria-pressed={state.mode === "grid"} className={`segmented-btn ${state.mode === "grid" ? "active" : ""}`} onClick={() => patchState({ mode: "grid" })}>
+                <Icon name="layout-grid-line" size="tag" /><span>卡片</span>
+              </button>
+              <button type="button" aria-label="表格视图" aria-pressed={state.mode === "table"} className={`segmented-btn ${state.mode === "table" ? "active" : ""}`} onClick={() => patchState({ mode: "table" })}>
+                <Icon name="table-line" size="tag" /><span>列表</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -316,6 +373,8 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
           games={games}
           mode={state.mode}
           onEdit={(game) => { setEditingGame(game); setCatalogOpen(true); }}
+          onImport={() => setImportOpen(true)}
+          onCreate={() => setManualCreateOpen(true)}
         />
       )}
 

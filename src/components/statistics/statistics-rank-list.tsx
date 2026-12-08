@@ -1,6 +1,7 @@
 import type { RankingItem } from "@/lib/statistics/types";
 
 function formatRankValue(item: RankingItem) {
+  if (item.valueLabel) return item.valueLabel;
   if (item.value === 0 && item.unit === "currency" && item.key === item.title) return "";
   switch (item.unit) {
     case "currency":

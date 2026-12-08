@@ -9,6 +9,9 @@ services:
       - "3000:3000"
     environment:
       DATABASE_URL: "file:./data/seesum.db"
+      SEESUM_MCP_TOKEN: ${SEESUM_MCP_TOKEN:-}
+      SEESUM_MCP_READ_ONLY: ${SEESUM_MCP_READ_ONLY:-false}
+      SEESUM_MCP_ALLOWED_ORIGINS: ${SEESUM_MCP_ALLOWED_ORIGINS:-}
     volumes:
       - ./data:/app/data
       - ./uploads:/app/uploads

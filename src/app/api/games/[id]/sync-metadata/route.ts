@@ -22,7 +22,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     let externalId = body.externalId;
 
     if ((!source || !externalId) && game.externalLinks.length > 0) {
-      const link = game.externalLinks[0];
+      const link = game.externalLinks.find((item) => item.externalId) ?? game.externalLinks[0];
       source = link.source;
       externalId = link.externalId ?? undefined;
     }

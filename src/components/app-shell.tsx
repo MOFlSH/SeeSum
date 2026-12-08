@@ -4,29 +4,29 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/icon";
-import { ThemeSwitcher } from "@/components/theme-switcher";
 import { CommandPalette } from "@/components/command-palette";
-
-const nav = [
-  { href: "/", label: "资产总览", icon: "home-5" },
-  { href: "/assets", label: "所有资产", icon: "box-3" },
-  { href: "/timeline", label: "资产时间线", icon: "time" },
-  { href: "/subscriptions", label: "订阅服务", icon: "repeat-2" },
-  { href: "/games", label: "游戏库", icon: "gamepad" },
-  { href: "/reminders", label: "提醒中心", icon: "notification-3" },
-  { href: "/insights", label: "统计分析", icon: "line-chart" },
-  { href: "/locations", label: "位置管理", icon: "map-pin-2" },
-  { href: "/taxonomy", label: "分类与标签", icon: "price-tag-3" },
-  { href: "/trash", label: "回收站", icon: "delete-bin-6" },
-  { href: "/settings", label: "设置", icon: "settings-4" }
-];
+import { lockBodyScroll } from "@/lib/body-scroll-lock";
+import { dismissReminderCenterItems, type ReminderCenterItem } from "@/lib/reminder-center";
+import {
+  readDismissedReminderKeys,
+  reminderCenterChangeEvent,
+  reminderCenterSyncStorageKey,
+  reminderDismissedStorageKey
+} from "@/lib/reminder-center-state";
+import { resolveActiveNavHref } from "@/lib/navigation-state";
+import { navigationEntries, navigationGroups } from "@/lib/navigation-config";
+import { parseSidebarCollapsed, sidebarCollapsedStorageKey } from "@/lib/navigation-preferences";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [section, setSection] = useState<string | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [reminderCount, setReminderCount] = useState<number | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const mobileNavToggleRef = useRef<HTMLButtonElement>(null);
   const mobileNavCloseRef = useRef<HTMLButtonElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const navListRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const syncSection = () => setSection(document.body.dataset.seesumSection ?? null);
@@ -45,63 +45,228 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [pathname]);
 
   useEffect(() => {
+    const rootPreference = parseSidebarCollapsed(document.documentElement.dataset.sidebarCollapsed ?? null);
+    let storedPreference = false;
+    try {
+      storedPreference = parseSidebarCollapsed(window.localStorage.getItem(sidebarCollapsedStorageKey));
+    } catch {
+      // 存储不可用时使用首屏脚本已经应用的偏好，导航仍可正常使用。
+    }
+    const initialPreference = rootPreference || storedPreference;
+    setSidebarCollapsed(initialPreference);
+    document.documentElement.dataset.sidebarCollapsed = String(initialPreference);
+  }, []);
+
+  function toggleSidebar() {
+    setSidebarCollapsed((current) => {
+      const next = !current;
+      document.documentElement.dataset.sidebarCollapsed = String(next);
+      try {
+        window.localStorage.setItem(sidebarCollapsedStorageKey, String(next));
+      } catch {
+        // 当前会话仍保留切换结果，无法持久化不应阻塞导航。
+      }
+      return next;
+    });
+  }
+
+  useEffect(() => {
+    let disposed = false;
+
+    async function loadReminderCount() {
+      try {
+        const response = await fetch("/api/reminders/summary", { cache: "no-store" });
+        if (!response.ok || disposed) return;
+        const body = await response.json() as { items?: ReminderCenterItem[] };
+        if (!Array.isArray(body.items) || disposed) return;
+        setReminderCount(dismissReminderCenterItems(body.items, readDismissedReminderKeys()).length);
+      } catch {
+        // 导航徽标只在成功读取后更新，网络异常时保留上一份已知状态，避免误报 0。
+      }
+    }
+
+    const syncReminderCount = () => { void loadReminderCount(); };
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === reminderDismissedStorageKey || event.key === reminderCenterSyncStorageKey) syncReminderCount();
+    };
+
+    syncReminderCount();
+    window.addEventListener(reminderCenterChangeEvent, syncReminderCount);
+    window.addEventListener("storage", handleStorage);
+    return () => {
+      disposed = true;
+      window.removeEventListener(reminderCenterChangeEvent, syncReminderCount);
+      window.removeEventListener("storage", handleStorage);
+    };
+  }, [pathname]);
+
+  useEffect(() => {
     if (!mobileNavOpen) return;
 
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const releaseScrollLock = lockBodyScroll();
+    const mainArea = document.querySelector<HTMLElement>(".main-area");
+    if (mainArea) mainArea.inert = true;
     mobileNavCloseRef.current?.focus();
+
+    const isFocusable = (element: HTMLElement) => {
+      const style = window.getComputedStyle(element);
+      return style.display !== "none" && style.visibility !== "hidden" && element.getClientRects().length > 0;
+    };
+    const getFocusable = () =>
+      Array.from(
+        sidebarRef.current?.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        ) ?? []
+      ).filter(isFocusable);
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
         setMobileNavOpen(false);
+        return;
+      }
+      if (event.key !== "Tab") return;
+
+      const focusable = getFocusable();
+      if (focusable.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const current = document.activeElement as HTMLElement | null;
+      const insideSidebar = !!current && !!sidebarRef.current?.contains(current);
+
+      if (event.shiftKey) {
+        if (!insideSidebar || current === first) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (!insideSidebar || current === last) {
+        event.preventDefault();
+        first.focus();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
 
     return () => {
-      document.body.style.overflow = previousOverflow;
+      releaseScrollLock();
+      if (mainArea) mainArea.inert = false;
       window.removeEventListener("keydown", handleKeyDown);
-      mobileNavToggleRef.current?.focus();
+      const toggle = mobileNavToggleRef.current;
+      // 关闭抽屉后把焦点还给触发按钮，避免停留在已隐藏的遮罩或抽屉内。
+      if (toggle && toggle.getClientRects().length > 0) toggle.focus();
     };
   }, [mobileNavOpen]);
 
-  const activeSection = pathname.startsWith("/assets/") && section === "subscriptions" ? "/subscriptions" : null;
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const desktopQuery = window.matchMedia("(min-width: 768px)");
+    const closeOnDesktop = () => {
+      if (desktopQuery.matches) setMobileNavOpen(false);
+    };
+    closeOnDesktop();
+    desktopQuery.addEventListener("change", closeOnDesktop);
+    return () => desktopQuery.removeEventListener("change", closeOnDesktop);
+  }, [mobileNavOpen]);
+
+  useEffect(() => {
+    const nav = navListRef.current;
+    if (!nav) return;
+
+    // 路由变化或移动端抽屉打开时，把当前激活项滚入导航可视区域。
+    const syncActiveItem = () => {
+      const activeItem = nav.querySelector<HTMLElement>(".nav-item.active");
+      if (!activeItem) return;
+      const navRect = nav.getBoundingClientRect();
+      const itemRect = activeItem.getBoundingClientRect();
+      const padding = 8;
+      if (itemRect.top < navRect.top + padding) {
+        nav.scrollTop -= navRect.top + padding - itemRect.top;
+      } else if (itemRect.bottom > navRect.bottom - padding) {
+        nav.scrollTop += itemRect.bottom - (navRect.bottom - padding);
+      }
+    };
+
+    let cancelled = false;
+    let frame = 0;
+    let timer = 0;
+    const sync = () => {
+      if (!cancelled) syncActiveItem();
+    };
+    // 首屏字体与侧栏高度可能晚于首次绘制稳定，补一次延迟校正。
+    frame = window.requestAnimationFrame(sync);
+    timer = window.setTimeout(sync, 160);
+    if (document.fonts) void document.fonts.ready.then(sync);
+    window.addEventListener("resize", sync);
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+      window.removeEventListener("resize", sync);
+    };
+  }, [pathname, section, mobileNavOpen, sidebarCollapsed]);
+
+  const activeHref = resolveActiveNavHref(pathname, section, navigationEntries);
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${sidebarCollapsed ? "is-sidebar-collapsed" : ""}`} data-sidebar-collapsed={sidebarCollapsed ? "true" : "false"}>
       <a className="skip-link" href="#main-content">跳到主要内容</a>
-      <aside className={`sidebar ${mobileNavOpen ? "is-open" : ""}`} id="primary-navigation" aria-label="主导航">
-        <Link className="brand" href="/">
-          <span className="brand-mark"><Icon name="sparkling" size={18} fill /></span>
-          <span>
-            <span className="brand-title">悉数</span>
-            <span className="brand-subtitle">SeeSum</span>
-          </span>
-        </Link>
-        <button
-          ref={mobileNavCloseRef}
-          className="sidebar-close"
-          type="button"
-          aria-label="关闭导航菜单"
-          onClick={() => setMobileNavOpen(false)}
-        >
-          <Icon name="close" size="card" />
-        </button>
+      <aside ref={sidebarRef} className={`sidebar ${mobileNavOpen ? "is-open" : ""}`} id="primary-navigation" aria-label="主导航">
+        <div className="sidebar-header">
+          <Link className="brand" href="/" aria-label="返回资产总览" title="返回资产总览">
+            <span className="brand-mark"><Icon name="sparkling" size={18} fill /></span>
+            <span className="brand-copy"><span className="brand-title">悉数</span><span className="brand-subtitle">SeeSum</span></span>
+          </Link>
+          <button
+            className="sidebar-collapse-toggle"
+            type="button"
+            aria-controls="primary-navigation-links"
+            aria-expanded={!sidebarCollapsed}
+            aria-label={sidebarCollapsed ? "展开导航" : "收起导航"}
+            title={sidebarCollapsed ? "展开导航" : "收起导航"}
+            onClick={toggleSidebar}
+          >
+            <Icon name={sidebarCollapsed ? "sidebar-unfold" : "sidebar-fold"} size={20} />
+          </button>
+          <button ref={mobileNavCloseRef} className="sidebar-close" type="button" aria-label="关闭导航菜单" onClick={() => setMobileNavOpen(false)}>
+            <Icon name="close" size="card" />
+          </button>
+        </div>
         <CommandPalette />
-        <nav className="nav-list">
-          {nav.map((item) => {
-            const active = activeSection
-              ? item.href === activeSection
-              : pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href));
-            return (
-              <Link className={`nav-item ${active ? "active" : ""}`} href={item.href} key={item.href} onClick={() => setMobileNavOpen(false)}>
-                <Icon name={item.icon} size="nav" />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
+        <nav ref={navListRef} className="nav-list" id="primary-navigation-links" aria-label="主导航入口">
+          {navigationGroups.map((group) => (
+            <section className="nav-group" key={group.id} aria-labelledby={`nav-group-${group.id}`}>
+              <h2 className="nav-group-label" id={`nav-group-${group.id}`}>{group.label}</h2>
+              <div className="nav-group-items">
+                {group.items.map((item) => {
+                  const active = item.href === activeHref;
+                  const reminderSuffix = item.href === "/reminders" && reminderCount !== null && reminderCount > 0
+                    ? `，${reminderCount} 条待处理提醒`
+                    : "";
+                  return (
+                    <Link
+                      className={`nav-item ${active ? "active" : ""}`}
+                      href={item.href}
+                      key={item.href}
+                      onClick={() => setMobileNavOpen(false)}
+                      aria-current={active ? "page" : undefined}
+                      aria-label={`${item.label}${reminderSuffix}`}
+                      title={item.label}
+                    >
+                      <Icon name={item.icon} size="nav" />
+                      <span className="nav-item-label">{item.label}</span>
+                      {item.href === "/reminders" && reminderCount !== null && reminderCount > 0 && (
+                        <span className="nav-item-count" aria-hidden="true">
+                          {reminderCount > 99 ? "99+" : reminderCount}
+                        </span>
+                      )}
+                    </Link>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
         </nav>
-        <ThemeSwitcher />
       </aside>
       <button
         className={`mobile-nav-backdrop ${mobileNavOpen ? "is-visible" : ""}`}

@@ -1,0 +1,20 @@
+.mcp-settings, .mcp-settings > .settings-section { min-width: 0; }
+.mcp-settings .mcp-setup { padding: 0; }
+.mcp-settings p { color: var(--muted); line-height: 1.65; }
+.mcp-settings .mcp-setup > p { margin: 12px 0; }
+.mcp-settings pre { margin: 12px 0 20px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-muted); color: var(--text); overflow-x: auto; max-width: 100%; font-size: 13px; line-height: 1.6; }
+.mcp-settings code { font-family: var(--font-mono), monospace; }
+.mcp-endpoint { overflow-wrap: anywhere; color: var(--body-text); }
+.mcp-token-label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+.mcp-token-row { display: flex; gap: 12px; }
+.mcp-token-row .input { flex: 1; min-width: 0; }
+.mcp-token-row .btn { flex-shrink: 0; }
+.mcp-settings .mcp-help { font-size: 13px; }
+.mcp-settings .mcp-message { color: var(--text); min-height: 24px; margin-bottom: 0; }
+.mcp-config-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 20px; }
+.mcp-config-head h3 { margin: 0; font-size: 15px; }
+.mcp-examples { padding-left: 20px; margin: 0 0 16px; line-height: 1.8; color: var(--body-text); }
+@media (max-width: 600px) {
+  .mcp-token-row { flex-direction: column; }
+  .mcp-settings .settings-section-head { flex-wrap: wrap; }
+}

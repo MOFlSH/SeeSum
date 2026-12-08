@@ -127,3 +127,13 @@ export function serializeGameListState(state: GameListState): string {
   if (state.wishPlatform) params.set("wishPlatform", state.wishPlatform);
   return params.toString();
 }
+
+export function hasNewGameIntent(query: string): boolean {
+  return new URLSearchParams(query).get("new") === "1";
+}
+
+export function removeNewGameIntent(query: string): string {
+  const params = new URLSearchParams(query);
+  params.delete("new");
+  return params.toString();
+}

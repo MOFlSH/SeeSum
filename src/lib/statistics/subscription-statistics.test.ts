@@ -98,7 +98,8 @@ test("30 天内待续费排除过期、取消、终身、一次性", () => {
   const stats = build();
   // S1 nextRenewal 04-05 在未来 30 天内
   assert.equal(metric(stats, "renewals-soon-count").value, 1);
-  assert.equal(metric(stats, "renewals-soon-amount").value, 30);
+  assert.equal(metric(stats, "renewals-soon-amount").value, 0);
+  assert.equal(metric(stats, "renewals-unknown-amount-count").value, 1);
 });
 
 test("paid 账单恰好位于边界计入，failed 在边界内不计入", () => {
@@ -142,4 +143,37 @@ test("待续费恰好第 30 天计入", () => {
   );
   const stats = build({ subscriptions });
   assert.equal(metric(stats, "renewals-soon-count").value, 1);
+});
+
+test("historical cash-flow filters keep current estimates explicitly dated today", () => {
+  const historic = build({ filters: monthFilters("2024-01-01", "2024-12-31") });
+  assert.equal(metric(historic, "period-actual-paid").value, 0);
+  assert.equal(metric(historic, "monthly-estimate").label, "当前服务月均折算");
+  assert.equal(metric(historic, "monthly-estimate").asOf, NOW.toISOString().slice(0, 10));
+  assert.equal(metric(historic, "monthly-estimate").value, metric(build(), "monthly-estimate").value);
+});
+
+test("soft-deleted subscription payments remain in totals and the same ranking", () => {
+  const subscriptions = fixtureSubscriptions.map(s => s.id === "sub-s2" ? { ...s, deletedAt: iso("2026-03-20") } : s);
+  const stats = build({ subscriptions });
+  assert.equal(metric(stats, "period-actual-paid").value, 120);
+  const ranking = stats.rankings.find(r => r.key === "top-actual-paid-sub-s2");
+  assert.equal(ranking?.value, 120);
+  assert.match(ranking?.title ?? "", /已删除/);
+  assert.equal(ranking?.href, "/trash");
+  assert.equal(metric(stats, "active-count").value, 2);
+});
+
+test("paused subscriptions do not enter current estimates or renewal forecasts", () => {
+  const subscriptions = fixtureSubscriptions.map(s => s.id === "sub-s1" ? { ...s, subStatus: "paused" } : s);
+  const stats = build({ subscriptions });
+  assert.equal(metric(stats, "monthly-estimate").value, 20);
+  assert.equal(metric(stats, "renewals-soon-count").value, 0);
+});
+
+test("renewal budget uses a confirmed quote instead of historical purchase price", () => {
+  const subscriptions = fixtureSubscriptions.map(s => s.id === "sub-s1" ? { ...s, renewalPrice: 49 } : s);
+  const stats = build({ subscriptions });
+  assert.equal(metric(stats, "renewals-soon-amount").value, 49);
+  assert.equal(metric(stats, "renewals-unknown-amount-count").value, 0);
 });

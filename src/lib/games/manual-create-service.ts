@@ -1,9 +1,18 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { createGameSchema, createOwnershipSchema, createWishSchema } from "@/lib/games/schemas";
 import type { GameDatabase } from "@/lib/games/database";
 import { effectiveSortTitle } from "@/lib/games/catalog-service";
 import { toGameDTO } from "@/lib/games/mappers";
 import type { GameDTO } from "@/lib/games/types";
+
+const COMPLETE_GAME_INCLUDE = {
+  ownerships: { where: { deletedAt: null }, include: { addOns: true } },
+  wish: true,
+  externalLinks: true
+} as const satisfies Prisma.GameInclude;
+
+type CompleteGame = Prisma.GameGetPayload<{ include: typeof COMPLETE_GAME_INCLUDE }>;
 
 export type ManualCreateGameInput = {
   catalog: unknown;
@@ -81,19 +90,15 @@ export function createManualCreateGameService(db: GameDatabase): ManualCreateGam
           });
         }
 
-        const complete = await tx.game.findUniqueOrThrow({
+        const complete: CompleteGame = await tx.game.findUniqueOrThrow({
           where: { id: game.id },
-          include: {
-            ownerships: { where: { deletedAt: null }, include: { addOns: true } },
-            wish: true,
-            externalLinks: true
-          }
+          include: COMPLETE_GAME_INCLUDE
         });
         return toGameDTO(
-          complete as never,
-          complete.ownerships as never,
-          complete.wish as never,
-          complete.externalLinks as never
+          complete,
+          complete.ownerships,
+          complete.wish,
+          complete.externalLinks
         );
       });
     }

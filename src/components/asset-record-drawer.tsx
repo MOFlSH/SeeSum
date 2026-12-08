@@ -319,17 +319,23 @@ export function AssetRecordControls({ assetId, assetName, mode, record }: { asse
   const [editing, setEditing] = useState(false);
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const endpoint = mode === "maintenance" ? `/api/assets/${assetId}/maintenance/${record.id}` : `/api/assets/${assetId}/addons/${record.id}`;
+  const label = mode === "maintenance" ? "维护记录" : "附加项";
 
   async function remove() {
-    if (!confirm(mode === "maintenance" ? "删除这条维护记录？" : "删除这个附加项？")) return;
+    setConfirmOpen(false);
     setBusy(true);
-    const res = await fetch(endpoint, { method: "DELETE" });
-    setBusy(false);
-    if (res.ok) {
-      setToast(mode === "maintenance" ? "维护记录已删除" : "附加项已删除");
+    try {
+      const res = await fetch(endpoint, { method: "DELETE" });
+      if (!res.ok) throw new Error(`删除${label}失败，请重试`);
+      setToast(`${label}已删除`);
       router.refresh();
-      window.setTimeout(() => setToast(""), 1800);
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : `删除${label}失败，请重试`);
+    } finally {
+      setBusy(false);
+      window.setTimeout(() => setToast(""), 2600);
     }
   }
 
@@ -337,10 +343,26 @@ export function AssetRecordControls({ assetId, assetName, mode, record }: { asse
     <>
       <div className="record-inline-actions">
         <button onClick={() => setEditing(true)} type="button">编辑</button>
-        <button className="danger" disabled={busy} onClick={remove} type="button">删除</button>
+        <button className="danger" disabled={busy} onClick={() => setConfirmOpen(true)} type="button">删除</button>
       </div>
       {editing && <AssetRecordDrawer assetId={assetId} assetName={assetName} mode={mode} initial={record} onClose={() => setEditing(false)} onSaved={(message) => { setToast(message); window.setTimeout(() => setToast(""), 1800); }} />}
-      {toast && <div className="asset-toast">{toast}</div>}
+      {confirmOpen && (
+        <div className="confirm-dialog-backdrop" onMouseDown={() => !busy && setConfirmOpen(false)}>
+          <section className="confirm-dialog" onMouseDown={(event) => event.stopPropagation()} role="alertdialog" aria-modal="true" aria-label={`确认删除${label}`}>
+            <div className="confirm-dialog-icon"><Icon name="delete-bin-6" size={22} /></div>
+            <div className="confirm-dialog-copy">
+              <span className="eyebrow">Delete</span>
+              <h2>删除这条{label}？</h2>
+              <p>删除后无法恢复，资产的总投入成本会同步重新计算。</p>
+            </div>
+            <div className="confirm-dialog-actions">
+              <button className="btn secondary" disabled={busy} onClick={() => setConfirmOpen(false)} type="button">取消</button>
+              <button className="btn danger" disabled={busy} onClick={remove} type="button">{busy ? "处理中" : "删除"}</button>
+            </div>
+          </section>
+        </div>
+      )}
+      {toast && <div className="asset-toast" role="status">{toast}</div>}
     </>
   );
 }

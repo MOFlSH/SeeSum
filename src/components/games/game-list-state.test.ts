@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseGameListState, serializeGameListState, DEFAULT_GAME_LIST_STATE } from "./game-list-state";
+import { parseGameListState, serializeGameListState, DEFAULT_GAME_LIST_STATE, hasNewGameIntent, removeNewGameIntent } from "./game-list-state";
 
 test("parses view, filters, sort, and mode from URL", () => {
   const params = new URLSearchParams(
@@ -91,4 +91,11 @@ test("serialize round-trips a full state", () => {
   assert.equal(reparsed.acquisitionType, "GIFT");
   assert.equal(reparsed.wishPriority, "HIGH");
   assert.equal(reparsed.wishPlatform, "Switch");
+});
+
+test("new game intent can be consumed without dropping existing URL state", () => {
+  const query = "new=1&view=wishlist&wishPlatform=Switch";
+  assert.equal(hasNewGameIntent(query), true);
+  assert.equal(removeNewGameIntent(query), "view=wishlist&wishPlatform=Switch");
+  assert.equal(hasNewGameIntent(removeNewGameIntent(query)), false);
 });

@@ -1,3 +1,4 @@
+import { hasRenewalPlan, nextSubscriptionPayment } from "@/lib/subscription-state";
 import { prisma } from "@/lib/prisma";
 import type { DashboardInsightItem } from "@/lib/dashboard-insight-dismissal";
 import { prismaStatisticsRepository } from "@/lib/statistics/repository";
@@ -67,11 +68,13 @@ async function loadDashboardSubscriptions() {
       isSubscription: true,
       billingCycle: true,
       nextRenewalDate: true,
+      renewalMode: true,
+      autoRenew: true,
+      renewalPrice: true,
       subStatus: true,
       subscriptionBills: {
-        where: { status: "paid", periodStart: { not: null }, periodEnd: { not: null } },
-        select: { amount: true, status: true, periodStart: true, periodEnd: true },
-        orderBy: { periodEnd: "desc" }
+        where: { status: "upcoming" }, take: 1, orderBy: { billDate: "asc" },
+        select: { amount: true, billDate: true, status: true }
       }
     }
   });
@@ -79,7 +82,8 @@ async function loadDashboardSubscriptions() {
 
 async function loadRecentAssets() {
   return prisma.asset.findMany({
-    where: { deletedAt: null },
+    // 订阅只在订阅域呈现，不混入「最近新增资产」。
+    where: { deletedAt: null, isSubscription: false },
     orderBy: [{ purchaseDate: "desc" }, { createdAt: "desc" }],
     take: 6,
     select: {
@@ -203,19 +207,17 @@ export async function getDashboard() {
   };
 
   // 提醒编排（保留原有逻辑）
-  const actionableSubscriptions = dashboardSubscriptions.filter((asset) => {
-    if (!asset.nextRenewalDate) return false;
-    if (asset.billingCycle === "ONE_TIME") return false;
-    if (asset.subStatus === "cancelled" || asset.subStatus === "lifetime") return false;
-    return true;
-  });
+  const actionableSubscriptions = dashboardSubscriptions.filter(asset => hasRenewalPlan(asset, now)).map(asset => {
+    const payment = nextSubscriptionPayment(asset, asset.subscriptionBills);
+    return { ...asset, nextRenewalDate: payment.date ? new Date(payment.date) : null, renewalPrice: payment.amount };
+  }).filter(asset => asset.nextRenewalDate);
   const upcomingRenewals = actionableSubscriptions
     .map((asset) => ({
       id: `renewal-${asset.id}`,
       assetId: asset.id,
       title: asset.name,
       type: "即将续费" as const,
-      amount: asset.price,
+      amount: asset.renewalPrice ?? undefined,
       date: dateKey(asset.nextRenewalDate!),
       daysRemaining: daysUntil(asset.nextRenewalDate!, today),
       href: `/assets/${asset.id}`
@@ -241,7 +243,7 @@ export async function getDashboard() {
       assetId: asset.id,
       title: asset.name,
       type: "续费逾期" as const,
-      amount: asset.price,
+      amount: asset.renewalPrice ?? undefined,
       date: dateKey(asset.nextRenewalDate!),
       daysRemaining: daysUntil(asset.nextRenewalDate!, today),
       href: `/assets/${asset.id}`

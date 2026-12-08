@@ -34,6 +34,26 @@ const axisTick = { fill: "var(--weak)", fontSize: 12 };
 const primaryChartColor = "var(--chart-primary)";
 const strongChartColor = "var(--chart-primary-strong)";
 
+type LegendEntry = { value?: string; color?: string; dataKey?: string };
+
+/**
+ * Recharts 默认把 series 颜色内联到图例文字上，主题分类色当字色会低于 AA。
+ * 这里只保留色块用系列色，文字统一走 --muted。
+ */
+function MutedLegend({ payload, vertical = false }: { payload?: LegendEntry[]; vertical?: boolean }) {
+  if (!payload?.length) return null;
+  return (
+    <ul className={`seesum-chart-legend${vertical ? " is-vertical" : ""}`}>
+      {payload.map((entry, index) => (
+        <li key={`${entry.dataKey ?? entry.value}-${index}`}>
+          <span className="seesum-chart-legend-swatch" style={{ background: entry.color }} />
+          <span className="seesum-chart-legend-text">{entry.value}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function compactNumber(value: number) {
   if (Math.abs(value) >= 10000) return `${Number((value / 10000).toFixed(1))}w`;
   if (Math.abs(value) >= 1000) return `${Number((value / 1000).toFixed(1))}k`;
@@ -121,7 +141,7 @@ export function StackedStatusChart({ data }: { data: Record<string, string | num
         <XAxis dataKey="name" tickLine={false} axisLine={false} tick={axisTick} />
         <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={(value) => compactNumber(Number(value))} width={64} />
         <Tooltip contentStyle={tooltipStyle} itemStyle={tooltipTextStyle} labelStyle={tooltipLabelStyle} wrapperStyle={tooltipWrapperStyle} formatter={currencyTooltip} />
-        <Legend iconType="circle" wrapperStyle={{ color: "var(--muted)", fontSize: 12 }} />
+        <Legend iconType="circle" content={<MutedLegend />} wrapperStyle={{ fontSize: 12, paddingTop: 4 }} />
         <Area type="monotone" dataKey="active" name="服役中" stackId="status" stroke={strongChartColor} strokeWidth={3} fill="url(#activeStatus)" />
         <Area type="monotone" dataKey="retired" name="已退役" stackId="status" stroke="#f0c94b" strokeWidth={3} fill="url(#retiredStatus)" />
         <Area type="monotone" dataKey="sold" name="已卖出" stackId="status" stroke="#a8aaa6" strokeWidth={3} fill="url(#soldStatus)" />
@@ -138,7 +158,7 @@ export function CategoryPie({ data }: { data: { name: string; value: number }[] 
           {data.map((_, index) => <Cell key={index} fill={colors[index % colors.length]} />)}
         </Pie>
         <Tooltip contentStyle={tooltipStyle} itemStyle={tooltipTextStyle} labelStyle={tooltipLabelStyle} wrapperStyle={tooltipWrapperStyle} formatter={currencyTooltip} />
-        <Legend verticalAlign="middle" align="right" layout="vertical" iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, color: "var(--muted)", paddingLeft: 12 }} />
+        <Legend verticalAlign="middle" align="right" layout="vertical" iconSize={8} content={<MutedLegend vertical />} wrapperStyle={{ fontSize: 12, paddingLeft: 12 }} />
       </PieChart>
     </ResponsiveContainer>
   );
@@ -280,7 +300,7 @@ export function StatusCountAreaChart({
         <XAxis dataKey="name" tickLine={false} axisLine={false} tick={axisTick} minTickGap={32} />
         <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={(value) => compactNumber(Number(value))} width={48} allowDecimals={false} />
         <Tooltip contentStyle={tooltipStyle} itemStyle={tooltipTextStyle} labelStyle={tooltipLabelStyle} wrapperStyle={tooltipWrapperStyle} formatter={(value, name) => [`${Math.round(Number(value))} 件`, name]} />
-        <Legend iconType="circle" wrapperStyle={{ color: "var(--muted)", fontSize: 12 }} />
+        <Legend iconType="circle" content={<MutedLegend />} wrapperStyle={{ fontSize: 12, paddingTop: 4 }} />
         <Area type="monotone" dataKey="active" name="服役中" stackId="status" stroke={statusColors.active} strokeWidth={2.5} fill="url(#status-active)" />
         <Area type="monotone" dataKey="retired" name="已退役" stackId="status" stroke={statusColors.retired} strokeWidth={2.5} fill="url(#status-retired)" />
         <Area type="monotone" dataKey="sold" name="已卖出" stackId="status" stroke={statusColors.sold} strokeWidth={2.5} fill="url(#status-sold)" />
@@ -308,7 +328,7 @@ export function StatisticsPieChart({
           {chartData.map((item, index) => <Cell key={index} fill={item.fill} />)}
         </Pie>
         <Tooltip contentStyle={tooltipStyle} itemStyle={tooltipTextStyle} labelStyle={tooltipLabelStyle} wrapperStyle={tooltipWrapperStyle} formatter={unitTooltip(unit)} />
-        <Legend verticalAlign="middle" align="right" layout="vertical" iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, color: "var(--muted)", paddingLeft: 12 }} />
+        <Legend verticalAlign="middle" align="right" layout="vertical" iconSize={8} content={<MutedLegend vertical />} wrapperStyle={{ fontSize: 12, paddingLeft: 12 }} />
       </PieChart>
     </ResponsiveContainer>
   );
@@ -336,7 +356,7 @@ export function CashFlowBarChart({
         <XAxis dataKey="name" tickLine={false} axisLine={false} tick={axisTick} minTickGap={32} />
         <YAxis tickLine={false} axisLine={false} tick={axisTick} tickFormatter={(value) => compactNumber(Number(value))} width={64} />
         <Tooltip contentStyle={tooltipStyle} itemStyle={tooltipTextStyle} labelStyle={tooltipLabelStyle} wrapperStyle={tooltipWrapperStyle} formatter={currencyTooltip} />
-        <Legend iconType="circle" wrapperStyle={{ color: "var(--muted)", fontSize: 12 }} />
+        <Legend iconType="circle" content={<MutedLegend />} wrapperStyle={{ fontSize: 12, paddingTop: 4 }} />
         <Bar dataKey="purchase" name="购入" fill={legendColors.purchase} radius={[4, 4, 0, 0]} />
         <Bar dataKey="addon" name="追加消费" fill={legendColors.addon} radius={[4, 4, 0, 0]} />
         <Bar dataKey="recovery" name="回收" fill={legendColors.recovery} radius={[4, 4, 0, 0]} />

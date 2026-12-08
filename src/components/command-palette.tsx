@@ -5,10 +5,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@/components/icon";
 import { isAbortError } from "@/lib/request-abort";
+import { lockBodyScroll } from "@/lib/body-scroll-lock";
+import { navigationEntries } from "@/lib/navigation-config";
 
 type SearchData = {
   assets: Array<{ id: string; name: string; isSubscription: boolean; status: string; category: { name: string } | null }>;
-  games: Array<{ id: string; title: string; platform: string; status: string }>;
+  games: Array<{ id: string; title: string; playStatus: string; platforms: string[] }>;
 };
 
 type Command = {
@@ -20,16 +22,20 @@ type Command = {
   group: string;
 };
 
-const quickCommands: Command[] = [
-  { id: "new-asset", label: "新增资产", hint: "打开资产记录抽屉", href: "/assets?new=1", icon: "add-circle", group: "快捷操作" },
+const quickActions: Command[] = [
+  { id: "new-asset", label: "新增实物资产", hint: "打开实物资产记录抽屉", href: "/assets?new=1", icon: "add-circle", group: "快捷操作" },
   { id: "new-subscription", label: "新增订阅", hint: "记录新的服务订阅", href: "/subscriptions?new=1", icon: "repeat-2", group: "快捷操作" },
-  { id: "assets", label: "所有资产", hint: "浏览、筛选与管理资产", href: "/assets", icon: "box-3", group: "页面" },
-  { id: "subscriptions", label: "订阅服务", hint: "查看续费与周期支出", href: "/subscriptions", icon: "repeat-2", group: "页面" },
-  { id: "games", label: "游戏库", hint: "管理游戏版本与消费记录", href: "/games", icon: "gamepad", group: "页面" },
-  { id: "insights", label: "统计分析", hint: "统一查看实物、订阅与游戏统计", href: "/insights", icon: "line-chart", group: "页面" },
-  { id: "reminders", label: "提醒中心", hint: "处理续费、保修与自定义提醒", href: "/reminders", icon: "notification-3", group: "页面" },
-  { id: "settings", label: "设置", hint: "主题、币种与集成设置", href: "/settings", icon: "settings-4", group: "页面" }
+  { id: "new-game", label: "新增游戏", hint: "打开游戏记录表单", href: "/games?new=1", icon: "add-circle", group: "快捷操作" }
 ];
+
+const pageCommands: Command[] = navigationEntries.map((item) => ({
+  id: `page-${item.href === "/" ? "home" : item.href.slice(1).replaceAll("/", "-")}`,
+  label: item.label,
+  hint: item.description,
+  href: item.href,
+  icon: item.icon,
+  group: "页面"
+}));
 
 export function CommandPalette() {
   const router = useRouter();
@@ -40,15 +46,31 @@ export function CommandPalette() {
   const [query, setQuery] = useState("");
   const [data, setData] = useState<SearchData>({ assets: [], games: [] });
   const [loading, setLoading] = useState(false);
+  const [searchError, setSearchError] = useState(false);
+  const [retryToken, setRetryToken] = useState(0);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [shortcutLabel, setShortcutLabel] = useState("Ctrl K");
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => { setMounted(true); }, []);
+
+  useEffect(() => {
+    if (/Mac|iPhone|iPad/.test(navigator.platform)) setShortcutLabel("⌘ K");
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        setOpen((current) => !current);
+        setOpen((current) => {
+          if (current) {
+            window.setTimeout(() => {
+              const trigger = triggerRef.current;
+              if (trigger && trigger.getClientRects().length > 0) trigger.focus();
+            }, 0);
+          }
+          return !current;
+        });
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -61,21 +83,21 @@ export function CommandPalette() {
     if (!open) return;
     setQuery("");
     setData({ assets: [], games: [] });
+    setSearchError(false);
     setActiveIndex(0);
     window.setTimeout(() => inputRef.current?.focus(), 0);
   }, [open]);
 
   useEffect(() => {
     if (!open) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = previousOverflow; };
+    return lockBodyScroll();
   }, [open]);
 
   useEffect(() => {
     const term = query.trim();
     if (!term) {
       setData({ assets: [], games: [] });
+      setSearchError(false);
       setLoading(false);
       return;
     }
@@ -83,12 +105,16 @@ export function CommandPalette() {
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       setLoading(true);
+      setSearchError(false);
       try {
         const response = await fetch(`/api/search?q=${encodeURIComponent(term)}`, { signal: controller.signal });
         if (!response.ok) throw new Error("搜索失败");
         setData(await response.json());
       } catch (error) {
-        if (!isAbortError(error, controller.signal)) setData({ assets: [], games: [] });
+        if (!isAbortError(error, controller.signal)) {
+          setData({ assets: [], games: [] });
+          setSearchError(true);
+        }
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -98,13 +124,13 @@ export function CommandPalette() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [query]);
+  }, [query, retryToken]);
 
   const commands = useMemo<Command[]>(() => {
     const term = query.trim().toLocaleLowerCase("zh-CN");
-    if (!term) return quickCommands;
+    if (!term) return [...quickActions, ...pageCommands];
 
-    const pages = quickCommands.filter((item) => `${item.label}${item.hint}`.toLocaleLowerCase("zh-CN").includes(term));
+    const pages = [...quickActions, ...pageCommands].filter((item) => `${item.label}${item.hint}`.toLocaleLowerCase("zh-CN").includes(term));
     const assets = data.assets.map((asset) => ({
       id: `asset-${asset.id}`,
       label: asset.name,
@@ -116,7 +142,7 @@ export function CommandPalette() {
     const games = data.games.map((game) => ({
       id: `game-${game.id}`,
       label: game.title,
-      hint: `游戏 · ${game.platform}`,
+      hint: `游戏 · ${game.platforms.length > 0 ? game.platforms.join(" / ") : "未记录平台"}`,
       href: `/games/${game.id}`,
       icon: "gamepad",
       group: "记录"
@@ -131,10 +157,20 @@ export function CommandPalette() {
     router.push(command.href);
   }
 
+  function closePalette() {
+    setOpen(false);
+    window.setTimeout(() => {
+      const trigger = triggerRef.current;
+      if (trigger && trigger.getClientRects().length > 0) trigger.focus();
+    }, 0);
+  }
+
   function onInputKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
     if (event.key === "Escape") {
       event.preventDefault();
-      setOpen(false);
+      // 移动端抽屉同时打开时，Escape 只关闭最上层的命令面板。
+      event.stopPropagation();
+      closePalette();
     } else if (event.key === "ArrowDown") {
       event.preventDefault();
       setActiveIndex((index) => commands.length ? (index + 1) % commands.length : 0);
@@ -149,14 +185,14 @@ export function CommandPalette() {
 
   return (
     <>
-      <button className="command-trigger" type="button" onClick={() => setOpen(true)} aria-label="打开快速访问">
+      <button ref={triggerRef} className="command-trigger" type="button" onClick={() => setOpen(true)} aria-label="打开快速访问" aria-keyshortcuts="Control+K Meta+K" title="打开快速访问">
         <Icon name="search-2" size={16} />
         <span>快速访问</span>
-        <kbd>Ctrl K</kbd>
+        <kbd>{shortcutLabel}</kbd>
       </button>
       {mounted && open && createPortal(
         <div className="command-backdrop" role="presentation" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setOpen(false);
+          if (event.target === event.currentTarget) closePalette();
         }}>
           <section className="command-dialog" role="dialog" aria-modal="true" aria-label="快速访问">
             <div className="command-search-row">
@@ -175,7 +211,15 @@ export function CommandPalette() {
             </div>
             <div className="command-results" id="command-results" role="listbox" aria-label="搜索结果">
               {loading && <div className="command-status"><span className="seesum-spinner"><Icon name="loader-4" /></span>正在查找…</div>}
-              {!loading && commands.length === 0 && <div className="command-empty"><Icon name="search-eye" size={24} /><strong>没有找到匹配内容</strong><span>换一个名称或关键词试试。</span></div>}
+              {!loading && searchError && (
+                <div className="command-error" role="alert">
+                  <Icon name="error-warning" size={24} />
+                  <strong>搜索暂时不可用</strong>
+                  <span>请检查网络连接后重试。</span>
+                  <button className="btn secondary" type="button" onClick={() => setRetryToken((value) => value + 1)}>重试</button>
+                </div>
+              )}
+              {!loading && !searchError && commands.length === 0 && <div className="command-empty"><Icon name="search-eye" size={24} /><strong>没有找到匹配内容</strong><span>换一个名称或关键词试试。</span></div>}
               {!loading && commands.map((command, index) => (
                 <button
                   id={`command-${command.id}`}

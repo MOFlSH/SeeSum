@@ -7,6 +7,7 @@
  * - ONE_TIME / lifetime / cancelled / expired 不进入周期估算；
  * - 30 天内待续费仅统计未来 30 天内到期的有效周期订阅。
  */
+import { isRecurringSubscriptionActive, subscriptionPaymentForecast } from "@/lib/subscription-state";
 import { estimateSubscriptionCosts } from "@/lib/subscription-cost";
 import type { SubscriptionBillStatisticRow, SubscriptionStatisticRow } from "./test-fixtures";
 import type { DomainStatistics, MetricValue, RankingItem, SeriesPoint, StatisticsBucket, StatisticsFilters } from "./types";
@@ -37,15 +38,6 @@ function isDeletedBy(sub: SubscriptionStatisticRow, at: Date) {
   return sub.deletedAt !== null && sub.deletedAt.getTime() <= at.getTime();
 }
 
-/** 是否计入周期估算：ACTIVE 且非 ONE_TIME、非 cancelled/expired/lifetime */
-function isRecurringActive(sub: SubscriptionStatisticRow, at: Date) {
-  if (isDeletedBy(sub, at)) return false;
-  if (sub.status !== "ACTIVE") return false;
-  if (sub.billingCycle === "ONE_TIME") return false;
-  if (sub.subStatus === "cancelled" || sub.subStatus === "expired" || sub.subStatus === "lifetime") return false;
-  return true;
-}
-
 /** 是否一次性 / 终身服务 */
 function isOneTimeOrLifetime(sub: SubscriptionStatisticRow, at: Date) {
   if (isDeletedBy(sub, at)) return false;
@@ -66,6 +58,12 @@ function paidBySubscription(from: Date, to: Date, bills: SubscriptionBillStatist
 
 export function buildSubscriptionStatistics(input: SubscriptionInput): DomainStatistics {
   const { subscriptions, bills, filters, buckets, now } = input;
+  const billsBySubscription = new Map<string, SubscriptionBillStatisticRow[]>();
+  for (const bill of bills) {
+    const rows = billsBySubscription.get(bill.assetId) ?? [];
+    rows.push(bill);
+    billsBySubscription.set(bill.assetId, rows);
+  }
   const to = filters.to;
   const toEnd = endOfDay(to);
 
@@ -76,16 +74,18 @@ export function buildSubscriptionStatistics(input: SubscriptionInput): DomainSta
     .reduce((sum, b) => sum + b.amount, 0);
 
   // 周期估算
-  const recurring = subscriptions.filter((s) => isRecurringActive(s, to));
+  const recurring = subscriptions.filter((s) => isRecurringSubscriptionActive(s, now));
   let monthlyEstimate = 0;
   let annualEstimate = 0;
   for (const sub of recurring) {
     const estimate = estimateSubscriptionCosts({
       price: sub.price,
       billingCycle: sub.billingCycle,
+      subStatus: sub.subStatus,
       purchaseDate: sub.purchaseDate,
       nextRenewalDate: sub.nextRenewalDate,
-      subscriptionBills: bills.filter((b) => b.assetId === sub.id),
+      serviceExpiresAt: sub.serviceExpiresAt,
+      subscriptionBills: billsBySubscription.get(sub.id) ?? [],
     });
     monthlyEstimate += estimate.monthly ?? 0;
     annualEstimate += estimate.annual ?? 0;
@@ -93,16 +93,25 @@ export function buildSubscriptionStatistics(input: SubscriptionInput): DomainSta
 
   // 30 天内待续费（未来 30 天，排除过期/取消/终身/一次性）
   const soonLimit = new Date(now.getTime() + 30 * DAY_MS);
-  const soonRenewals = subscriptions
-    .filter((s) => isRecurringActive(s, to))
-    .filter((s) => s.nextRenewalDate && s.nextRenewalDate.getTime() > now.getTime() && s.nextRenewalDate.getTime() <= soonLimit.getTime())
+  const forecasts = subscriptions.map(sub => ({ sub,
+    forecast: subscriptionPaymentForecast(sub, billsBySubscription.get(sub.id) ?? [], now, soonLimit)
+  })).filter(item => item.forecast.count > 0);
+  const soonRenewals = forecasts.map(item => item.sub)
     .sort((a, b) => (a.nextRenewalDate?.getTime() ?? 0) - (b.nextRenewalDate?.getTime() ?? 0));
+  const forecastCount = forecasts.reduce((sum, item) => sum + item.forecast.count, 0);
+  const forecastAmount = forecasts.reduce((sum, item) => sum + item.forecast.amount, 0);
+  const unknownForecastCount = forecasts.reduce((sum, item) => sum + item.forecast.unknownCount, 0);
 
   // 一次性 / 终身服务
-  const oneTimeSubs = subscriptions.filter((s) => isOneTimeOrLifetime(s, to));
+  const oneTimeSubs = subscriptions.filter((s) => isOneTimeOrLifetime(s, now));
   const oneTimeInvested = oneTimeSubs.reduce((sum, s) => sum + s.price, 0);
 
+  const yearStart = Date.UTC(now.getUTCFullYear(), 0, 1);
+  const allPaid = bills.filter(b => b.status === "paid" && b.billDate.getTime() <= endOfDay(now).getTime());
   const metrics: MetricValue[] = [
+    { key: "year-actual-paid", label: "本年实际支付", value: round2(allPaid.filter(b => b.billDate.getTime() >= yearStart).reduce((sum, b) => sum + b.amount, 0)), unit: "currency", basis: "snapshot", asOf: now.toISOString().slice(0, 10) },
+    { key: "all-actual-paid", label: "累计已记录付款", value: round2(allPaid.reduce((sum, b) => sum + b.amount, 0)), unit: "currency", basis: "snapshot", asOf: now.toISOString().slice(0, 10) },
+    { key: "renewals-unknown-amount-count", label: "续费金额待确认", value: unknownForecastCount, unit: "count", basis: "snapshot", asOf: now.toISOString().slice(0, 10) },
     {
       key: "period-actual-paid",
       label: "期间实际支付",
@@ -112,19 +121,19 @@ export function buildSubscriptionStatistics(input: SubscriptionInput): DomainSta
     },
     {
       key: "monthly-estimate",
-      label: "月度周期估算",
+      label: "当前服务月均折算",
       value: round2(monthlyEstimate),
       unit: "currency",
       basis: "estimate",
-      asOf: to.toISOString().slice(0, 10),
+      asOf: now.toISOString().slice(0, 10),
     },
     {
       key: "annual-estimate",
-      label: "年度周期估算",
+      label: "当前服务年化折算",
       value: round2(annualEstimate),
       unit: "currency",
       basis: "estimate",
-      asOf: to.toISOString().slice(0, 10),
+      asOf: now.toISOString().slice(0, 10),
     },
     {
       key: "active-count",
@@ -132,23 +141,23 @@ export function buildSubscriptionStatistics(input: SubscriptionInput): DomainSta
       value: recurring.length,
       unit: "count",
       basis: "snapshot",
-      asOf: to.toISOString().slice(0, 10),
+      asOf: now.toISOString().slice(0, 10),
     },
     {
       key: "renewals-soon-count",
       label: "30 天内待续费",
-      value: soonRenewals.length,
+      value: forecastCount,
       unit: "count",
       basis: "snapshot",
-      asOf: to.toISOString().slice(0, 10),
+      asOf: now.toISOString().slice(0, 10),
     },
     {
       key: "renewals-soon-amount",
-      label: "30 天内待续费金额",
-      value: round2(soonRenewals.reduce((sum, s) => sum + s.price, 0)),
+      label: "30 天预计付款（已知金额）",
+      value: round2(forecastAmount),
       unit: "currency",
       basis: "estimate",
-      asOf: to.toISOString().slice(0, 10),
+      asOf: now.toISOString().slice(0, 10),
     },
     {
       key: "one-time-count",
@@ -156,7 +165,7 @@ export function buildSubscriptionStatistics(input: SubscriptionInput): DomainSta
       value: oneTimeSubs.length,
       unit: "count",
       basis: "snapshot",
-      asOf: to.toISOString().slice(0, 10),
+      asOf: now.toISOString().slice(0, 10),
     },
     {
       key: "one-time-invested",
@@ -164,7 +173,7 @@ export function buildSubscriptionStatistics(input: SubscriptionInput): DomainSta
       value: round2(oneTimeInvested),
       unit: "currency",
       basis: "snapshot",
-      asOf: to.toISOString().slice(0, 10),
+      asOf: now.toISOString().slice(0, 10),
     },
   ];
 
@@ -225,7 +234,7 @@ export function buildSubscriptionStatistics(input: SubscriptionInput): DomainSta
   const paidMap = paidBySubscription(filters.from, to, bills);
   const topPaid = [...paidMap.entries()]
     .map(([id, value]) => ({ sub: subscriptions.find((s) => s.id === id)!, value }))
-    .filter((item) => item.sub && !isDeletedBy(item.sub, to))
+    .filter((item) => item.sub)
     .sort((x, y) => y.value - x.value)
     .slice(0, 5);
   if (topPaid.length > 0) {
@@ -233,11 +242,11 @@ export function buildSubscriptionStatistics(input: SubscriptionInput): DomainSta
     for (const item of topPaid) {
       rankings.push({
         key: `top-actual-paid-${item.sub.id}`,
-        title: item.sub.name,
+        title: item.sub.deletedAt ? `${item.sub.name}（已删除）` : item.sub.name,
         value: round2(item.value),
         unit: "currency",
         subtitle: "期间实际支付",
-        href: `/assets/${item.sub.id}`,
+        href: item.sub.deletedAt ? "/trash" : `/assets/${item.sub.id}`,
       });
     }
   }
@@ -250,13 +259,14 @@ export function buildSubscriptionStatistics(input: SubscriptionInput): DomainSta
         billingCycle: s.billingCycle,
         purchaseDate: s.purchaseDate,
         nextRenewalDate: s.nextRenewalDate,
-        subscriptionBills: bills.filter((b) => b.assetId === s.id),
+        serviceExpiresAt: s.serviceExpiresAt,
+        subscriptionBills: billsBySubscription.get(s.id) ?? [],
       }).annual ?? 0,
     }))
     .sort((x, y) => y.annual - x.annual)
     .slice(0, 5);
   if (estimatedSubs.length > 0) {
-    rankings.push({ key: "top-estimated", title: "年度估算最高", value: 0, unit: "currency", href: "/subscriptions", subtitle: "当前活跃周期订阅" });
+    rankings.push({ key: "top-estimated", title: "年度估算最高", value: 0, unit: "currency", href: "/subscriptions", subtitle: "当前活跃周期订阅，按现有账单或参考金额折算" });
     for (const item of estimatedSubs) {
       rankings.push({
         key: `top-estimated-${item.sub.id}`,
@@ -271,13 +281,14 @@ export function buildSubscriptionStatistics(input: SubscriptionInput): DomainSta
 
   if (soonRenewals.length > 0) {
     rankings.push({ key: "upcoming-renewals", title: "即将续费", value: 0, unit: "currency", href: "/subscriptions", subtitle: "未来 30 天内" });
-    for (const sub of soonRenewals) {
+    for (const { sub, forecast } of forecasts) {
       rankings.push({
         key: `upcoming-renewals-${sub.id}`,
         title: sub.name,
-        value: round2(sub.price),
+        value: round2(forecast.amount),
+        valueLabel: forecast.unknownCount ? "金额待确认" : undefined,
         unit: "currency",
-        subtitle: `续费日 ${sub.nextRenewalDate?.toISOString().slice(0, 10)}`,
+        subtitle: forecast.unknownCount ? "预计付款 · 金额待确认" : "未来 30 天内预计付款",
         href: `/assets/${sub.id}`,
       });
     }
@@ -286,6 +297,8 @@ export function buildSubscriptionStatistics(input: SubscriptionInput): DomainSta
   // 数据质量：活跃周期订阅无任何 paid 账单
   const noPaidBill = recurring.filter((s) => !bills.some((b) => b.assetId === s.id && b.status === "paid"));
   const quality = [];
+  if (unknownForecastCount > 0) quality.push({ code: "unknown-renewal-price", domain: "subscriptions" as const,
+    count: unknownForecastCount, message: `${unknownForecastCount} 项预计付款金额待确认，未计入已知付款金额`, href: "/subscriptions" });
   if (noPaidBill.length > 0) {
     quality.push({
       code: "no-paid-bill",

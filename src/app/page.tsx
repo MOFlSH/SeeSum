@@ -1,14 +1,11 @@
 import Link from "next/link";
 import { AssetCover } from "@/components/asset-cover";
 import { CategoryPie } from "@/components/charts";
+import { DashboardInsightsPanel } from "@/components/dashboard-insights-panel";
 import { TrendChartCard } from "@/components/trend-chart-card";
 import { Icon } from "@/components/icon";
 import { currency, statusLabel } from "@/lib/format";
 import { getDashboard } from "@/lib/metrics";
-
-function formatHours(value: number) {
-  return `${Number(value.toFixed(1))} 小时`;
-}
 
 export default async function DashboardPage() {
   const data = await getDashboard();
@@ -23,17 +20,17 @@ export default async function DashboardPage() {
   const categoryPieData = data.categoryDistribution.map((item) => ({ name: item.name, value: item.value }));
 
   return (
-    <div className="dashboard-layout">
+    <div className="dashboard-layout has-insight-panel">
       <section>
         <div className="page-head">
           <div>
             <h1>资产总览</h1>
-            <p>看清当前持有、订阅支出、游戏投入与近期提醒。</p>
+            <p>以实物资产为主，同时查看订阅支出、游戏投入与近期提醒。</p>
           </div>
-          <Link className="btn btn-light" href="/assets"><Icon name="add" size="card" />新增资产</Link>
+          <Link className="btn btn-light" href="/assets?new=1"><Icon name="add" size="card" />新增资产</Link>
         </div>
 
-        {/* 一主两辅的分域摘要（不展示跨域总计） */}
+        {/* 实物资产为主，订阅与游戏作为辅助摘要；不展示跨域总计。 */}
         <section className="dashboard-summary-grid">
           <div className="overview-hero-card dashboard-summary-main">
             <div className="overview-main">
@@ -65,7 +62,10 @@ export default async function DashboardPage() {
                     <strong>{item.value}</strong>
                   </div>
                   <div className="status-track">
-                    <span className={item.className} style={{ width: `${Math.max(4, (item.value / statusTotal) * 100)}%` }} />
+                    <span
+                      className={item.className}
+                      style={{ width: item.value > 0 ? `${Math.max(4, (item.value / statusTotal) * 100)}%` : "0%" }}
+                    />
                   </div>
                 </div>
               ))}
@@ -75,7 +75,7 @@ export default async function DashboardPage() {
           <div className="card dashboard-summary-card">
             <div className="dashboard-summary-card-head">
               <span className="pill">订阅服务</span>
-              <Link className="section-link" href="/insights?scope=subscriptions">查看统计<Icon name="arrow-right-s" size="tag" /></Link>
+              <Link className="section-link" href="/subscriptions">查看全部<Icon name="arrow-right-s" size="tag" /></Link>
             </div>
             <div className="dashboard-summary-rows">
               <div className="dashboard-summary-row">
@@ -83,11 +83,11 @@ export default async function DashboardPage() {
                 <strong>{currency(m.actualPaidThisMonth)}</strong>
               </div>
               <div className="dashboard-summary-row">
-                <span>月度周期估算</span>
+                <span>当前服务月均折算</span>
                 <strong>{currency(m.monthSubscription)} <em>/ 月</em></strong>
               </div>
               <div className="dashboard-summary-row">
-                <span>年度周期估算</span>
+                <span>当前服务年化折算</span>
                 <strong>{currency(m.annualSubscription)} <em>/ 年</em></strong>
               </div>
               <div className="dashboard-summary-row">
@@ -100,7 +100,7 @@ export default async function DashboardPage() {
           <div className="card dashboard-summary-card">
             <div className="dashboard-summary-card-head">
               <span className="pill">游戏库</span>
-              <Link className="section-link" href="/insights?scope=games">查看统计<Icon name="arrow-right-s" size="tag" /></Link>
+              <Link className="section-link" href="/games">查看全部<Icon name="arrow-right-s" size="tag" /></Link>
             </div>
             <div className="dashboard-summary-rows">
               <div className="dashboard-summary-row">
@@ -131,7 +131,9 @@ export default async function DashboardPage() {
                 <h2>当前持有实物资产分类</h2>
                 <strong>{m.assetCount} 件资产</strong>
               </div>
-              <div className="range-pills"><span className="pill green">按总投入</span></div>
+            </div>
+            <div className="chart-card-toolbar">
+              <span className="chart-card-note">按总投入</span>
             </div>
             <CategoryPie data={categoryPieData} />
           </div>
@@ -171,7 +173,9 @@ export default async function DashboardPage() {
             </div>
           </div>
           <div className="card asset-list-card">
-            <h2>高价值资产</h2>
+            <div className="section-title-row">
+              <h2>高价值资产</h2>
+            </div>
             <div className="list">
               {data.highValueAssets.length === 0 && <div className="dashboard-list-empty">有资产记录后，这里会展示当前价值较高的项目。</div>}
               {data.highValueAssets.map((asset) => (
@@ -192,6 +196,14 @@ export default async function DashboardPage() {
         </div>
       </section>
 
+      <aside className="insight-panel dashboard-insight-panel" aria-labelledby="dashboard-insight-title">
+        <h2 id="dashboard-insight-title">今日洞悉</h2>
+        {data.dashboardInsightItems.length === 0 ? (
+          <div className="insight-panel-empty">近 30 天没有即将续费或保修到期的事项。</div>
+        ) : (
+          <DashboardInsightsPanel items={data.dashboardInsightItems} />
+        )}
+      </aside>
     </div>
   );
 }

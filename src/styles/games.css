@@ -76,8 +76,7 @@
   font-weight: 500;
   line-height: 16px;
   letter-spacing: 0.01em;
-  backdrop-filter: blur(8px);
-  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
   color: var(--body-text);
   border: 1px solid var(--line);
 }
@@ -383,6 +382,21 @@
 .game-detail-more-menu .asset-action-menu-item:disabled {
   cursor: wait;
   opacity: 0.65;
+}
+
+.game-detail-more-confirm {
+  display: grid;
+  gap: 8px;
+  padding: 10px 11px;
+  color: var(--body-text);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.game-detail-more-confirm > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 .game-metrics-grid {
@@ -909,15 +923,54 @@ html[data-mode="dark"] .addon-chip.active {
   gap: 18px;
 }
 .game-library-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   padding: 12px !important;
   border-radius: 22px !important;
-  overflow: hidden;
-  text-decoration: none;
+  overflow: visible;
   color: inherit;
   transition: box-shadow 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
 }
+
+/* 整卡点击层：与资产卡一致，卡片内部不再出现多个同目标焦点。 */
+.game-card-hit-area {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 22px;
+}
+
+.game-card-hit-area:focus-visible {
+  outline: 2px solid var(--forest);
+  outline-offset: 2px;
+}
+
+.game-card-menu-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  color: var(--weak);
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.game-card-menu-btn:hover,
+.game-card-menu-btn:focus-visible {
+  border-color: var(--forest);
+  background: var(--forest-soft);
+  color: var(--forest);
+}
+
 .game-library-card:hover {
   border-color: color-mix(in srgb, var(--forest) 18%, var(--line));
   box-shadow: 0 22px 48px color-mix(in srgb, var(--forest) 8%, transparent);
@@ -1035,12 +1088,32 @@ html[data-mode="dark"] .addon-chip.active {
 .game-library-card-date .btn {
   margin-top: 2px;
 }
-.game-library-loading,
-.game-library-empty {
+.game-library-loading {
   min-height: 144px;
   padding: 48px 24px;
   text-align: center;
   color: var(--muted);
+}
+.game-library-empty {
+  min-height: 144px;
+}
+.game-library-sparse {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 16px;
+  padding: 18px 20px;
+  border-style: dashed;
+}
+.game-library-sparse .button-row {
+  flex: 0 0 auto;
+}
+@media (max-width: 640px) {
+  .game-library-sparse {
+    align-items: flex-start;
+    flex-direction: column;
+  }
 }
 .game-library-toast {
   position: fixed;
@@ -1321,6 +1394,15 @@ html[data-mode="dark"] .addon-chip.active {
   box-shadow: var(--control-shadow);
 }
 
+.game-manual-create-submit-error {
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.game-manual-create-submit-error > span {
+  flex: 1;
+}
+
 .game-import-status { font-size: 12px; margin-top: 8px; }
 .game-import-candidates { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 .game-import-candidate {
@@ -1543,6 +1625,16 @@ html[data-mode="dark"] .addon-chip.active {
   gap: 16px;
 }
 
+/* 小库用放大的陈列卡：空货架和满货架不应该长成同一个样子。 */
+.game-library-grid.is-sparse {
+  grid-template-columns: repeat(auto-fill, minmax(300px, 380px));
+  gap: 20px;
+}
+
+.game-library-grid.is-sparse .game-library-card {
+  max-width: 380px;
+}
+
 .game-library-card {
   width: 100%;
   max-width: 280px;
@@ -1659,6 +1751,43 @@ html[data-mode="dark"] .addon-chip.active {
 .game-detail-page .game-detail-section {
   border-radius: 20px;
   box-shadow: none;
+}
+
+.game-external-data-hint {
+  max-width: 680px;
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.game-external-link-grid .asset-info-item {
+  align-items: flex-start;
+}
+
+.game-external-link-value {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+}
+
+.game-external-link-value a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--forest);
+  text-decoration: none;
+}
+
+.game-external-link-value a:hover,
+.game-external-link-value a:focus-visible {
+  text-decoration: underline;
+}
+
+.game-external-link-grid .asset-info-item small {
+  color: var(--weak);
+  font-size: 11px;
+  line-height: 16px;
 }
 
 .game-detail-section .game-ownership-card {
@@ -1814,8 +1943,61 @@ html[data-mode="dark"] .addon-chip.active {
 }
 
 .game-library-filter-row .custom-select-container {
-  flex: 0 1 132px;
-  min-width: 132px;
+  flex: 0 1 160px;
+  min-width: 150px;
+}
+
+.game-library-active-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+  padding-top: 1px;
+}
+
+.game-library-active-filters-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.game-library-filter-chip,
+.game-library-filter-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  border: 1px solid var(--control-line);
+  border-radius: 999px;
+  background: var(--control-surface-soft);
+  color: var(--body-text);
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.game-library-filter-chip {
+  max-width: min(260px, 100%);
+  padding: 4px 8px 4px 10px;
+}
+
+.game-library-filter-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-library-filter-chip:hover,
+.game-library-filter-chip:focus-visible,
+.game-library-filter-clear:hover,
+.game-library-filter-clear:focus-visible {
+  border-color: var(--forest);
+  color: var(--forest);
+}
+
+.game-library-filter-clear {
+  padding: 4px 10px;
+  background: transparent;
 }
 
 .game-library-toolbar-secondary {
@@ -1824,6 +2006,22 @@ html[data-mode="dark"] .addon-chip.active {
   justify-content: space-between;
   gap: 12px;
   width: 100%;
+}
+
+.game-library-secondary-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.game-library-secondary-actions .custom-select-container {
+  flex: 0 1 190px;
+  min-width: 168px;
+}
+
+.game-library-secondary-actions .game-library-view-toggle {
+  flex: 0 0 auto;
 }
 
 .game-library-toolbar-secondary .game-library-tabs,
@@ -1841,10 +2039,6 @@ html[data-mode="dark"] .addon-chip.active {
   padding: 6px 14px;
   border-radius: 999px;
   gap: 6px;
-}
-
-.game-library-toolbar-secondary .game-library-view-toggle {
-  margin-left: auto;
 }
 
 @media (max-width: 680px) {
@@ -2010,4 +2204,45 @@ html[data-mode="dark"] .addon-chip.active {
   .game-detail-page .game-metrics-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+.integration-capability-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.integration-capability-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-muted);
+}
+
+.integration-capability-item > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.integration-capability-item strong {
+  color: var(--body-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.integration-capability-item > div > span {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.integration-capability-item > .pill {
+  flex-shrink: 0;
+  white-space: nowrap;
 }

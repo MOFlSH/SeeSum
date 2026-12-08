@@ -6,6 +6,7 @@ import { CustomSelect } from "@/components/custom-select";
 import type { Location } from "@/lib/types";
 
 type Props = {
+  id?: string;
   locations: Location[];
   value: string;
   onChange: (value: string) => void;
@@ -18,6 +19,7 @@ type Props = {
 };
 
 export function LocationTreeSelect({
+  id,
   locations,
   value,
   onChange,
@@ -33,11 +35,13 @@ export function LocationTreeSelect({
 
   return (
     <>
-      {label && <label>{label}</label>}
+      {label && <label htmlFor={id}>{label}</label>}
       <CustomSelect
+        id={id}
         name={name}
         value={value}
         onChange={onChange}
+        ariaLabel={label}
         options={[
           ...(allowEmpty ? [{ value: "", label: placeholder }] : []),
           ...flattened.map((location) => ({

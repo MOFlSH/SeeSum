@@ -32,7 +32,9 @@ export function GameDetailActions({
   const [confirmTrash, setConfirmTrash] = useState(false);
   const [trashing, setTrashing] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [desktopMoreOpen, setDesktopMoreOpen] = useState(false);
   const mobileMenuRef = useRef<HTMLDivElement>(null);
+  const desktopMoreRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
@@ -50,6 +52,22 @@ export function GameDetailActions({
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, [mobileMenuOpen]);
+
+  useEffect(() => {
+    if (!desktopMoreOpen) return;
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (!desktopMoreRef.current?.contains(event.target as Node)) setDesktopMoreOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDesktopMoreOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOnOutsidePointer);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsidePointer);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [desktopMoreOpen]);
 
   useEffect(() => {
     if (!mergeOpen || mergeTarget) return;
@@ -148,31 +166,40 @@ export function GameDetailActions({
         </div>
       </div>
       <div className="game-detail-actions">
-      <button className="btn small secondary" type="button" onClick={() => setWishOpen(true)}>
-        <Icon name="star-line" size="tag" />{game.wish ? "编辑愿望" : "加入愿望单"}
+      <button className="btn small game-detail-action-primary" type="button" onClick={() => setCatalogOpen(true)}>
+        <Icon name="edit-line" size="tag" />编辑档案
       </button>
       <button className="btn small secondary" type="button" onClick={() => setOwnershipOpen(true)}>
         <Icon name="add-line" size="tag" />新增持有版本
       </button>
-      <button className="btn small game-detail-action-primary" type="button" onClick={() => setCatalogOpen(true)}>
-        <Icon name="edit-line" size="tag" />编辑档案
-      </button>
-      <button className="btn small secondary" type="button" onClick={() => { setMergeOpen(true); setMergeTarget(null); }}>
-        <Icon name="git-merge-line" size="tag" />合并档案
-      </button>
-      {confirmTrash ? (
-        <span className="game-detail-confirm">
-          <span className="pill gray">确认移入回收站？</span>
-          <button className="btn small danger" type="button" disabled={trashing} onClick={trashGame}>
-            {trashing ? "处理中…" : "确认"}
-          </button>
-          <button className="btn small secondary" type="button" onClick={() => setConfirmTrash(false)}>取消</button>
-        </span>
-      ) : (
-        <button className="btn small danger-ghost game-detail-action-trash" type="button" onClick={() => setConfirmTrash(true)} aria-label="移入回收站">
-          <Icon name="delete-bin-line" size="tag" />
+      <div className="asset-action-menu game-detail-more-menu" ref={desktopMoreRef}>
+        <button className="btn small secondary" type="button" aria-haspopup="menu" aria-expanded={desktopMoreOpen} onClick={() => setDesktopMoreOpen((open) => !open)}>
+          <Icon name="more-2" size="tag" />更多
         </button>
-      )}
+        {desktopMoreOpen && (
+          <div className="asset-action-menu-panel right" role="menu" aria-label="更多游戏操作">
+            <button className="asset-action-menu-item" type="button" role="menuitem" onClick={() => { setDesktopMoreOpen(false); setWishOpen(true); }}>
+              <Icon name="star-line" size="card" />{game.wish ? "编辑愿望" : "加入愿望单"}
+            </button>
+            <button className="asset-action-menu-item" type="button" role="menuitem" onClick={() => { setDesktopMoreOpen(false); setMergeOpen(true); setMergeTarget(null); }}>
+              <Icon name="git-merge-line" size="card" />合并档案
+            </button>
+            {confirmTrash ? (
+              <div className="game-detail-more-confirm">
+                <span>确认移入回收站？</span>
+                <div>
+                  <button className="btn small danger" type="button" disabled={trashing} onClick={trashGame}>{trashing ? "处理中…" : "确认"}</button>
+                  <button className="btn small secondary" type="button" onClick={() => setConfirmTrash(false)}>取消</button>
+                </div>
+              </div>
+            ) : (
+              <button className="asset-action-menu-item danger" type="button" role="menuitem" onClick={() => setConfirmTrash(true)}>
+                <Icon name="delete-bin-line" size="card" />移入回收站
+              </button>
+            )}
+          </div>
+        )}
+      </div>
 
       {catalogOpen && (
         <GameCatalogDrawer game={game} onClose={() => setCatalogOpen(false)} onSaved={(message) => { onToast(message); router.refresh(); }} />

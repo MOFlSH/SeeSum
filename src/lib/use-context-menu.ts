@@ -9,8 +9,8 @@ type MenuPosition = {
   alignBottom: boolean;
 };
 
-const MENU_WIDTH = 135;
-const MENU_HEIGHT = 170;
+const MENU_WIDTH = 176;
+const MENU_HEIGHT = 190;
 const LONG_PRESS_MS = 600;
 
 export function useContextMenu() {
@@ -42,6 +42,23 @@ export function useContextMenu() {
     openAt({ id, currentTarget: event.currentTarget, clientX: event.clientX, clientY: event.clientY });
   }, [openAt]);
 
+  /** 悬停 / 聚焦时出现的 kebab：以按钮位置为锚点打开同一套菜单。 */
+  const onTrigger = useCallback((event: React.MouseEvent, id: string) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const trigger = event.currentTarget as Element;
+    const card = trigger.closest(".asset-card") ?? trigger;
+    const cardRect = card.getBoundingClientRect();
+    const rect = trigger.getBoundingClientRect();
+    setPosition({
+      x: rect.right - cardRect.left,
+      y: rect.bottom - cardRect.top + 6,
+      alignRight: true,
+      alignBottom: rect.bottom + MENU_HEIGHT > window.innerHeight
+    });
+    setActiveId(id);
+  }, []);
+
   const onTouchStart = useCallback((event: React.TouchEvent, id: string) => {
     const touch = event.touches[0];
     if (!touch) return;
@@ -71,6 +88,7 @@ export function useContextMenu() {
     position,
     close,
     onContextMenu,
+    onTrigger,
     onTouchStart,
     onTouchMove: clearTouchTimer,
     onTouchEnd: clearTouchTimer

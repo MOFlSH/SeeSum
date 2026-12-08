@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { DatePicker, isoDate } from "@/components/date-picker";
 import { LocationTreeSelect } from "@/components/location-tree-select";
@@ -9,15 +9,26 @@ import { targetDailyCostFromGoal } from "@/lib/daily-cost-analysis";
 import type { Asset, Category, Location, Tag } from "@/lib/types";
 import { Icon } from "@/components/icon";
 
+/**
+ * 快速新建标签时写入数据库的默认色。这是持久化的用户数据，不是主题表面色，
+ * 因此不能换成 CSS 变量；改动会同时影响已有标签的观感。
+ */
+const DEFAULT_QUICK_TAG_COLOR = "#d8eadf";
+
 type Props = {
   asset?: Asset | null;
   meta: { categories: Category[]; tags: Tag[]; locations: Location[] };
   onClose: () => void;
   onSaved: () => void;
   focusTargetGoal?: boolean;
+  initialCategoryId?: string;
 };
 
-export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = false }: Props) {
+export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = false, initialCategoryId = "" }: Props) {
+  const fieldIdPrefix = useId();
+  const contextualCategoryId = meta.categories.some((category) => category.id === initialCategoryId && category.name !== "软件服务" && category.isEnabled)
+    ? initialCategoryId
+    : "";
   const initialTargetType = asset?.targetType ?? (asset?.targetDailyCost ? "DAILY_COST" : "");
   const initialTargetUnit = asset?.targetUnit ?? "DAY";
   const initialTargetValue = asset?.targetValue ?? (initialTargetType === "DAILY_COST" && asset?.targetDailyCost ? Number(asset.targetDailyCost) : "");
@@ -31,9 +42,10 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
   const [quickTagName, setQuickTagName] = useState("");
   const [quickTagGroup, setQuickTagGroup] = useState("使用场景");
   const [locationId, setLocationId] = useState(asset?.location?.id ?? "");
-  const [categoryId, setCategoryId] = useState<string>(asset?.category?.id ?? meta.categories.find((c) => c.name !== "软件服务" && c.isEnabled)?.id ?? "");
+  const [categoryId, setCategoryId] = useState<string>(asset?.category?.id ?? contextualCategoryId);
   const [status, setStatus] = useState<string>(asset?.status ?? "ACTIVE");
   const targetGoalRef = useRef<HTMLDivElement>(null);
+  const errorId = `${fieldIdPrefix}-form-error`;
 
   const handleTargetTypeChange = (newType: string) => {
     setTargetType(newType);
@@ -60,9 +72,9 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
     setLocalTags(meta.tags);
     setSelectedTagIds(asset?.tags.map((item) => item.tag.id) ?? []);
     setLocationId(asset?.location?.id ?? "");
-    setCategoryId(asset?.category?.id ?? meta.categories.find((c) => c.name !== "软件服务" && c.isEnabled)?.id ?? "");
+    setCategoryId(asset?.category?.id ?? contextualCategoryId);
     setStatus(asset?.status ?? "ACTIVE");
-  }, [asset?.id, meta.tags]);
+  }, [asset?.id, contextualCategoryId, meta.tags]);
 
   const tagGroups = localTags.reduce<Record<string, Tag[]>>((groups, tag) => {
     const group = tag.group || "未分组";
@@ -80,7 +92,7 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
     const res = await fetch("/api/taxonomy", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ kind: "tag", name, group: quickTagGroup, color: "#d8eadf" })
+      body: JSON.stringify({ kind: "tag", name, group: quickTagGroup, color: DEFAULT_QUICK_TAG_COLOR })
     });
     if (!res.ok) {
       const data = await res.json().catch(() => null);
@@ -134,7 +146,7 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
   }
 
   return (
-    <form action={submit} className="asset-drawer-form">
+    <form action={submit} className="asset-drawer-form" aria-describedby={error ? errorId : undefined}>
       {/* Sticky Header inside form */}
       <div className="drawer-header-sticky">
         <div>
@@ -157,7 +169,7 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
       </div>
 
       {error && (
-        <div className="form-error-banner">
+        <div id={errorId} className="form-error-banner" role="alert">
           <Icon name="error-warning" />
           <span>{error}</span>
         </div>
@@ -170,19 +182,21 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
         </h3>
         <div className="form-grid">
           <div className="field full">
-            <label>名称</label>
-            <input className="input" name="name" required defaultValue={asset?.name ?? ""} placeholder="例如 MacBook Pro 14" />
+            <label htmlFor={`${fieldIdPrefix}-name`}>名称</label>
+            <input id={`${fieldIdPrefix}-name`} className="input" name="name" required defaultValue={asset?.name ?? ""} placeholder="例如 MacBook Pro 14" data-dialog-autofocus />
           </div>
           <div className="field full">
-            <label>描述</label>
-            <textarea className="textarea" name="description" defaultValue={asset?.description ?? ""} placeholder="关于该资产的补充描述" />
+            <label htmlFor={`${fieldIdPrefix}-description`}>描述</label>
+            <textarea id={`${fieldIdPrefix}-description`} className="textarea" name="description" defaultValue={asset?.description ?? ""} placeholder="关于该资产的补充描述" />
           </div>
           <div className="field">
-            <label>分类</label>
+            <label htmlFor={`${fieldIdPrefix}-category`}>分类</label>
             <CustomSelect
+              id={`${fieldIdPrefix}-category`}
               name="categoryId"
               value={categoryId}
               onChange={setCategoryId}
+              ariaLabel="分类"
               options={[
                 { value: "", label: "未分类" },
                 ...meta.categories.filter((c) => c.name !== "软件服务" && (c.isEnabled || c.id === asset?.category?.id)).map((item) => ({
@@ -194,11 +208,13 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
             />
           </div>
           <div className="field">
-            <label>状态</label>
+            <label htmlFor={`${fieldIdPrefix}-status`}>状态</label>
             <CustomSelect
+              id={`${fieldIdPrefix}-status`}
               name="status"
               value={status}
               onChange={setStatus}
+              ariaLabel="状态"
               options={[
                 { value: "ACTIVE", label: "服役中" },
                 { value: "RETIRED", label: "已退役" },
@@ -219,17 +235,17 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
         </h3>
         <div className="form-grid">
           <div className="field">
-            <label>购买价格</label>
-            <input className="input" name="price" type="number" step="0.01" defaultValue={asset?.price ?? 0} />
+            <label htmlFor={`${fieldIdPrefix}-price`}>购买价格</label>
+            <input id={`${fieldIdPrefix}-price`} className="input" name="price" type="number" step="0.01" defaultValue={asset?.price ?? 0} />
           </div>
           <DatePicker label="购买日期" name="purchaseDate" defaultValue={isoDate(asset?.purchaseDate)} />
           <div className="field">
-            <label>购买渠道</label>
-            <input className="input" name="purchaseChannel" defaultValue={asset?.purchaseChannel ?? ""} placeholder="例如 线上电商、线下门店" />
+            <label htmlFor={`${fieldIdPrefix}-purchase-channel`}>购买渠道</label>
+            <input id={`${fieldIdPrefix}-purchase-channel`} className="input" name="purchaseChannel" defaultValue={asset?.purchaseChannel ?? ""} placeholder="例如 线上电商、线下门店" />
           </div>
           <div className="field">
-            <label>订单号</label>
-            <input className="input" name="orderNumber" defaultValue={asset?.orderNumber ?? ""} />
+            <label htmlFor={`${fieldIdPrefix}-order-number`}>订单号</label>
+            <input id={`${fieldIdPrefix}-order-number`} className="input" name="orderNumber" defaultValue={asset?.orderNumber ?? ""} />
           </div>
         </div>
       </div>
@@ -242,12 +258,12 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
         </h3>
         <div className="form-grid">
           <div className="field">
-            <label>序列号</label>
-            <input className="input" name="serialNumber" defaultValue={asset?.serialNumber ?? ""} />
+            <label htmlFor={`${fieldIdPrefix}-serial-number`}>序列号</label>
+            <input id={`${fieldIdPrefix}-serial-number`} className="input" name="serialNumber" defaultValue={asset?.serialNumber ?? ""} />
           </div>
           <DatePicker label="保修到期" name="warrantyExpireDate" defaultValue={isoDate(asset?.warrantyExpireDate)} />
           <div className="field full">
-            <LocationTreeSelect locations={meta.locations} value={locationId} onChange={setLocationId} name="locationId" label="存放位置" />
+            <LocationTreeSelect id={`${fieldIdPrefix}-location`} locations={meta.locations} value={locationId} onChange={setLocationId} name="locationId" label="存放位置" />
           </div>
         </div>
       </div>
@@ -271,8 +287,8 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
             <>
               <DatePicker label="卖出日期" name="soldDate" defaultValue={isoDate(asset?.soldDate)} />
               <div className="field">
-                <label>卖出价格</label>
-                <input className="input" name="soldPrice" type="number" step="0.01" defaultValue={asset?.soldPrice ?? ""} />
+                <label htmlFor={`${fieldIdPrefix}-sold-price`}>卖出价格</label>
+                <input id={`${fieldIdPrefix}-sold-price`} className="input" name="soldPrice" type="number" step="0.01" defaultValue={asset?.soldPrice ?? ""} />
               </div>
             </>
           )}
@@ -316,10 +332,11 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
                 </div>
               ))}
               <div className="asset-quick-tag" style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                <input className="input" value={quickTagName} onChange={(event) => setQuickTagName(event.target.value)} placeholder="快速新增标签" style={{ flex: 1 }} />
+                <input className="input" value={quickTagName} onChange={(event) => setQuickTagName(event.target.value)} placeholder="快速新增标签" aria-label="快速新增标签名称" style={{ flex: 1 }} />
                 <CustomSelect
                   value={quickTagGroup}
                   onChange={setQuickTagGroup}
+                  ariaLabel="标签分组"
                   options={[
                     { value: "使用频率", label: "使用频率" },
                     { value: "价值判断", label: "价值判断" },
@@ -343,8 +360,9 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
         </h3>
         <div className="form-grid">
           <div className={`field target-goal-anchor ${targetType ? "" : "full"} ${focusTargetGoal ? "highlight" : ""}`} ref={targetGoalRef}>
-            <label>使用成本目标</label>
+            <label htmlFor={`${fieldIdPrefix}-target-type`}>使用成本目标</label>
             <CustomSelect
+              id={`${fieldIdPrefix}-target-type`}
               name="targetType"
               value={targetType}
               onChange={handleTargetTypeChange}
@@ -359,12 +377,13 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
 
           {targetType && (
             <div className="field">
-              <label>
+              <label htmlFor={`${fieldIdPrefix}-target-value`}>
                 {targetType === "DAILY_COST" ? "目标持有成本" : "目标使用寿命"}
               </label>
               <div style={{ display: "flex", gap: "8px" }}>
                 <input
                   className="input"
+                  id={`${fieldIdPrefix}-target-value`}
                   name="targetValue"
                   type="number"
                   step={targetType === "DAILY_COST" ? "0.01" : "1"}
@@ -406,7 +425,8 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
         </h3>
         <div className="form-grid">
           <div className="field full">
-            <textarea className="textarea" name="notes" defaultValue={asset?.notes ?? ""} placeholder="其他需要记录的信息..." />
+            <label htmlFor={`${fieldIdPrefix}-notes`}>备注</label>
+            <textarea id={`${fieldIdPrefix}-notes`} className="textarea" name="notes" defaultValue={asset?.notes ?? ""} placeholder="其他需要记录的信息..." />
           </div>
         </div>
       </div>

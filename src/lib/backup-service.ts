@@ -69,6 +69,7 @@ export async function createBusinessBackup(db: PrismaClient): Promise<BusinessBa
 }
 
 const DATE_FIELDS = new Set([
+  "serviceExpiresAt", "serviceExpiryManualDate",
   "purchaseDate", "warrantyExpireDate", "soldDate", "retiredDate", "lostDate", "nextRenewalDate",
   "deletedAt", "createdAt", "updatedAt", "date", "billDate", "periodStart", "periodEnd", "releaseDate",
   "imageSyncedAt", "lastSyncedAt"

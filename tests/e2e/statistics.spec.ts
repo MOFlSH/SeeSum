@@ -56,9 +56,9 @@ test.describe("统计体验主流程", () => {
     expect(joined).toContain("期间实际支付");
     // 「全部」范围：fixture 内全部 paid 账单 = 500
     expect(joined).toContain("¥500");
-    expect(joined).toContain("月度周期估算");
+    expect(joined).toContain("当前服务月均折算");
     expect(joined).toContain("¥50");
-    expect(joined).toContain("年度周期估算");
+    expect(joined).toContain("当前服务年化折算");
     expect(joined).toContain("¥600");
     // 估算标签与质量提示：估算指标带「估算」badge（月度/年度/待续费金额），实际支付带「期间」
     await expect(page.locator(".statistics-kpi-badge", { hasText: "估算" })).toHaveCount(3);

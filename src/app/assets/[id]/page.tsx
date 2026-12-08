@@ -6,7 +6,8 @@ import { AssetRecordControls, AddRecordButton } from "@/components/asset-record-
 import { AttachmentDeleteButton } from "@/components/attachment-delete-button";
 import { DailyCostAnalysisSection } from "@/components/daily-cost-analysis";
 import { Icon } from "@/components/icon";
-import { netCostAfterSale, totalInvestedCost } from "@/lib/cost-utils";
+import { DetailMissingInfo } from "@/components/detail-missing-info";
+import { assetCostBreakdown } from "@/lib/cost-utils";
 import { analysisEndDate, targetDailyCostFromGoal } from "@/lib/daily-cost-analysis";
 import { inclusiveDays } from "@/lib/date";
 import { locationFullPath } from "@/lib/locations";
@@ -96,20 +97,19 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
   const addonClientRecords = toPlain<AddOn[]>(asset.addOns);
 
   const isSubscription = asset.isSubscription;
-  const addOnTotalCost = asset.addOns.reduce((sum, item) => sum + item.amount, 0);
-  const addOnCost = asset.addOns.filter((item) => item.includeInCost).reduce((sum, item) => sum + item.amount, 0);
-  const maintenanceTotalCost = asset.maintenanceRecords.reduce((sum, item) => sum + item.cost, 0);
-  const maintenanceCost = asset.maintenanceRecords.filter((item) => item.includeInCost).reduce((sum, item) => sum + item.cost, 0);
-  const totalCost = totalInvestedCost({
+  const costBreakdown = assetCostBreakdown({
     price: asset.price,
+    status: asset.status,
+    soldPrice: asset.soldPrice,
     addOns: asset.addOns,
     maintenanceRecords: asset.maintenanceRecords
   });
-  const realCost = netCostAfterSale({
-    totalCost,
-    status: asset.status,
-    soldPrice: asset.soldPrice
-  });
+  const addOnTotalCost = costBreakdown.addOnsTotal;
+  const addOnCost = costBreakdown.addOnsIncluded;
+  const maintenanceTotalCost = costBreakdown.maintenanceTotal;
+  const maintenanceCost = costBreakdown.maintenanceIncluded;
+  const totalCost = costBreakdown.totalInvested;
+  const realCost = costBreakdown.realCost;
   const dailyCostBasis = asset.status === "SOLD" ? realCost : totalCost;
   const heldDays = inclusiveDays(asset.purchaseDate, analysisEndDate(asset));
   const dailyAverage = dailyCostBasis / heldDays;
@@ -142,13 +142,41 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
   const filledInfoItems = infoItems.filter(([, value]) => value !== "-");
   const missingInfoLabels = infoItems.filter(([, value]) => value === "-").map(([name]) => name);
 
-  const costItems = [
-    [isSubscription ? "周期 / 买断价格" : "原始购买价", currency(asset.price)],
-    ["附加项费用", `${currency(addOnCost)} / ${currency(addOnTotalCost)}`],
-    ["维护费用", `${currency(maintenanceCost)} / ${currency(maintenanceTotalCost)}`],
-    ["卖出价格", currency(asset.soldPrice)],
-    ["当前投入合计", currency(totalCost)],
-    ["真实成本", currency(realCost)]
+  const costItems: Array<{ label: string; value: string; description: string }> = [
+    {
+      label: isSubscription ? "周期 / 买断价格" : "原始购买价",
+      value: currency(costBreakdown.purchasePrice),
+      description: "原始购入金额"
+    },
+    {
+      label: "附加项（计入成本）",
+      value: currency(costBreakdown.addOnsIncluded),
+      description: "全部费用 " + currency(costBreakdown.addOnsTotal)
+    },
+    {
+      label: "维护费用（计入成本）",
+      value: currency(costBreakdown.maintenanceIncluded),
+      description: "全部费用 " + currency(costBreakdown.maintenanceTotal)
+    },
+    ...(costBreakdown.recovery !== null
+      ? [{
+          label: "卖出回收",
+          value: currency(costBreakdown.recovery),
+          description: "记录的卖出金额"
+        }]
+      : []),
+    {
+      label: "总投入成本",
+      value: currency(costBreakdown.totalInvested),
+      description: "购买价 + 已计入附加项 + 已计入维护"
+    },
+    {
+      label: "真实成本",
+      value: currency(costBreakdown.realCost),
+      description: costBreakdown.recovery === null
+        ? "尚未卖出，等于总投入成本"
+        : "总投入成本 − 卖出回收"
+    }
   ];
 
   const basicInfo = (
@@ -167,12 +195,7 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
           </div>
         ))}
       </div>
-      {missingInfoLabels.length > 0 && (
-        <div className="detail-missing-info">
-          <Icon name="information-2" size="tag" />
-          <span>还有 {missingInfoLabels.length} 项资料待完善：{missingInfoLabels.join("、")}</span>
-        </div>
-      )}
+      <DetailMissingInfo labels={missingInfoLabels} entityId={asset.id} />
       {asset.tags.length > 0 && (
         <div className="asset-tag-row">
           {asset.tags.map((item) => <Link className="pill green" href={`/assets?tagId=${item.tag.id}`} key={item.tag.id}>{item.tag.name}</Link>)}
@@ -190,10 +213,11 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
         </div>
       </div>
       <div className="asset-info-grid compact">
-        {costItems.map(([name, value]) => (
-          <div className="asset-info-item" key={name}>
-            <span>{name}</span>
-            <strong>{value}</strong>
+        {costItems.map((item) => (
+          <div className="asset-info-item" key={item.label}>
+            <span>{item.label}</span>
+            <strong>{item.value}</strong>
+            <small className="asset-cost-description">{item.description}</small>
           </div>
         ))}
       </div>
@@ -227,9 +251,9 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
           </div>
         </div>
         <div className="record-summary-row">
-          <span className="pill">全部 {currency(maintenanceTotalCost)}</span>
-          <span className="pill green">已计入 {currency(maintenanceCost)}</span>
-          <span className="pill gray">未计入 {currency(maintenanceTotalCost - maintenanceCost)}</span>
+          <span className="pill">全部费用 {currency(maintenanceTotalCost)}</span>
+          <span className="pill green">计入成本 {currency(maintenanceCost)}</span>
+          <span className="pill gray">未计入成本 {currency(maintenanceTotalCost - maintenanceCost)}</span>
         </div>
       </div>
       <div className="asset-timeline" style={{ display: "block" }}>
@@ -254,7 +278,7 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
             </div>
           </div>
         ))}
-        {asset.maintenanceRecords.length === 0 && <div className="empty">暂无维护记录</div>}
+        {asset.maintenanceRecords.length === 0 && <div className="detail-compact-empty">暂无维护记录，可点击上方“添加维护记录”开始记录。</div>}
       </div>
     </section>
   );
@@ -270,9 +294,9 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
           </div>
         </div>
         <div className="record-summary-row">
-          <span className="pill">全部 {currency(addOnTotalCost)}</span>
-          <span className="pill green">已计入 {currency(addOnCost)}</span>
-          <span className="pill gray">未计入 {currency(addOnTotalCost - addOnCost)}</span>
+          <span className="pill">全部费用 {currency(addOnTotalCost)}</span>
+          <span className="pill green">计入成本 {currency(addOnCost)}</span>
+          <span className="pill gray">未计入成本 {currency(addOnTotalCost - addOnCost)}</span>
         </div>
       </div>
       <div className="asset-timeline" style={{ display: "block" }}>
@@ -298,7 +322,7 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
             </div>
           </div>
         ))}
-        {asset.addOns.length === 0 && <div className="empty">暂无附加项</div>}
+        {asset.addOns.length === 0 && <div className="detail-compact-empty">暂无附加项，可点击上方“添加附加项”开始记录。</div>}
       </div>
     </section>
   );
@@ -323,7 +347,7 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
             <AttachmentDeleteButton assetId={asset.id} attachmentId={item.id} fileName={item.fileName} />
           </article>
         ))}
-        {asset.attachments.length === 0 && <div className="empty">暂无附件</div>}
+        {asset.attachments.length === 0 && <div className="detail-compact-empty">暂无附件，可点击上方“上传附件”添加凭证。</div>}
       </div>
     </section>
   );
@@ -378,12 +402,12 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
         <div className="card metric-card refined-metric-card featured">
           <div className="refined-metric-label"><span><Icon name="wallet-3" size="tag" /></span><div className="metric-label">总投入成本</div></div>
           <div className="metric-value">{currency(totalCost)}</div>
-          <p>含附加项 {currency(addOnCost)}，维护 {currency(maintenanceCost)}</p>
+          <p>购买价 {currency(costBreakdown.purchasePrice)} · 计入附加项 {currency(addOnCost)} · 计入维护 {currency(maintenanceCost)}</p>
         </div>
         <div className="card metric-card refined-metric-card">
           <div className="refined-metric-label"><span><Icon name="funds" size="tag" /></span><div className="metric-label">日均成本</div></div>
           <div className="metric-value">{currency(dailyAverage)}</div>
-          <p>{asset.status === "SOLD" ? "按真实成本与持有期计算" : asset.status === "ACTIVE" ? "服役中持续计算" : "按当前状态计算"}</p>
+          <p>{asset.status === "SOLD" ? "真实成本 ÷ " + heldDays + " 天" : "总投入成本 ÷ " + heldDays + " 天"}</p>
         </div>
         <div className="card metric-card refined-metric-card">
           <div className="refined-metric-label"><span><Icon name="calendar-check" size="tag" /></span><div className="metric-label">持有天数</div></div>
@@ -414,57 +438,63 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
               {dailyCostAnalysis}
             </div>
             <aside className="asset-overview-side">
-              <section className="card asset-detail-section">
-                <div className="asset-section-head">
-                  <div>
-                    <span className="eyebrow">近期动态</span>
-                    <h2>最近维护记录</h2>
+              {recentMaintenance.length > 0 && (
+                <section className="card asset-detail-section">
+                  <div className="asset-section-head">
+                    <div>
+                      <span className="eyebrow">近期动态</span>
+                      <h2>最近维护记录</h2>
+                    </div>
                   </div>
-                </div>
-                <div className="asset-timeline compact">
-                      {recentMaintenance.map((item) => (
-                        <div className="asset-timeline-item" key={item.id}>
-                          <div><strong>{item.type}</strong><span>{dateText(item.date)} · {item.provider ?? item.description ?? "无补充说明"}</span></div>
-                          <em>{item.includeInCost ? currency(item.cost) : "未计入"}</em>
-                        </div>
-                      ))}
-                  {recentMaintenance.length === 0 && <div className="empty">暂无维护记录</div>}
-                </div>
-              </section>
-              <section className="card asset-detail-section">
-                <div className="asset-section-head">
-                  <div>
-                    <span className="eyebrow">近期动态</span>
-                    <h2>最近附加项</h2>
+                  <div className="asset-timeline compact">
+                    {recentMaintenance.map((item) => (
+                      <div className="asset-timeline-item" key={item.id}>
+                        <div><strong>{item.type}</strong><span>{dateText(item.date)} · {item.provider ?? item.description ?? "无补充说明"}</span></div>
+                        <em>{item.includeInCost ? currency(item.cost) : "未计入"}</em>
+                      </div>
+                    ))}
                   </div>
-                </div>
-                <div className="asset-timeline compact">
-                      {recentAddOns.map((item) => (
-                        <div className="asset-timeline-item" key={item.id}>
-                          <div><strong>{item.name}</strong><span>{safeDate(item.purchaseDate)} · {item.type ?? item.description ?? "附加项"}</span></div>
-                          <em>{item.includeInCost ? currency(item.amount) : "未计入"}</em>
-                        </div>
-                      ))}
-                  {recentAddOns.length === 0 && <div className="empty">暂无附加项</div>}
-                </div>
-              </section>
-              <section className="card asset-detail-section">
-                <div className="asset-section-head">
-                  <div>
-                    <span className="eyebrow">文件预览</span>
-                    <h2>最近附件</h2>
+                </section>
+              )}
+              {recentAddOns.length > 0 && (
+                <section className="card asset-detail-section">
+                  <div className="asset-section-head">
+                    <div>
+                      <span className="eyebrow">近期动态</span>
+                      <h2>最近附加项</h2>
+                    </div>
                   </div>
-                </div>
-                <div className="asset-attachment-grid preview">
-                  {recentAttachments.map((item) => (
-                    <a className="asset-attachment-card" href={item.filePath} target="_blank" key={item.id}>
-                      <div>{item.fileType.startsWith("image/") ? <img src={item.filePath} alt={item.fileName} /> : <Icon name="file-3" size={24} />}</div>
-                      <strong>{item.fileName}</strong>
-                    </a>
-                  ))}
-                  {recentAttachments.length === 0 && <div className="empty">暂无附件</div>}
-                </div>
-              </section>
+                  <div className="asset-timeline compact">
+                    {recentAddOns.map((item) => (
+                      <div className="asset-timeline-item" key={item.id}>
+                        <div><strong>{item.name}</strong><span>{safeDate(item.purchaseDate)} · {item.type ?? item.description ?? "附加项"}</span></div>
+                        <em>{item.includeInCost ? currency(item.amount) : "未计入"}</em>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+              {recentAttachments.length > 0 && (
+                <section className="card asset-detail-section">
+                  <div className="asset-section-head">
+                    <div>
+                      <span className="eyebrow">文件预览</span>
+                      <h2>最近附件</h2>
+                    </div>
+                  </div>
+                  <div className="asset-attachment-grid preview">
+                    {recentAttachments.map((item) => (
+                      <a className="asset-attachment-card" href={item.filePath} target="_blank" key={item.id}>
+                        <div>{item.fileType.startsWith("image/") ? <img src={item.filePath} alt={item.fileName} /> : <Icon name="file-3" size={24} />}</div>
+                        <strong>{item.fileName}</strong>
+                      </a>
+                    ))}
+                  </div>
+                </section>
+              )}
+              {recentMaintenance.length === 0 && recentAddOns.length === 0 && recentAttachments.length === 0 && (
+                <div className="card detail-compact-empty asset-overview-empty-summary">暂无近期资料，可从下方分区或顶部“添加记录”开始完善。</div>
+              )}
             </aside>
           </div>
         </div>

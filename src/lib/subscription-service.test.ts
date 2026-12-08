@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildInitialSubscriptionBill, calculateMetrics, resolveNextRenewalDateAfterBill } from "./subscription-service";
+import {
+  addBillInputSchema,
+  assertSubscriptionDateRange,
+  buildInitialSubscriptionBill,
+  calculateMetrics,
+  resolveNextRenewalDateAfterBill,
+  subscriptionDateInputSchema,
+  updateSubscriptionInputSchema
+} from "./subscription-service";
+import { mapSubscriptionError, SubscriptionBillNotFoundError, SubscriptionNotFoundError } from "./subscription-errors";
 
 test("calculateMetrics estimates custom-cycle annualized and monthly costs from renewal span", () => {
   const metrics = calculateMetrics(
@@ -66,6 +75,22 @@ test("calculateMetrics derives lifetime daily cost from paid amount and used day
   assert.equal(metrics.dailyEquivalent, 1);
 });
 
+test("calculateMetrics keeps historical cost references for cancelled recurring subscriptions", () => {
+  const metrics = calculateMetrics(
+    {
+      price: 120,
+      billingCycle: "MONTHLY",
+      subStatus: "cancelled",
+      purchaseDate: new Date("2026-01-01T00:00:00.000Z")
+    },
+    []
+  );
+
+  assert.equal(metrics.annualizedCost, 1440);
+  assert.equal(metrics.monthlyEquivalent, 120);
+  assert.equal(metrics.dailyEquivalent, 3.95);
+});
+
 test("resolveNextRenewalDateAfterBill moves manual paid subscriptions to the paid period end", () => {
   const nextRenewalDate = resolveNextRenewalDateAfterBill(
     {
@@ -98,6 +123,77 @@ test("resolveNextRenewalDateAfterBill ignores failed manual bills", () => {
   );
 
   assert.equal(nextRenewalDate, null);
+});
+
+test("subscription date input accepts valid calendar dates and zoned ISO timestamps", () => {
+  assert.equal(subscriptionDateInputSchema.safeParse("2024-02-29").success, true);
+  assert.equal(subscriptionDateInputSchema.safeParse("2026-01-01T00:00:00+08:00").success, true);
+  assert.equal(subscriptionDateInputSchema.safeParse(new Date("2026-01-01T00:00:00.000Z")).success, true);
+});
+
+test("subscription date input rejects invalid, blank, and timezone-less strings", () => {
+  for (const value of [
+    "",
+    " ",
+    "not-a-date",
+    "2026-02-29",
+    "2026-02-30",
+    "2026-02-30T00:00:00Z",
+    "2026-01-01T00:00:00"
+  ]) {
+    assert.equal(subscriptionDateInputSchema.safeParse(value).success, false, value);
+  }
+
+  assert.equal(subscriptionDateInputSchema.safeParse(new Date("invalid")).success, false);
+});
+
+test("subscription schemas reject a non-forward service period", () => {
+  assert.equal(updateSubscriptionInputSchema.safeParse({
+    startDate: "2026-05-01",
+    nextRenewalDate: "2026-05-01"
+  }).success, false);
+  assert.equal(addBillInputSchema.safeParse({
+    billDate: "2026-05-01",
+    amount: 10,
+    periodStart: "2026-06-01",
+    periodEnd: "2026-05-31"
+  }).success, false);
+});
+
+test("partial subscription updates can validate the merged service period", () => {
+  assert.throws(
+    () => assertSubscriptionDateRange("2026-06-01", "2026-05-31", "nextRenewalDate"),
+    /结束日期必须晚于开始日期/
+  );
+});
+
+test("paid bills without an explicit service period never guess a renewal date", () => {
+  assert.equal(resolveNextRenewalDateAfterBill(
+    {
+      autoRenew: true,
+      billingCycle: "MONTHLY",
+      nextRenewalDate: new Date("2026-10-01T00:00:00.000Z")
+    },
+    {
+      billDate: new Date("2026-01-01T00:00:00.000Z"),
+      status: "paid"
+    }
+  ), null);
+
+  assert.equal(resolveNextRenewalDateAfterBill(
+    { autoRenew: true, billingCycle: "MONTHLY" },
+    { billDate: new Date("2026-01-01T00:00:00.000Z"), status: "paid" }
+  ), null);
+});
+
+test("subscription API errors have stable status mappings", () => {
+  assert.equal(mapSubscriptionError(updateSubscriptionInputSchema.safeParse({ startDate: "not-a-date" }).error).status, 400);
+  assert.equal(mapSubscriptionError(new SubscriptionNotFoundError()).status, 404);
+  assert.equal(mapSubscriptionError(new SubscriptionBillNotFoundError()).status, 404);
+  assert.deepEqual(mapSubscriptionError(new Error("database details")), {
+    status: 500,
+    body: { error: "服务器内部错误" }
+  });
 });
 
 test("buildInitialSubscriptionBill creates a paid first bill with service period", () => {

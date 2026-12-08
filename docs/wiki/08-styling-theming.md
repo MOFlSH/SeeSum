@@ -19,10 +19,11 @@ src/styles/
 ### 8.2.1 入口与运行时
 
 - 根节点上挂 `data-theme` 与 `data-mode` 属性,值由 `src/app/layout.tsx` 中预水合脚本决定。
-- 入口逻辑: `src/app/layout.tsx` + `src/components/theme-switcher.tsx`。
+- 入口逻辑: `src/app/layout.tsx` + `src/components/theme-switcher.tsx`。主题色和明暗模式控件位于「设置 → 显示偏好」，不依赖侧栏或弹层。
 - localStorage 键: `seesum-theme`、`seesum-mode`。
 - 主题: `forest` (默认) / `soft-blue` / `cafe-beige` / `fresh-white`。
 - 模式: `light` / `dark`。
+- 设置页主题样本颜色使用 `--theme-swatch-forest`、`--theme-swatch-soft-blue`、`--theme-swatch-cafe-beige`、`--theme-swatch-fresh-white`；浅色与暗色值在 `foundation.css` 中定义，组件不写死颜色。
 
 ### 8.2.2 颜色 Token
 

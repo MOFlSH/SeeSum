@@ -1,21 +1,39 @@
 "use client";
 
+import { Icon } from "@/components/icon";
 import { GameCard } from "@/components/games/game-card";
+import { useContextMenu } from "@/lib/use-context-menu";
 import type { GameDTO } from "@/lib/games/types";
 
 export function GameLibraryList({
   games,
   mode,
-  onEdit
+  onEdit,
+  onImport,
+  onCreate
 }: {
   games: GameDTO[];
   mode: "grid" | "table";
   onEdit: (game: GameDTO) => void;
+  onImport?: () => void;
+  onCreate?: () => void;
 }) {
+  const menu = useContextMenu();
+
   if (games.length === 0) {
     return (
-      <div className="card empty game-library-empty">
-        没有找到符合条件的游戏。试试调整筛选条件，或手动新增一款游戏。
+      <div className="card list-empty-state game-library-empty">
+        <span className="list-empty-icon"><Icon name="gamepad" size={24} /></span>
+        <div className="list-empty-copy">
+          <strong>没有符合条件的游戏</strong>
+          <p>可以导入 Steam 库、搜索已有条目，或手动新增一款游戏。</p>
+        </div>
+        {(onImport || onCreate) && (
+          <div className="button-row">
+            {onImport && <button className="btn soft" type="button" onClick={onImport}>搜索导入</button>}
+            {onCreate && <button className="btn" type="button" onClick={onCreate}>新增游戏</button>}
+          </div>
+        )}
       </div>
     );
   }
@@ -56,10 +74,20 @@ export function GameLibraryList({
   }
 
   return (
-    <div className="game-library-grid">
-      {games.map((game) => (
-        <GameCard key={game.id} game={game} />
-      ))}
-    </div>
+    <>
+      <div className={`game-library-grid${games.length <= 3 ? " is-sparse" : ""}`}>
+        {games.map((game) => (
+          <GameCard key={game.id} game={game} menu={menu} onEdit={onEdit} />
+        ))}
+      </div>
+      {games.length <= 2 && (onImport || onCreate) && (
+        <div className="card game-library-sparse">
+          <div className="list-empty-copy">
+            <strong>收藏还可以更完整</strong>
+            <p>导入 Steam 库可以一次补全持有记录，也可以继续手动新增。</p>
+          </div>
+        </div>
+      )}
+    </>
   );
 }

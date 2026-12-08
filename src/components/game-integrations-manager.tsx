@@ -7,6 +7,10 @@ import type {
   IntegrationProviderView,
   IntegrationFieldKey
 } from "@/lib/game-metadata/integration-config-service";
+import {
+  getIntegrationCapabilities,
+  integrationCapabilityStatusLabel
+} from "@/lib/game-metadata/integration-capabilities";
 
 type Props = {
   initialProviders: IntegrationProviderView[];
@@ -19,9 +23,9 @@ const PROVIDER_LABEL: Record<IntegrationProvider, string> = {
 };
 
 const PROVIDER_DESCRIPTION: Record<IntegrationProvider, string> = {
-  steam: "Steam Store 搜索内置可用；配置 Web API Key 后可导入已拥有的游戏库和游玩时长。",
+  steam: "Steam Store 搜索内置可用；配置 Web API Key 和 SteamID64 后可导入公开的个人游戏库。",
   rawg: "多平台游戏搜索，提供封面、类型、平台、发售日期等候选数据。",
-  igdb: "高质量多平台游戏元数据，需要 Twitch Developer 账号申请 Client ID / Secret。"
+  igdb: "多平台游戏元数据候选，需要 Twitch Developer 账号申请 Client ID / Secret。"
 };
 
 const FIELD_LABEL: Record<IntegrationFieldKey, string> = {
@@ -52,7 +56,7 @@ const FIELD_DOC_URL: Record<IntegrationFieldKey, string> = {
 };
 
 const FIELD_HINT: Record<IntegrationFieldKey, string> = {
-  steamWebApiKey: "在 Steam 开发者页面注册后获取，用于导入你的 Steam 游戏库和游玩时长。",
+  steamWebApiKey: "在 Steam 开发者页面注册后获取，用于导入公开的 Steam 个人游戏库；导入不会带入游玩时长、支付金额或购买日期。",
   steamId64: "打开 Steam 客户端 → 个人资料 → 页面 URL 末尾的数字，或使用 steamid.io 查询。",
   rawgApiKey: "免费注册 RAWG 开发者账号即可获取，用于游戏搜索和元数据补全。",
   igdbClientId: "在 Twitch 开发者控制台创建应用后获取，配合 Client Secret 使用。",
@@ -61,9 +65,9 @@ const FIELD_HINT: Record<IntegrationFieldKey, string> = {
 };
 
 const PROVIDER_HOW_TO: Record<IntegrationProvider, string> = {
-  steam: "内置搜索无需任何配置。如果还希望导入 Steam 游戏库：去 Steam 开发者页面注册获取 Web API Key，再填入你的 SteamID64（可在 steamid.io 查询）。",
+  steam: "内置商店搜索无需任何配置。如果还希望导入 Steam 个人游戏库：去 Steam 开发者页面获取 Web API Key，再填入你的 SteamID64（可在 steamid.io 查询）。Steam 资料需要允许公开游戏库；导入结果不包含游玩时长、支付金额和购买日期。",
   rawg: "免费注册 RAWG 开发者账号，在 API 文档页面获取 API Key 后填入即可。RAWG 可补全类型、平台、发售日期等候选数据。",
-  igdb: "需要 Twitch 开发者账号：在 dev.twitch.tv/console 创建应用，获取 Client ID 和 Client Secret，两者必须成对填写。IGDB 提供最全面的游戏元数据，首次配置后建议点击「测试连接」验证。"
+  igdb: "需要 Twitch 开发者账号：在 dev.twitch.tv/console 创建应用，获取 Client ID 和 Client Secret，两者必须成对填写。首次配置后建议点击「测试连接」验证。"
 };
 
 function statusBadge(status: IntegrationProviderView["status"]): { label: string; className: string } {
@@ -379,7 +383,7 @@ function ProviderCard({
             {view.source !== "none" && (
               <span className="pill gray" style={{ fontSize: 11 }}>来自{sourceLabel(view.source)}</span>
             )}
-            {view.enabled && (
+            {view.enabled && view.provider !== "steam" && (
               <span className="pill green" style={{ fontSize: 11 }}>已启用</span>
             )}
           </div>
@@ -395,9 +399,24 @@ function ProviderCard({
           <span style={{ color: "var(--forest)", marginRight: 4, display: "inline-flex", verticalAlign: "middle" }}>
             <Icon name="check-line" size="tag" />
           </span>
-          Steam Store 搜索内置可用，无需配置 API Key。下方配置仅用于导入已拥有的 Steam 游戏库。
+          Steam Store 搜索：可用，无需配置 API Key。个人游戏库导入需要 Web API Key 和 SteamID64，且资料需要允许公开游戏库；导入结果不包含游玩时长、支付金额或购买日期。
         </div>
       )}
+
+      <div className="integration-capability-grid" aria-label="实际可用能力">
+        {getIntegrationCapabilities(view).map((capability) => {
+          const status = integrationCapabilityStatusLabel(capability.status);
+          return (
+            <div className="integration-capability-item" key={capability.key}>
+              <div>
+                <strong>{capability.label}</strong>
+                <span>{capability.detail}</span>
+              </div>
+              <span className={status.className}>{status.label}</span>
+            </div>
+          );
+        })}
+      </div>
 
       {/* 如何获取 */}
       {!view.configured && !editing && (
@@ -443,6 +462,10 @@ function ProviderCard({
           {view.lastErrorMessage && (
             <span style={{ marginLeft: 8, color: view.status === "ok" ? "var(--forest)" : "var(--danger)" }}>
               · {view.lastErrorMessage}
+              {view.lastErrorType === "UNAUTHORIZED" && "；请核对 Key 并重新测试"}
+              {view.lastErrorType === "CONFIG_MISSING" && "；请先补齐所需字段"}
+              {view.lastErrorType === "NETWORK_TIMEOUT" && "；请检查网络后重试"}
+              {view.lastErrorType === "RATE_LIMITED" && "；请稍后重试"}
             </span>
           )}
         </div>
@@ -629,7 +652,7 @@ function ProviderCard({
             <Icon name="pencil" size="card" />
             {view.configured ? "修改配置" : "配置"}
           </button>
-          <button className="btn secondary" onClick={onTest} disabled={testing || !view.configured}>
+          <button className="btn secondary" onClick={onTest} disabled={testing || (view.provider !== "steam" && !view.configured)}>
             {testing ? (
               <>
                 <Icon name="loader-4-line" className="seesum-spinner" />

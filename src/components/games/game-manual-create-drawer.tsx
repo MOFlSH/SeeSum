@@ -4,6 +4,7 @@ import { FormEvent, useState } from "react";
 import { DatePicker } from "@/components/date-picker";
 import { CustomSelect } from "@/components/custom-select";
 import { Icon } from "@/components/icon";
+import { useDialogFocus } from "@/components/use-dialog-focus";
 import { gameAcquisitionTypeLabel, gameMediaFormatV2Label, gamePlayStatusLabel } from "@/lib/format";
 import type { GameDTO } from "@/lib/games/types";
 import { buildManualCreatePayload, createManualGameDraft, updateManualGameDraft } from "./game-manual-create-state";
@@ -39,6 +40,8 @@ export function GameManualCreateDrawer({
   const [draft, setDraft] = useState(createManualGameDraft);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [submitState, setSubmitState] = useState<"idle" | "unknown">("idle");
+  const dialogRef = useDialogFocus({ onClose: closeDrawer });
   const updateDraft = (changes: Partial<typeof draft>) => setDraft((current) => updateManualGameDraft(current, changes));
   const bindText = (field: keyof typeof draft) => ({
     value: draft[field],
@@ -59,8 +62,30 @@ export function GameManualCreateDrawer({
     }
   }
 
+  function closeDrawer() {
+    if (!saving) onClose();
+  }
+
+  function goBack() {
+    if (!saving) setStep(1);
+  }
+
+  function armRetry() {
+    setSubmitState("idle");
+    setErrors((current) => {
+      const next = { ...current };
+      delete next.submit;
+      return next;
+    });
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
+    if (submitState === "unknown") {
+      setErrors((current) => ({ ...current, submit: "请先确认游戏库中没有这条记录，再点击“确认未创建，重试”。" }));
+      return;
+    }
     const nextErrors: Record<string, string> = {};
     if (!draft.title.trim()) nextErrors.title = "请填写游戏名称。";
     if (draft.destination === "ownership" && draft.acquisitionType === "PURCHASED" && !draft.paidAmountCny.trim()) {
@@ -74,18 +99,45 @@ export function GameManualCreateDrawer({
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
+    setErrors((current) => {
+      const next = { ...current };
+      delete next.submit;
+      return next;
+    });
     setSaving(true);
     try {
-      const response = await fetch("/api/games/manual-create", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(buildManualCreatePayload(draft))
-      });
-      const body = await response.json().catch(() => null);
-      if (!response.ok) {
-        setErrors({ submit: body?.error ?? "创建失败，请稍后再试。" });
+      let response: Response;
+      let body: unknown;
+      try {
+        response = await fetch("/api/games/manual-create", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(buildManualCreatePayload(draft))
+        });
+        body = await response.json().catch(() => null);
+      } catch {
+        setSubmitState("unknown");
+        setErrors((current) => ({
+          ...current,
+          submit: "无法确认创建结果。请先刷新游戏库确认是否已创建，再决定是否重试。"
+        }));
         return;
       }
+
+      if (!response.ok) {
+        const responseBody = body as { error?: unknown } | null;
+        setSubmitState("idle");
+        setErrors({ submit: typeof responseBody?.error === "string" ? responseBody.error : "创建失败，请稍后再试。" });
+        return;
+      }
+
+      if (!body || typeof body !== "object") {
+        setSubmitState("unknown");
+        setErrors({ submit: "服务器已返回成功，但客户端无法确认创建结果。请先刷新游戏库确认是否已创建，再决定是否重试。" });
+        return;
+      }
+
+      setSubmitState("idle");
       onSaved?.(body as GameDTO, draft.destination === "ownership" ? "游戏及持有版本已创建" : "游戏已加入愿望单");
       onClose();
     } finally {
@@ -95,13 +147,13 @@ export function GameManualCreateDrawer({
 
   return (
     <div className="record-drawer-backdrop">
-      <aside className="record-drawer-panel game-record-drawer-panel" role="dialog" aria-modal="true" aria-label="新增游戏">
+      <aside ref={dialogRef} className="record-drawer-panel game-record-drawer-panel" role="dialog" aria-modal="true" aria-label="新增游戏">
         <header className="record-drawer-head">
           <div>
             <h2>新增游戏</h2>
             <p>先建立档案，再选择加入我的游戏或愿望单。</p>
           </div>
-          <button className="record-icon-btn" type="button" aria-label="关闭" onClick={onClose}>
+          <button className="record-icon-btn" type="button" aria-label="关闭" disabled={saving} onClick={closeDrawer}>
             <Icon name="close" size="card" />
           </button>
         </header>
@@ -116,7 +168,7 @@ export function GameManualCreateDrawer({
                 <Icon name="file-list-3" size="card" />
                 档案信息
               </h3>
-              <label className="field"><span>游戏名称 *</span><input className="input" name="title" placeholder="例如：塞尔达传说 王国之泪" {...bindText("title")} />{errors.title && <em className="field-error">{errors.title}</em>}</label>
+              <label className="field"><span>游戏名称 *</span><input className="input" name="title" placeholder="例如：塞尔达传说 王国之泪" data-dialog-autofocus {...bindText("title")} />{errors.title && <em className="field-error">{errors.title}</em>}</label>
               <label className="field"><span>原始名称 / 外文名</span><input className="input" name="originalTitle" {...bindText("originalTitle")} /></label>
               <label className="field"><span>排序名称</span><input className="input" name="sortTitle" placeholder="留空使用游戏名称" {...bindText("sortTitle")} /></label>
               <div className="form-grid two">
@@ -171,12 +223,21 @@ export function GameManualCreateDrawer({
                   <label className="field"><span>愿望备注</span><textarea className="textarea" name="wishNotes" rows={3} {...bindText("wishNotes")} /></label>
                 </>
               )}
-              {errors.submit && <p className="form-error">{errors.submit}</p>}
+              {errors.submit && (
+                <div className="form-error-banner game-manual-create-submit-error" role="alert">
+                  <span>{errors.submit}</span>
+                  {submitState === "unknown" && (
+                    <button className="btn secondary btn-compact" type="button" onClick={armRetry}>
+                      确认未创建，重试
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </form>
         <footer className="record-drawer-footer">
-          <button className="btn secondary" type="button" onClick={step === 1 ? onClose : () => setStep(1)}> {step === 1 ? "取消" : "上一步"}</button>
+          <button className="btn secondary" type="button" disabled={saving} onClick={step === 1 ? closeDrawer : goBack}> {step === 1 ? "取消" : "上一步"}</button>
           <button className="btn primary" type="submit" form="game-manual-create-form" disabled={saving}>{saving ? "创建中…" : step === 1 ? "下一步" : "完成创建"}</button>
         </footer>
       </aside>

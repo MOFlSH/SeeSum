@@ -1,3 +1,4 @@
+import { hasRenewalPlan, nextSubscriptionPayment, type ForecastBill } from "@/lib/subscription-state";
 import { reminderTypeLabel } from "@/lib/format";
 
 const DAY = 86400000;
@@ -14,8 +15,15 @@ type ReminderRecord = {
   type: string;
   date: Date | string;
   status: string;
+  assetId?: string | null;
   asset?: ReminderAsset | null;
 };
+
+const systemReminderTypes = new Set(["SUBSCRIPTION_RENEWAL", "WARRANTY_EXPIRY"]);
+
+export function isSystemReminderType(type: string) {
+  return systemReminderTypes.has(type);
+}
 
 type ReminderSourceAsset = {
   id: string;
@@ -27,6 +35,10 @@ type ReminderSourceAsset = {
   nextRenewalDate?: Date | string | null;
   warrantyExpireDate?: Date | string | null;
   subStatus?: string | null;
+  renewalMode?: string | null;
+  autoRenew?: boolean | null;
+  purchaseDate?: Date | string | null;
+  subscriptionBills?: ForecastBill[];
 };
 
 export type ReminderCenterItem = {
@@ -78,18 +90,19 @@ export function buildReminderCenterItems({
   const todayStart = startOfDay(today);
   const systemItems = assets.flatMap((asset): ReminderCenterItem[] => {
     if (asset.isSubscription) {
-      if (!asset.nextRenewalDate || asset.billingCycle === "ONE_TIME" || asset.subStatus === "cancelled" || asset.subStatus === "lifetime") {
+      const payment = nextSubscriptionPayment(asset, asset.subscriptionBills);
+      if (!payment.date || !hasRenewalPlan(asset, todayStart)) {
         return [];
       }
-      const days = daysUntil(asset.nextRenewalDate, todayStart);
+      const days = daysUntil(payment.date, todayStart);
       if (days > UPCOMING_WINDOW_DAYS) return [];
       return [{
-        id: `system-renewal-${asset.id}-${startOfDay(asset.nextRenewalDate).toISOString()}`,
-        dismissKey: `system-renewal:${asset.id}:${startOfDay(asset.nextRenewalDate).toISOString()}`,
+        id: `system-renewal-${asset.id}-${startOfDay(payment.date).toISOString()}`,
+        dismissKey: `system-renewal:${asset.id}:${startOfDay(payment.date).toISOString()}`,
         title: days < 0 ? `${asset.name} 续费已逾期` : `${asset.name} 即将续费`,
         assetName: asset.name,
         typeLabel: "订阅续费",
-        date: startOfDay(asset.nextRenewalDate),
+        date: startOfDay(payment.date),
         statusLabel: statusText(days),
         href: `/assets/${asset.id}`,
         daysRemaining: days,
@@ -117,20 +130,20 @@ export function buildReminderCenterItems({
   });
 
   const manualItems = reminders
-    .filter((reminder) => reminder.status === "OPEN")
+    .filter((reminder) => reminder.status === "OPEN" && !systemReminderTypes.has(reminder.type))
     .map((reminder): ReminderCenterItem => {
       const days = daysUntil(reminder.date, todayStart);
       return {
         id: `manual-${reminder.id}`,
         recordId: reminder.id,
         title: reminder.title,
-        assetName: reminder.asset?.name ?? "-",
+        assetName: reminder.asset?.name ?? (reminder.assetId ? "关联资产已删除" : "未关联资产"),
         typeLabel: reminderTypeLabel[reminder.type] ?? reminder.type,
         date: startOfDay(reminder.date),
         statusLabel: statusText(days),
         href: reminder.asset ? `/assets/${reminder.asset.id}` : undefined,
         daysRemaining: days,
-        urgency: days < 0 ? "overdue" : days === 0 ? "today" : "normal",
+        urgency: days < 0 ? "overdue" : days === 0 ? "today" : days <= UPCOMING_WINDOW_DAYS ? "upcoming" : "normal",
         source: "manual"
       };
     });
@@ -144,5 +157,14 @@ export function buildReminderCenterItems({
 }
 
 export function dismissReminderCenterItems(items: ReminderCenterItem[], dismissedKeys: ReadonlySet<string>) {
-  return items.filter((item) => item.source !== "system" || !item.dismissKey || !dismissedKeys.has(item.dismissKey));
+  return items.filter((item) => item.source !== "system" || item.urgency !== "overdue" || !item.dismissKey || !dismissedKeys.has(item.dismissKey));
+}
+
+export function reminderCenterStats(items: ReminderCenterItem[]) {
+  return {
+    total: items.length,
+    overdue: items.filter((item) => item.urgency === "overdue").length,
+    today: items.filter((item) => item.urgency === "today").length,
+    upcoming: items.filter((item) => item.urgency === "upcoming").length
+  };
 }

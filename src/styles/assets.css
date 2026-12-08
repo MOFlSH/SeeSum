@@ -32,8 +32,8 @@
   flex-direction: column;
   box-sizing: border-box;
   width: 100%;
-  max-width: 280px;
-  min-width: 250px;
+  max-width: none;
+  min-width: 0;
   min-height: 270px;
   height: auto;
   padding: 16px !important;
@@ -193,8 +193,7 @@
   height: 32px;
   border-radius: 50%;
   border: none;
-  background: color-mix(in srgb, var(--control-surface) 86%, transparent);
-  backdrop-filter: blur(8px);
+  background: var(--control-surface);
   color: var(--body-text);
   display: flex;
   align-items: center;
@@ -288,13 +287,61 @@
 .status-badge-capsule.lost { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); color: var(--danger); }
 .status-badge-capsule.lost .status-dot { background: var(--danger); }
 
-/* 右上角更多操作按钮与弹出菜单 */
+/* 右上角：操作按钮默认安静可见，状态胶囊在其右侧。 */
 .asset-card-top-right {
   position: relative;
+  z-index: 5;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  height: 26px;
+  height: 32px;
+  pointer-events: none;
+}
+
+.asset-card-top-right .status-badge-capsule {
+  transition: opacity 0.16s ease;
+}
+
+.asset-card-menu-btn {
+  position: absolute;
+  top: 0;
+  right: calc(100% + 6px);
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--weak);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: color 0.16s ease, background 0.16s ease;
+}
+
+.asset-card-menu-btn:hover {
+  background: var(--forest-soft);
+  color: var(--forest);
+}
+
+.asset-card-menu-btn:focus-visible {
+  outline: 2px solid var(--forest);
+  outline-offset: 2px;
+}
+
+/* 整卡点击层：标题本身不再包链接，避免卡片内出现多个同目标焦点。 */
+.asset-card-hit-area {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 24px;
+}
+
+.asset-card-hit-area:focus-visible {
+  outline: 2px solid var(--forest);
+  outline-offset: 2px;
 }
 
 .more-btn {
@@ -302,8 +349,7 @@
   height: 26px;
   border-radius: 50%;
   border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--control-surface) 86%, transparent);
-  backdrop-filter: blur(8px);
+  background: var(--control-surface);
   color: var(--body-text);
   display: flex;
   align-items: center;
@@ -352,9 +398,10 @@
 
 .asset-dropdown-item {
   width: 100%;
-  padding: 8px 12px;
+  min-height: 36px;
+  padding: 10px 12px;
   font-size: 13px;
-  color: #4a5444;
+  color: var(--body-text);
   border: none;
   background: transparent;
   border-radius: 8px;
@@ -393,9 +440,9 @@
 
 .asset-card-title-new {
   margin: 0 0 6px 0;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 500;
-  color: #1a1a1a;
+  color: var(--text);
   line-height: 1.35;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -403,21 +450,37 @@
   transition: color 0.2s ease;
 }
 
-.asset-card-title-new:hover {
-  color: var(--forest);
-}
-
 .asset-card-meta-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  min-height: 20px;
   font-size: 13px;
-  color: #8c8c8c;
+  color: var(--muted);
   margin-bottom: 12px;
 }
 
 .asset-card-purchase-info {
-  font-weight: 400;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 订阅卡的 meta 文本更长：固定两行高度，避免同排月成本数字错位。 */
+.subscription-card .asset-card-meta-row {
+  min-height: 40px;
+  align-items: flex-start;
+}
+
+.subscription-card .asset-card-purchase-info {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  min-height: 40px;
+  white-space: normal;
+  word-break: keep-all;
+  text-overflow: clip;
 }
 
 .asset-card-location-info {
@@ -425,21 +488,17 @@
   background: var(--surface-muted);
   padding: 2px 6px;
   border-radius: 4px;
-  color: #8c8c8c;
+  color: var(--muted);
   max-width: 100px;
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
 }
 
-.asset-card-cost-row {
-  margin-bottom: 12px;
-}
-
 .asset-card-cost-value {
   font-size: 26px;
-  font-weight: 700;
-  color: #1f1f1f;
+  font-weight: 600;
+  color: var(--text);
   font-family: "SeeSum Display", "Inter", "Segoe UI", system-ui, sans-serif;
   letter-spacing: -0.5px;
 }
@@ -447,12 +506,12 @@
 .asset-card-cost-unit {
   font-size: 14px;
   font-weight: 400;
-  color: #8c8c8c;
+  color: var(--muted);
 }
 
 /* 目标成本达成进度条 */
 .asset-card-progress-area {
-  margin-top: auto;
+  margin-top: 12px;
   margin-bottom: 8px;
 }
 
@@ -487,13 +546,20 @@
   height: 0;
   border-left: 4px solid transparent;
   border-right: 4px solid transparent;
-  border-top: 5px solid #333;
+  border-top: 5px solid var(--body-text);
 }
 
 .asset-card-progress-label {
-  font-size: 11px;
-  color: #8c8c8c;
+  min-height: 17px;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--body-text);
   text-align: center;
+}
+
+.asset-card-progress-label.urgent {
+  color: var(--danger);
+  font-weight: 500;
 }
 
 /* 极淡标签 */
@@ -501,7 +567,7 @@
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
-  margin-top: 4px;
+  margin-top: auto;
   border-top: 1px solid var(--line);
   padding-top: 8px;
 }
@@ -619,6 +685,10 @@ html[data-mode="dark"] .asset-card-tag-new {
   color: var(--muted);
 }
 
+html[data-mode="dark"] .asset-card-progress-label.urgent {
+  color: var(--danger);
+}
+
 html[data-mode="dark"] .asset-card-location-info,
 html[data-mode="dark"] .asset-card-purchase-info,
 html[data-mode="dark"] .asset-card-progress-track {
@@ -710,6 +780,107 @@ html[data-mode="dark"] .subscription-stat-mini-card.upcoming-sub {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+
+.reminder-list-head {
+  gap: 16px;
+}
+
+.reminder-list-head-actions,
+.reminder-list-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.reminder-list-item-link {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.reminder-list-item-link:hover {
+  color: inherit;
+}
+
+.reminder-items .addon-list-item {
+  gap: 16px;
+}
+
+.reminder-empty {
+  padding: 32px 20px;
+}
+
+.reminder-completed-card {
+  margin-top: 20px;
+}
+
+.reminder-completed-item .addon-name {
+  color: var(--muted);
+}
+
+.reminder-drawer-panel {
+  background: var(--snow);
+}
+
+.reminder-drawer-form {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 24px 28px;
+}
+
+.reminder-drawer-form .form-section {
+  margin-bottom: 0;
+}
+
+.reminder-drawer-form .custom-select-container,
+.reminder-drawer-form .seesum-date-field {
+  width: 100%;
+}
+
+.reminder-drawer-form .custom-select-trigger,
+.reminder-drawer-form .seesum-date-trigger {
+  width: 100%;
+}
+
+.reminder-drawer-form .form-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+@media (max-width: 640px) {
+  .reminder-list-head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .reminder-list-head-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .reminder-list-item {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .reminder-list-item-link {
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .reminder-list-actions {
+    width: 100%;
+  }
 }
 
 /* Subscription Overview Dashboard Grid */
@@ -1054,6 +1225,7 @@ html[data-mode="dark"] .subscription-stat-mini-card.upcoming-sub {
   font-size: 12px;
   line-height: 16px;
   font-weight: 400;
+  white-space: nowrap;
 }
 
 .pill.green { background: var(--forest-soft); color: var(--forest); }
@@ -1142,11 +1314,61 @@ html[data-mode="dark"] .subscription-stat-mini-card.upcoming-sub {
 .mono { color: var(--weak); font-family: "SeeSum Mono", "IBM Plex Mono", "Cascadia Mono", monospace; font-size: 12px; line-height: 16px; font-weight: 400; letter-spacing: 0.01em; }
 .empty { padding: 36px; text-align: center; color: var(--muted); }
 
+/* 列表空 / 稀疏状态：说明当前状态，并给出下一步动作。 */
+.list-empty-state {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 22px;
+  border-style: dashed;
+}
+
+.list-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: var(--forest-soft);
+  color: var(--forest);
+}
+
+.list-empty-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.list-empty-copy strong {
+  color: var(--text);
+  font-size: 14px;
+}
+
+.list-empty-copy p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+@media (max-width: 640px) {
+  .list-empty-state {
+    grid-template-columns: 1fr;
+    align-items: start;
+  }
+
+  .list-empty-state .btn {
+    justify-self: start;
+  }
+}
+
 .section-title-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-height: 32px;
   margin-bottom: 14px;
 }
 
@@ -1750,6 +1972,7 @@ html[data-mode="dark"] .timeline-game-cover {
 .detail-missing-info {
   display: flex;
   align-items: flex-start;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 12px;
   padding: 10px 12px;
@@ -1763,6 +1986,16 @@ html[data-mode="dark"] .timeline-game-cover {
 .detail-missing-info .icon {
   margin-top: 2px;
   color: var(--forest);
+}
+
+.detail-missing-info > span {
+  min-width: 0;
+  flex: 1;
+}
+
+.detail-missing-info > .btn {
+  margin-left: auto;
+  white-space: nowrap;
 }
 
 .detail-compact-empty {
@@ -2049,6 +2282,12 @@ html[data-mode="dark"] .asset-detail-tab.active {
   font-size: 14px;
   line-height: 20px;
   font-weight: 500;
+}
+
+.asset-cost-description {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
 }
 
 .asset-tag-row {
@@ -3144,6 +3383,28 @@ html[data-mode="dark"] .asset-detail-tab.active {
   font-size: 13px;
 }
 
+.reminder-action-feedback {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-muted);
+  color: var(--body-text);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+@media (max-width: 640px) {
+  .reminder-action-feedback {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
 /* Subscription Detail Page Styles */
 .sub-status-badge {
   display: inline-flex;
@@ -3179,6 +3440,20 @@ html[data-mode="dark"] .asset-detail-tab.active {
 .sub-renew-hint-card .icon {
   color: var(--forest);
   flex-shrink: 0;
+}
+
+.subscription-bill-section-hint {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.subscription-bill-entry-note {
+  margin: -4px 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
 }
 
 .sub-more-actions-menu {
@@ -3444,8 +3719,7 @@ html[data-mode="dark"] .asset-detail-tab.active {
   justify-content: space-between;
   align-items: center;
   padding: 24px;
-  background: color-mix(in srgb, var(--snow) 94%, transparent);
-  backdrop-filter: blur(8px);
+  background: var(--snow);
   border-bottom: 1px solid var(--line);
   z-index: 100;
   margin-bottom: 8px;
@@ -3959,6 +4233,12 @@ input[type="checkbox"].danger:checked {
   color: var(--forest);
 }
 
+.addon-amount-label {
+  color: var(--weak);
+  font-size: 11px;
+  line-height: 16px;
+}
+
 .addon-actions {
   display: flex;
   align-items: center;
@@ -4020,7 +4300,7 @@ input[type="checkbox"].danger:checked {
 
 .seesum-switch-desc {
   font-size: 11px;
-  color: #8c8b89;
+  color: var(--weak);
   line-height: 1.4;
 }
 
@@ -4065,6 +4345,11 @@ input[type="checkbox"].danger:checked {
 .seesum-switch input:checked + .seesum-switch-slider {
   background-color: var(--forest);
   border-color: var(--forest);
+}
+
+.seesum-switch input:focus-visible + .seesum-switch-slider {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .seesum-switch input:checked + .seesum-switch-slider:before {
@@ -4275,4 +4560,18 @@ input[type="checkbox"].danger:checked {
   .refined-subscription-hero > div:last-child .btn {
     width: 100%;
   }
+}
+
+.subscription-accounting-note {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+  .subscription-overview-bar .overview-bar-main { flex-direction: column; align-items: stretch; gap: 18px; }
+  .subscription-overview-bar .overview-bar-secondary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .subscription-overview-bar .overview-bar-stat-item { min-width: 0; }
 }

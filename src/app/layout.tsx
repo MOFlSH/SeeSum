@@ -21,6 +21,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 (function () {
   var themeKey = "seesum-theme";
   var modeKey = "seesum-mode";
+  var sidebarKey = "seesum-sidebar-collapsed";
   var themes = { forest: true, "soft-blue": true, "cafe-beige": true, "fresh-white": true };
   function normalizeTheme(value) {
     return themes[value] ? value : "forest";
@@ -31,6 +32,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   function apply(theme, mode) {
     document.documentElement.dataset.theme = normalizeTheme(theme);
     document.documentElement.dataset.mode = normalizeMode(mode);
+  }
+  function applySidebarPreference(value) {
+    document.documentElement.dataset.sidebarCollapsed = value === "true" ? "true" : "false";
   }
   function syncControls() {
     var theme = document.documentElement.dataset.theme || "forest";
@@ -48,8 +52,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   }
   try {
     apply(localStorage.getItem(themeKey), localStorage.getItem(modeKey));
+    applySidebarPreference(localStorage.getItem(sidebarKey));
   } catch (_) {
     apply("forest", "light");
+    applySidebarPreference(null);
   }
   document.addEventListener("DOMContentLoaded", syncControls);
   document.addEventListener("click", function (event) {

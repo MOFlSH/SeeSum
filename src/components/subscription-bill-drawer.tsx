@@ -122,6 +122,7 @@ export function SubscriptionBillDrawer({
               <Icon name="coins-line" size="card" />
               账单配置
             </h3>
+            <p className="subscription-bill-entry-note">新一期续费填写本次支付；历史补录填写过去实际发生的扣费。两种情况都请使用真实扣费日期和金额，下一栏再补充对应服务期。</p>
             <div className="form-grid">
               <div className="field">
                 <label>扣费金额</label>
@@ -139,7 +140,7 @@ export function SubscriptionBillDrawer({
                     autoFocus
                   />
                 </div>
-                <span className="field-hint">支持小数，保存后会更新此服务的累计支出。</span>
+                <span className="field-hint">已支付状态才会计入累计已付；待支付 / 预估只保留为记录。</span>
                 {errors.amount && <span className="record-error">{errors.amount}</span>}
               </div>
 
@@ -163,22 +164,23 @@ export function SubscriptionBillDrawer({
             </div>
           </div>
 
-          {/* Group 2: 计费账期 */}
+          {/* Group 2: 服务期 */}
           <div className="form-section">
             <h3 className="section-title">
               <Icon name="calendar-todo-line" size="card" />
-              计费账期
+              服务期（可选）
             </h3>
+            <p className="subscription-bill-entry-note">新一期续费请填写本次权益覆盖区间；补录历史账单请填写实际服务期。留空会显示“未填写”，系统不会用扣费日期猜测服务期。</p>
             <div className="form-grid">
               <DatePicker
                 name="periodStart"
-                label="周期起始日期 (选填)"
+                label="服务期起始日期"
                 onChange={setPeriodStart}
                 value={periodStart}
               />
               <DatePicker
                 name="periodEnd"
-                label="周期截止日期 (选填)"
+                label="服务期截止日期"
                 onChange={setPeriodEnd}
                 value={periodEnd}
               />

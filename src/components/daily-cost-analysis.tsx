@@ -108,6 +108,7 @@ export function DailyCostChart({ data, targetDailyCost }: { data: DailyCostPoint
 
 export function TargetCostProgressCard({ analysis, onOpen }: { analysis: ReturnType<typeof buildDailyCostAnalysis>; onOpen: () => void }) {
   if (analysis.reason) return null;
+  const hasTarget = Boolean(analysis.targetDailyCost);
 
   return (
     <section className="card daily-cost-card target-cost-card">
@@ -116,7 +117,7 @@ export function TargetCostProgressCard({ analysis, onOpen }: { analysis: ReturnT
           <span className="eyebrow">Target</span>
           <h2>目标成本</h2>
         </div>
-        <button className="btn secondary btn-compact" onClick={onOpen} type="button"><Icon name="flag" size="card" />设置目标</button>
+        <button className="btn secondary btn-compact" onClick={onOpen} type="button"><Icon name="flag" size="card" />{hasTarget ? "调整目标" : "设置目标"}</button>
       </div>
       {analysis.targetDailyCost ? (
         <>
@@ -134,7 +135,7 @@ export function TargetCostProgressCard({ analysis, onOpen }: { analysis: ReturnT
       ) : (
         <div className="target-empty">
           <strong>尚未设置目标日均成本</strong>
-          <span>设置一个目标，看看这件资产什么时候真正「用值」。</span>
+          <span>目标用于估算成本摊平时间，不代表实际使用率。</span>
           <button className="btn secondary btn-compact" onClick={onOpen} type="button">设置目标</button>
         </div>
       )}

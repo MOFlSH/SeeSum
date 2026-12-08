@@ -10,11 +10,13 @@ type Option = {
 };
 
 type CustomSelectProps = {
+  id?: string;
   name?: string;
   value: string;
   onChange: (value: string) => void;
   options: Option[];
   placeholder?: string;
+  selectedLabelPrefix?: string;
   ariaLabel?: string;
   className?: string;
   style?: React.CSSProperties;
@@ -47,11 +49,13 @@ const fieldLabels: Record<string, string> = {
 };
 
 export function CustomSelect({
+  id,
   name,
   value,
   onChange,
   options,
   placeholder = "请选择",
+  selectedLabelPrefix = "",
   ariaLabel,
   className = "",
   style,
@@ -159,6 +163,7 @@ export function CustomSelect({
     >
       {name && <input type="hidden" name={name} value={value} />}
       <button
+        id={id}
         type="button"
         disabled={disabled}
         className={`custom-select-trigger ${isOpen ? "open" : ""} ${disabled ? "disabled" : ""}`}
@@ -169,9 +174,10 @@ export function CustomSelect({
         aria-controls={isOpen ? `${selectId}-listbox` : undefined}
         aria-label={accessibleName}
         aria-activedescendant={isOpen && highlightedIndex >= 0 ? `${selectId}-option-${highlightedIndex}` : undefined}
+        title={selectedOption ? `${selectedLabelPrefix}${selectedOption.label}` : placeholder}
       >
         <span className="custom-select-label">
-          {selectedOption ? selectedOption.label : placeholder}
+          {selectedOption ? `${selectedLabelPrefix}${selectedOption.label}` : placeholder}
         </span>
         <Icon
           name="arrow-down-s"

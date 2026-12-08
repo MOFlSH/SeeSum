@@ -26,9 +26,11 @@
     "db:push": "npm run check:node && node prisma/init-db.cjs",
     "db:reset:games-v2": "npm run check:node && node scripts/reset-game-library-v2.cjs",
     "db:seed": "npm run check:node && tsx prisma/seed.ts",
-    "setup": "npm run check:node && npm install && npm run repair:native && npm run db:generate && npm run db:push && npm run db:seed"
+    "setup": "npm run check:node && npm install && npm run repair:native && npm run db:generate && npm run db:push && npm run db:seed",
+    "mcp": "npm run check:node && node scripts/mcp-stdio.mjs"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@prisma/adapter-better-sqlite3": "^7.8.0",
     "@prisma/client": "^7.8.0",
     "@types/better-sqlite3": "^7.6.13",

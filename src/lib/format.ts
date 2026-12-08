@@ -1,5 +1,5 @@
 import { daysBetween as calendarDaysBetween, endDateForStatus, inclusiveDays } from "@/lib/date";
-import { netCostAfterSale } from "@/lib/cost-utils";
+import { assetCostBreakdown } from "@/lib/cost-utils";
 
 export const statusLabel: Record<string, string> = {
   ACTIVE: "服役中",
@@ -115,12 +115,28 @@ export function assetEndDate(asset: { status: string; soldDate?: Date | string |
   return endDateForStatus(asset);
 }
 
-export function dailyCost(asset: { price: number; totalCost?: number; purchaseDate?: Date | string | null; status: string; soldDate?: Date | string | null; soldPrice?: number | null; retiredDate?: Date | string | null; lostDate?: Date | string | null }) {
+/**
+ * 列表、时间线与详情页共用同一套成本口径：
+ * 总投入（购买价 + 计入成本的附加项 + 维护）扣除卖出回收后，按已持有天数摊薄。
+ */
+export function dailyCost(asset: {
+  price: number;
+  purchaseDate?: Date | string | null;
+  status: string;
+  soldDate?: Date | string | null;
+  soldPrice?: number | null;
+  retiredDate?: Date | string | null;
+  lostDate?: Date | string | null;
+  addOns?: { amount: number; includeInCost: boolean }[];
+  maintenanceRecords?: { cost: number; includeInCost: boolean }[];
+}) {
   const end = assetEndDate(asset);
-  const base = netCostAfterSale({
-    totalCost: asset.totalCost ?? asset.price,
+  const breakdown = assetCostBreakdown({
+    price: asset.price,
     status: asset.status,
-    soldPrice: asset.soldPrice
+    soldPrice: asset.soldPrice,
+    addOns: asset.addOns,
+    maintenanceRecords: asset.maintenanceRecords
   });
-  return base / inclusiveDays(asset.purchaseDate, end);
+  return breakdown.realCost / inclusiveDays(asset.purchaseDate, end);
 }

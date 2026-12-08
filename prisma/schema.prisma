@@ -57,6 +57,13 @@ model Asset {
   billingCycle       BillingCycle?
   nextRenewalDate    DateTime?
   autoRenew          Boolean             @default(false)
+  serviceExpiresAt        DateTime? // 权益截止日期，与预计付款日期分离
+  serviceExpirySource     String?   // manual / bill
+  serviceExpiryBillId      String?   // 推导权益截止日期的账单
+  serviceExpiryManualDate  DateTime? // 保留手工确认的日期，删除账单后可回退
+  renewalDateSource       String?   // manual / bill
+  renewalPrice            Float?    // 下次续费报价；未知时为空
+  renewalMode             String?   // auto / manual / stop
   targetType         String?
   targetValue        Float?
   targetUnit         String?

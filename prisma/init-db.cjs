@@ -33,7 +33,7 @@ db.exec(`
 CREATE TABLE IF NOT EXISTS "Category" ("id" TEXT NOT NULL PRIMARY KEY, "name" TEXT NOT NULL, "slug" TEXT, "icon" TEXT, "color" TEXT NOT NULL DEFAULT '#1c3a13', "description" TEXT, "sortOrder" INTEGER NOT NULL DEFAULT 0, "isEnabled" BOOLEAN NOT NULL DEFAULT true, "isSystem" BOOLEAN NOT NULL DEFAULT false, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL);
 CREATE TABLE IF NOT EXISTS "Tag" ("id" TEXT NOT NULL PRIMARY KEY, "name" TEXT NOT NULL, "color" TEXT NOT NULL DEFAULT '#d3fa99', "group" TEXT, "description" TEXT, "sortOrder" INTEGER NOT NULL DEFAULT 0, "isSystem" BOOLEAN NOT NULL DEFAULT false, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL);
 CREATE TABLE IF NOT EXISTS "Location" ("id" TEXT NOT NULL PRIMARY KEY, "name" TEXT NOT NULL, "parentId" TEXT, "description" TEXT, "icon" TEXT, "color" TEXT NOT NULL DEFAULT '#6d8c89', "sortOrder" INTEGER NOT NULL DEFAULT 0, "isArchived" BOOLEAN NOT NULL DEFAULT false, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL, CONSTRAINT "Location_parentId_fkey" FOREIGN KEY ("parentId") REFERENCES "Location" ("id") ON DELETE SET NULL ON UPDATE CASCADE);
-CREATE TABLE IF NOT EXISTS "Asset" ("id" TEXT NOT NULL PRIMARY KEY, "assetCode" TEXT NOT NULL, "name" TEXT NOT NULL, "description" TEXT, "status" TEXT NOT NULL DEFAULT 'ACTIVE', "price" REAL NOT NULL DEFAULT 0, "purchaseDate" DATETIME, "purchaseChannel" TEXT, "orderNumber" TEXT, "serialNumber" TEXT, "warrantyExpireDate" DATETIME, "coverImage" TEXT, "notes" TEXT, "soldDate" DATETIME, "soldPrice" REAL, "retiredDate" DATETIME, "lostDate" DATETIME, "isSubscription" BOOLEAN NOT NULL DEFAULT false, "billingCycle" TEXT, "nextRenewalDate" DATETIME, "autoRenew" BOOLEAN NOT NULL DEFAULT false, "targetType" TEXT, "targetValue" REAL, "targetUnit" TEXT, "targetDailyCost" DECIMAL, "deletedAt" DATETIME, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL, "categoryId" TEXT, "locationId" TEXT, "subStatus" TEXT, "subscriptionSource" TEXT, "paymentMethod" TEXT, "serviceUrl" TEXT, "manageUrl" TEXT, "usageFrequency" TEXT, "valueRating" INTEGER, "worthKeeping" TEXT, CONSTRAINT "Asset_categoryId_fkey" FOREIGN KEY ("categoryId") REFERENCES "Category" ("id") ON DELETE SET NULL ON UPDATE CASCADE, CONSTRAINT "Asset_locationId_fkey" FOREIGN KEY ("locationId") REFERENCES "Location" ("id") ON DELETE SET NULL ON UPDATE CASCADE);
+CREATE TABLE IF NOT EXISTS "Asset" ("id" TEXT NOT NULL PRIMARY KEY, "assetCode" TEXT NOT NULL, "name" TEXT NOT NULL, "description" TEXT, "status" TEXT NOT NULL DEFAULT 'ACTIVE', "price" REAL NOT NULL DEFAULT 0, "purchaseDate" DATETIME, "purchaseChannel" TEXT, "orderNumber" TEXT, "serialNumber" TEXT, "warrantyExpireDate" DATETIME, "coverImage" TEXT, "notes" TEXT, "soldDate" DATETIME, "soldPrice" REAL, "retiredDate" DATETIME, "lostDate" DATETIME, "isSubscription" BOOLEAN NOT NULL DEFAULT false, "billingCycle" TEXT, "nextRenewalDate" DATETIME, "autoRenew" BOOLEAN NOT NULL DEFAULT false, "targetType" TEXT, "targetValue" REAL, "targetUnit" TEXT, "targetDailyCost" DECIMAL, "deletedAt" DATETIME, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL, "categoryId" TEXT, "locationId" TEXT, "subStatus" TEXT, "subscriptionSource" TEXT, "paymentMethod" TEXT, "serviceUrl" TEXT, "manageUrl" TEXT, "usageFrequency" TEXT, "valueRating" INTEGER, "worthKeeping" TEXT, "serviceExpiresAt" DATETIME, "serviceExpirySource" TEXT, "serviceExpiryBillId" TEXT, "serviceExpiryManualDate" DATETIME, "renewalDateSource" TEXT, "renewalPrice" REAL, "renewalMode" TEXT, CONSTRAINT "Asset_categoryId_fkey" FOREIGN KEY ("categoryId") REFERENCES "Category" ("id") ON DELETE SET NULL ON UPDATE CASCADE, CONSTRAINT "Asset_locationId_fkey" FOREIGN KEY ("locationId") REFERENCES "Location" ("id") ON DELETE SET NULL ON UPDATE CASCADE);
 CREATE TABLE IF NOT EXISTS "AssetTag" ("assetId" TEXT NOT NULL, "tagId" TEXT NOT NULL, PRIMARY KEY ("assetId", "tagId"), CONSTRAINT "AssetTag_assetId_fkey" FOREIGN KEY ("assetId") REFERENCES "Asset" ("id") ON DELETE CASCADE ON UPDATE CASCADE, CONSTRAINT "AssetTag_tagId_fkey" FOREIGN KEY ("tagId") REFERENCES "Tag" ("id") ON DELETE CASCADE ON UPDATE CASCADE);
 CREATE TABLE IF NOT EXISTS "MaintenanceRecord" ("id" TEXT NOT NULL PRIMARY KEY, "assetId" TEXT NOT NULL, "date" DATETIME NOT NULL, "type" TEXT NOT NULL, "cost" REAL NOT NULL DEFAULT 0, "includeInCost" BOOLEAN NOT NULL DEFAULT true, "provider" TEXT, "description" TEXT, "attachment" TEXT, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME, CONSTRAINT "MaintenanceRecord_assetId_fkey" FOREIGN KEY ("assetId") REFERENCES "Asset" ("id") ON DELETE CASCADE ON UPDATE CASCADE);
 CREATE TABLE IF NOT EXISTS "AddOn" ("id" TEXT NOT NULL PRIMARY KEY, "assetId" TEXT NOT NULL, "name" TEXT NOT NULL, "type" TEXT, "amount" REAL NOT NULL DEFAULT 0, "purchaseDate" DATETIME, "purchaseChannel" TEXT, "orderNumber" TEXT, "includeInCost" BOOLEAN NOT NULL DEFAULT true, "description" TEXT, "attachment" TEXT, "included" BOOLEAN NOT NULL DEFAULT true, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME, CONSTRAINT "AddOn_assetId_fkey" FOREIGN KEY ("assetId") REFERENCES "Asset" ("id") ON DELETE CASCADE ON UPDATE CASCADE);
@@ -135,11 +135,39 @@ const newAssetColumns = [
   { name: "manageUrl", type: "TEXT" },
   { name: "usageFrequency", type: "TEXT" },
   { name: "valueRating", type: "INTEGER" },
-  { name: "worthKeeping", type: "TEXT" }
+  { name: "worthKeeping", type: "TEXT" },
+  { name: "serviceExpiresAt", type: "DATETIME" },
+  { name: "serviceExpirySource", type: "TEXT" },
+  { name: "serviceExpiryBillId", type: "TEXT" },
+  { name: "serviceExpiryManualDate", type: "DATETIME" },
+  { name: "renewalDateSource", type: "TEXT" },
+  { name: "renewalPrice", type: "REAL" },
+  { name: "renewalMode", type: "TEXT" }
 ];
 
 for (const col of newAssetColumns) {
   addColumnIfNotExists("Asset", col.name, col.type);
 }
+
+// 一次性迁移旧续费日期：保留原值，标记能被账单明确解释的来源；不推断续费报价。
+db.exec(`
+  UPDATE "Asset" SET
+    "serviceExpiresAt" = "nextRenewalDate",
+    "serviceExpirySource" = CASE WHEN EXISTS (
+      SELECT 1 FROM "SubscriptionBill" b WHERE b."assetId" = "Asset"."id"
+        AND b."status" = 'paid' AND b."periodEnd" = "Asset"."nextRenewalDate"
+    ) THEN 'bill' ELSE 'manual' END,
+    "serviceExpiryBillId" = (SELECT b."id" FROM "SubscriptionBill" b
+      WHERE b."assetId" = "Asset"."id" AND b."status" = 'paid'
+        AND b."periodEnd" = "Asset"."nextRenewalDate" ORDER BY b."billDate" DESC LIMIT 1)
+  WHERE "isSubscription" = 1 AND "serviceExpirySource" IS NULL AND "nextRenewalDate" IS NOT NULL;
+  UPDATE "Asset" SET "serviceExpiryManualDate" = "serviceExpiresAt"
+    WHERE "isSubscription" = 1 AND "serviceExpirySource" = 'manual' AND "serviceExpiryManualDate" IS NULL;
+  UPDATE "Asset" SET "renewalDateSource" = "serviceExpirySource"
+    WHERE "isSubscription" = 1 AND "renewalDateSource" IS NULL AND "nextRenewalDate" IS NOT NULL;
+  UPDATE "Asset" SET "renewalMode" = CASE
+    WHEN "subStatus" = 'cancelled' THEN 'stop' WHEN "autoRenew" = 1 THEN 'auto' ELSE 'manual' END
+    WHERE "isSubscription" = 1 AND "renewalMode" IS NULL;
+`);
 
 db.close();

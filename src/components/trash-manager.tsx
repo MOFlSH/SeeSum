@@ -278,7 +278,7 @@ export function TrashManager() {
           <strong>{emptyState.title}</strong>
           <p>{emptyState.description}</p>
           <Link className="btn" href="/">
-            返回所有资产
+            返回实物资产
           </Link>
         </div>
       ) : (

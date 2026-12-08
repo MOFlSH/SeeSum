@@ -199,6 +199,11 @@ export type SubscriptionStatisticRow = {
   price: number;
   purchaseDate: Date | null;
   nextRenewalDate: Date | null;
+  serviceExpiresAt?: Date | null;
+  serviceExpirySource?: string | null;
+  renewalDateSource?: string | null;
+  renewalPrice?: number | null;
+  renewalMode?: string | null;
   autoRenew: boolean;
   subscriptionSource: string | null;
   paymentMethod: string | null;

@@ -44,7 +44,7 @@ export function StatisticsKpiGrid({ metrics }: { metrics: MetricValue[] }) {
             <span className="statistics-kpi-unit">{metricUnitSuffix(metric)}</span>
           </strong>
           <span className="statistics-kpi-note">
-            {metric.basis === "snapshot" && metric.asOf ? `截至 ${metric.asOf}` : metric.basis === "period" ? "区间内发生" : metric.basis === "cumulative" ? "累计" : "按周期估算"}
+            {metric.basis === "snapshot" && metric.asOf ? `截至 ${metric.asOf}` : metric.basis === "period" ? "区间内发生" : metric.basis === "cumulative" ? "累计" : metric.asOf ? `当前折算 · ${metric.asOf}` : "按周期估算"}
           </span>
         </div>
       ))}

@@ -2,14 +2,15 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AssetCover } from "@/components/asset-cover";
 import { Icon } from "@/components/icon";
 import { LocationTreeSelect } from "@/components/location-tree-select";
 import { CustomSelect } from "@/components/custom-select";
 import { Skeleton } from "@/components/skeleton";
 import { assetSortOptions, groupAssetsByCategory, sortAssets, type AssetSortKey } from "@/lib/asset-sort";
-import { currentAssetAmount } from "@/lib/cost-utils";
+import { currentAssetAmount, totalInvestedCost } from "@/lib/cost-utils";
 import { targetDailyCostFromGoal } from "@/lib/daily-cost-analysis";
 import { inclusiveDays } from "@/lib/date";
 import { currency, dailyCost, dateText, statusLabel, daysBetween, assetEndDate } from "@/lib/format";
@@ -24,14 +25,20 @@ function getTargetProgress(asset: Asset) {
   if (!asset.purchaseDate) return null;
   const end = assetEndDate(asset);
   const heldDays = inclusiveDays(asset.purchaseDate, end);
+  // 目标进度与日均成本使用同一份总投入，避免卡片与详情页对不上。
+  const totalCost = totalInvestedCost({
+    price: asset.price,
+    addOns: asset.addOns,
+    maintenanceRecords: asset.maintenanceRecords
+  });
   const targetDailyCost = targetDailyCostFromGoal({
     targetType: asset.targetType,
     targetValue: asset.targetValue,
     targetUnit: asset.targetUnit,
     targetDailyCost: asset.targetDailyCost,
-    totalCost: asset.price
+    totalCost
   });
-  const targetDays = targetDailyCost ? Math.ceil(asset.price / targetDailyCost) : 0;
+  const targetDays = targetDailyCost ? Math.ceil(totalCost / targetDailyCost) : 0;
   
   if (targetDays <= 0) return null;
   
@@ -47,19 +54,33 @@ function getTargetProgress(asset: Asset) {
 }
 
 export function AssetManager({ subscription = false, deleted = false }: { subscription?: boolean; deleted?: boolean }) {
+  const router = useRouter();
   const [assets, setAssets] = useState<Asset[]>([]);
   const [loading, setLoading] = useState(true);
   const [meta, setMeta] = useState<{ categories: Category[]; tags: Tag[]; locations: Location[] }>({ categories: [], tags: [], locations: [] });
   const [view, setView] = useState<"card" | "list">("card");
   const [editing, setEditing] = useState<Asset | null>(null);
   const [open, setOpen] = useState(false);
+  const [initialCategoryId, setInitialCategoryId] = useState("");
   const [filters, setFilters] = useState({ search: "", categoryId: "", status: "", tagId: "", locationId: "" });
   const [sortKey, setSortKey] = useState<AssetSortKey>("purchase-desc");
   const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState<Asset | null>(null);
+  const [toast, setToast] = useState<{ message: string; undo?: () => void } | null>(null);
+  const toastTimer = useRef(0);
   const contextMenu = useContextMenu();
+
+  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+
+  function showToast(message: string, undo?: () => void) {
+    setToast({ message, undo });
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), undo ? 8000 : 2600);
+  }
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const requestedCategoryId = params.get("categoryId") ?? "";
     setFilters((current) => ({
       ...current,
       categoryId: params.get("categoryId") ?? current.categoryId,
@@ -68,11 +89,15 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
       status: params.get("status") ?? current.status,
       search: params.get("search") ?? current.search
     }));
+    setInitialCategoryId(!deleted && !subscription ? requestedCategoryId : "");
     if (!deleted && params.get("new") === "1") {
       setEditing(null);
       setOpen(true);
+      params.delete("new");
+      const query = params.toString();
+      router.replace(`${window.location.pathname}${query ? `?${query}` : ""}`);
     }
-  }, []);
+  }, [deleted, router, subscription]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(filters.search), 220);
@@ -108,11 +133,22 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
     };
   }, [subscription, deleted, debouncedSearch, filters.categoryId, filters.status, filters.tagId, filters.locationId]);
 
-  const title = deleted ? "回收站" : subscription ? "订阅服务" : "所有资产";
-  const summary = useMemo(() => ({
-    amount: assets.reduce((sum, asset) => sum + currentAssetAmount(asset), 0),
-    daily: assets.reduce((sum, asset) => sum + dailyCost(asset), 0)
-  }), [assets]);
+  const title = deleted ? "回收站" : subscription ? "订阅服务" : "实物资产";
+  const summary = useMemo(() => {
+    const activeAssets = assets.filter((asset) => asset.status === "ACTIVE");
+    return {
+      amount: assets.reduce((sum, asset) => sum + currentAssetAmount(asset), 0),
+      // 与首页「在用资产日均成本」同一口径：只累加仍在服役的资产。
+      daily: activeAssets.reduce((sum, asset) => sum + dailyCost(asset), 0),
+      activeCount: activeAssets.length
+    };
+  }, [assets]);
+  const hasActiveFilters = Boolean(
+    filters.search || filters.categoryId || filters.status || filters.tagId || filters.locationId
+  );
+  function clearFilters() {
+    setFilters({ search: "", categoryId: "", status: "", tagId: "", locationId: "" });
+  }
   const sortedAssets = useMemo(() => sortAssets(assets, sortKey), [assets, sortKey]);
   const groupedAssets = useMemo(() => groupAssetsByCategory(assets), [assets]);
   const groupedView = sortKey === "category";
@@ -130,93 +166,106 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
   const soldCount = useMemo(() => assets.filter(a => a.status === "SOLD").length, [assets]);
 
   async function patchAsset(asset: Asset, action: string) {
-    if ((action === "trash" && !deleted) || (action === "restore" && deleted)) {
-      setAssets((items) => items.filter((item) => item.id !== asset.id));
+    const removes = (action === "trash" && !deleted) || (action === "restore" && deleted);
+    if (removes) setAssets((items) => items.filter((item) => item.id !== asset.id));
+    try {
+      const response = await fetch(`/api/assets/${asset.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ action }) });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.error ?? "操作失败，请重试");
+      }
+      await load();
+      if (action === "trash") {
+        showToast(`「${asset.name}」已移至回收站`, () => { void patchAsset(asset, "restore"); });
+      } else if (action === "restore") {
+        showToast(`「${asset.name}」已恢复`);
+      }
+    } catch (error) {
+      await load();
+      showToast(error instanceof Error ? error.message : "操作失败，请重试");
     }
-    await fetch(`/api/assets/${asset.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ action }) });
-    await load();
   }
 
   async function deleteForever(asset: Asset) {
-    if (!confirm(`永久删除「${asset.name}」？此操作不可恢复。`)) return;
+    setConfirmDelete(null);
     setAssets((items) => items.filter((item) => item.id !== asset.id));
-    await fetch(`/api/assets/${asset.id}`, { method: "DELETE" });
-    await load();
+    try {
+      const response = await fetch(`/api/assets/${asset.id}`, { method: "DELETE" });
+      if (!response.ok) throw new Error("永久删除失败，请重试");
+      await load();
+      showToast(`「${asset.name}」已永久删除`);
+    } catch (error) {
+      await load();
+      showToast(error instanceof Error ? error.message : "永久删除失败，请重试");
+    }
   }
 
   async function updateStatus(asset: Asset, status: Asset["status"]) {
     setAssets((items) => items.map((item) => item.id === asset.id ? { ...item, status } : item));
-    await fetch(`/api/assets/${asset.id}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "status", status })
-    });
-    await load();
+    try {
+      const response = await fetch(`/api/assets/${asset.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "status", status })
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.error ?? "状态更新失败，请重试");
+      }
+      await load();
+      showToast(`「${asset.name}」已设为${statusLabel[status]}`);
+    } catch (error) {
+      await load();
+      showToast(error instanceof Error ? error.message : "状态更新失败，请重试");
+    }
   }
 
   return (
     <>
       <div className="page-head">
         <div>
-          <div className="eyebrow">SeeSum v0.1</div>
           <h1>{title}</h1>
           <p>{deleted ? "软删除资产会留在这里，恢复或永久删除都可以在这里完成。" : subscription ? "软件服务独立统计续费周期，不计入实物资产总额。" : "支持卡片视图、列表视图、筛选、编辑与软删除。"}</p>
         </div>
-        {!deleted && <button className="btn" onClick={() => { setEditing(null); setOpen(true); }}><Icon name="add" size="card" />新增{subscription ? "订阅" : "资产"}</button>}
+        {!deleted && <button className="btn btn-light" onClick={() => { setEditing(null); setInitialCategoryId(""); setOpen(true); }}><Icon name="add" size="card" />新增{subscription ? "订阅" : "资产"}</button>}
       </div>
 
       <div className="overview-bar-card">
         <div className="overview-bar-main">
           <div className="overview-bar-main-stat">
-            <span className="overview-bar-label">当前资产金额</span>
+            <span className="overview-bar-label">当前持有购入金额</span>
             <strong className="overview-bar-number">{currency(summary.amount)}</strong>
           </div>
           <div className="overview-bar-secondary">
             <div className="overview-bar-stat-item">
-              <span className="overview-bar-label">日均成本</span>
+              <span className="overview-bar-label">在用资产日均成本</span>
               <strong className="overview-bar-value">{currency(summary.daily)}</strong>
             </div>
             <div className="overview-bar-stat-item">
-              <span className="overview-bar-label">记录数量</span>
-              <strong className="overview-bar-value">{assets.length} <span className="overview-bar-unit">件</span></strong>
+              <span className="overview-bar-label" title="仍在服役的资产数 / 全部记录数">在用 / 记录</span>
+              <strong className="overview-bar-value">{summary.activeCount} / {assets.length} <span className="overview-bar-unit">件</span></strong>
             </div>
           </div>
         </div>
         {!deleted && (
-          <div className="overview-bar-status" role="group" aria-label="状态筛选">
-            <div 
-              className={`overview-bar-status-item ${filters.status === "ACTIVE" ? "active" : ""}`}
-              onClick={() => setFilters({ ...filters, status: filters.status === "ACTIVE" ? "" : "ACTIVE" })}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setFilters({ ...filters, status: filters.status === "ACTIVE" ? "" : "ACTIVE" }); } }}
-              aria-pressed={filters.status === "ACTIVE"}
-            >
-              <span className="overview-bar-dot active"></span>
-              <span className="overview-bar-status-text">服役中 {activeCount}</span>
-            </div>
-            <div 
-              className={`overview-bar-status-item ${filters.status === "RETIRED" ? "active" : ""}`}
-              onClick={() => setFilters({ ...filters, status: filters.status === "RETIRED" ? "" : "RETIRED" })}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setFilters({ ...filters, status: filters.status === "RETIRED" ? "" : "RETIRED" }); } }}
-              aria-pressed={filters.status === "RETIRED"}
-            >
-              <span className="overview-bar-dot retired"></span>
-              <span className="overview-bar-status-text">已退役 {retiredCount}</span>
-            </div>
-            <div 
-              className={`overview-bar-status-item ${filters.status === "SOLD" ? "active" : ""}`}
-              onClick={() => setFilters({ ...filters, status: filters.status === "SOLD" ? "" : "SOLD" })}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setFilters({ ...filters, status: filters.status === "SOLD" ? "" : "SOLD" }); } }}
-              aria-pressed={filters.status === "SOLD"}
-            >
-              <span className="overview-bar-dot sold"></span>
-              <span className="overview-bar-status-text">已卖出 {soldCount}</span>
-            </div>
+          <div className="overview-bar-status" role="group" aria-label="按状态筛选">
+            {([
+              { status: "ACTIVE", label: "服役中", count: activeCount, dot: "active" },
+              { status: "RETIRED", label: "已退役", count: retiredCount, dot: "retired" },
+              { status: "SOLD", label: "已卖出", count: soldCount, dot: "sold" }
+            ] as const).map((item) => (
+              <button
+                key={item.status}
+                type="button"
+                className={`overview-bar-status-item ${filters.status === item.status ? "active" : ""}`}
+                aria-pressed={filters.status === item.status}
+                aria-label={`只看${item.label}的资产，当前 ${item.count} 件`}
+                onClick={() => setFilters({ ...filters, status: filters.status === item.status ? "" : item.status })}
+              >
+                <span className={`overview-bar-dot ${item.dot}`}></span>
+                <span className="overview-bar-status-text">{item.label} {item.count}</span>
+              </button>
+            ))}
           </div>
         )}
       </div>
@@ -259,32 +308,41 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
             allowEmpty
             className="location-select"
           />
-          <CustomSelect
-            value={sortKey}
-            onChange={(val) => setSortKey(val as AssetSortKey)}
-            options={assetSortOptions}
-          />
-          <div className="segmented-control">
-            <button 
-              className={`segmented-btn ${view === "card" ? "active" : ""}`} 
-              onClick={() => setView("card")}
-            >
-              <Icon name="layout-grid" size={14} />
-              <span>卡片</span>
-            </button>
-            <button 
-              className={`segmented-btn ${view === "list" ? "active" : ""}`} 
-              onClick={() => setView("list")}
-            >
-              <Icon name="list-check" size={14} />
-              <span>列表</span>
-            </button>
+        </div>
+      )}
+
+      {!deleted && (
+        <div className="toolbar-view-row">
+          <span className="toolbar-result-count">共 {assets.length} 条记录</span>
+          <div className="toolbar-view-actions">
+            <CustomSelect
+              value={sortKey}
+              onChange={(val) => setSortKey(val as AssetSortKey)}
+              options={assetSortOptions}
+            />
+            <div className="segmented-control">
+              <button
+                className={`segmented-btn ${view === "card" ? "active" : ""}`}
+                onClick={() => setView("card")}
+              >
+                <Icon name="layout-grid" size={14} />
+                <span>卡片</span>
+              </button>
+              <button
+                className={`segmented-btn ${view === "list" ? "active" : ""}`}
+                onClick={() => setView("list")}
+              >
+                <Icon name="list-check" size={14} />
+                <span>列表</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
 
       {view === "card" ? (
         <div className="asset-grid">
+          <h2 className="visually-hidden">{title}列表</h2>
           {cardItems.map((item) => {
             if (item.kind === "group") {
               return (
@@ -311,12 +369,27 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
                 {/* 第一行：左上角缩略图，右上角状态胶囊 */}
                 <div className="asset-card-header-row">
                   <div className={`asset-card-thumbnail-box ${!asset.coverImage ? "no-cover" : ""}`}>
-                    <Link href={`/assets/${asset.id}`}>
-                      <AssetCover src={asset.coverImage} name={asset.name} categoryName={asset.category?.name} />
-                    </Link>
+                    <AssetCover src={asset.coverImage} name={asset.name} categoryName={asset.category?.name} />
                   </div>
                   
-                  <div className="asset-card-top-right" onClick={(e) => e.stopPropagation()}>
+                  <div className="asset-card-top-right">
+                    <button
+                      type="button"
+                      className="asset-card-menu-btn"
+                      aria-label={`打开「${asset.name}」操作菜单`}
+                      aria-haspopup="menu"
+                      aria-expanded={contextMenu.activeId === asset.id}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        if (contextMenu.activeId === asset.id) {
+                          contextMenu.close();
+                        } else {
+                          contextMenu.onTrigger(event, asset.id);
+                        }
+                      }}
+                    >
+                      <Icon name="more-2-fill" size={15} />
+                    </button>
                     <span className={`status-badge-capsule ${asset.status.toLowerCase()}`}>
                       <span className="status-dot"></span>
                       {statusLabel[asset.status]}
@@ -328,32 +401,40 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
                 {contextMenu.activeId === asset.id && (
                   <div 
                     className="asset-dropdown-menu"
+                    role="menu"
+                    aria-label={`${asset.name} 操作`}
                     onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        event.stopPropagation();
+                        contextMenu.close();
+                      }
+                    }}
                     style={{
                       position: "absolute",
-                      left: contextMenu.position ? `${contextMenu.position.alignRight ? contextMenu.position.x - 135 : contextMenu.position.x}px` : undefined,
-                      top: contextMenu.position ? `${contextMenu.position.alignBottom ? contextMenu.position.y - 170 : contextMenu.position.y}px` : undefined,
+                      left: contextMenu.position ? `${contextMenu.position.alignRight ? contextMenu.position.x - 176 : contextMenu.position.x}px` : undefined,
+                      top: contextMenu.position ? `${contextMenu.position.alignBottom ? contextMenu.position.y - 190 : contextMenu.position.y}px` : undefined,
                       right: "auto",
-                      width: "135px",
+                      width: "176px",
                       zIndex: 1000
                     }}
                   >
-                    <Link href={`/assets/${asset.id}`} onClick={contextMenu.close} className="asset-dropdown-item">
+                    <Link href={`/assets/${asset.id}`} onClick={contextMenu.close} className="asset-dropdown-item" role="menuitem" autoFocus>
                       <Icon name="eye" size={13} />
                       <span>查看详情</span>
                     </Link>
                     {deleted ? (
                       <>
                         <button 
-                          className="asset-dropdown-item" 
+                          className="asset-dropdown-item" role="menuitem" 
                           onClick={(e) => { e.preventDefault(); e.stopPropagation(); patchAsset(asset, "restore"); contextMenu.close(); }}
                         >
                           <Icon name="refresh" size={13} />
                           <span>恢复资产</span>
                         </button>
                         <button 
-                          className="asset-dropdown-item delete" 
-                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); deleteForever(asset); contextMenu.close(); }}
+                          className="asset-dropdown-item delete" role="menuitem" 
+                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); setConfirmDelete(asset); contextMenu.close(); }}
                         >
                           <Icon name="delete-bin-6" size={13} />
                           <span>永久删除</span>
@@ -362,14 +443,14 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
                     ) : (
                       <>
                         <button 
-                          className="asset-dropdown-item" 
+                          className="asset-dropdown-item" role="menuitem" 
                           onClick={(e) => { e.preventDefault(); e.stopPropagation(); setEditing(asset); setOpen(true); contextMenu.close(); }}
                         >
                           <Icon name="pencil" size={13} />
                           <span>编辑资产</span>
                         </button>
                         <button 
-                          className="asset-dropdown-item" 
+                          className="asset-dropdown-item" role="menuitem" 
                           onClick={(e) => { 
                             e.preventDefault(); 
                             e.stopPropagation(); 
@@ -382,7 +463,7 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
                           <span>{asset.status === "ACTIVE" ? "设为已退役" : "恢复服役中"}</span>
                         </button>
                         <button 
-                          className="asset-dropdown-item delete" 
+                          className="asset-dropdown-item delete" role="menuitem" 
                           onClick={(e) => { e.preventDefault(); e.stopPropagation(); patchAsset(asset, "trash"); contextMenu.close(); }}
                         >
                           <Icon name="delete-bin-6" size={13} />
@@ -395,9 +476,7 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
 
                 {/* 信息体：名称、次级信息、日均成本大字、目标进度条、底栏标签 */}
                 <div className="asset-card-body">
-                  <Link href={`/assets/${asset.id}`}>
-                    <h3 className="asset-card-title-new" title={asset.name}>{asset.name}</h3>
-                  </Link>
+                  <h3 className="asset-card-title-new" title={asset.name}>{asset.name}</h3>
                   
                   <div className="asset-card-meta-row">
                     <span className="asset-card-purchase-info">
@@ -439,12 +518,18 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
                     </div>
                   )}
                 </div>
+                <Link
+                  className="asset-card-hit-area"
+                  href={`/assets/${asset.id}`}
+                  aria-label={`查看「${asset.name}」详情`}
+                />
               </article>
             );
           })}
         </div>
       ) : (
         <div className="card">
+          <h2 className="visually-hidden">{title}列表</h2>
           <table className="table">
             <thead><tr><th>资产</th><th>分类</th><th>状态</th><th>价格</th><th>购买日期</th><th>位置</th><th>日均</th><th>操作</th></tr></thead>
             <tbody>
@@ -489,13 +574,68 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
           ))}
         </div>
       )}
-      {!loading && assets.length === 0 && <div className="card empty">还没有记录。</div>}
+      {!loading && assets.length === 0 && (
+        <div className="card list-empty-state">
+          <span className="list-empty-icon">
+            <Icon name={deleted ? "delete-bin-6" : subscription ? "repeat-2" : "box-3"} size={24} />
+          </span>
+          <div className="list-empty-copy">
+            <strong>
+              {hasActiveFilters
+                ? "没有符合条件的记录"
+                : deleted
+                  ? "回收站是空的"
+                  : subscription
+                    ? "还没有订阅服务"
+                    : "还没有实物资产"}
+            </strong>
+            <p>
+              {hasActiveFilters
+                ? "调整搜索或筛选条件，或者清空筛选重新查看全部记录。"
+                : deleted
+                  ? "移入回收站的资产会暂存在这里，可以随时恢复。"
+                  : subscription
+                    ? "先记录一项持续付费的服务，之后可以在这里核对续费与周期支出。"
+                    : "从第一件物品开始，记录购买信息后即可看到日均成本与目标进度。"}
+            </p>
+          </div>
+          {hasActiveFilters ? (
+            <button className="btn soft" type="button" onClick={clearFilters}>清空筛选</button>
+          ) : !deleted ? (
+            <button className="btn" type="button" onClick={() => { setEditing(null); setInitialCategoryId(""); setOpen(true); }}>
+              <Icon name="add" size="card" />新增{subscription ? "订阅" : "资产"}
+            </button>
+          ) : null}
+        </div>
+      )}
       {open && (
         subscription ? (
           <SubscriptionDrawer asset={editing} meta={meta} onClose={() => setOpen(false)} onSaved={() => { setOpen(false); load(); }} />
         ) : (
-          <AssetDrawer asset={editing} meta={meta} onClose={() => setOpen(false)} onSaved={() => { setOpen(false); load(); }} />
+          <AssetDrawer asset={editing} meta={meta} initialCategoryId={initialCategoryId} onClose={() => setOpen(false)} onSaved={() => { setOpen(false); load(); }} />
         )
+      )}
+      {confirmDelete && (
+        <div className="confirm-dialog-backdrop" onMouseDown={() => setConfirmDelete(null)}>
+          <section className="confirm-dialog" onMouseDown={(event) => event.stopPropagation()} role="alertdialog" aria-modal="true" aria-label="确认永久删除">
+            <div className="confirm-dialog-icon"><Icon name="delete-bin-6" size={22} /></div>
+            <div className="confirm-dialog-copy">
+              <span className="eyebrow">Delete Forever</span>
+              <h2>永久删除？</h2>
+              <p>「{confirmDelete.name}」会被彻底删除，此操作不可恢复。相关维护记录、附加项和附件也会一并移除。</p>
+            </div>
+            <div className="confirm-dialog-actions">
+              <button className="btn secondary" onClick={() => setConfirmDelete(null)} type="button">取消</button>
+              <button className="btn danger" onClick={() => deleteForever(confirmDelete)} type="button">永久删除</button>
+            </div>
+          </section>
+        </div>
+      )}
+      {toast && (
+        <div className="asset-toast" role="status">
+          {toast.message}
+          {toast.undo && <button className="insight-undo-btn" type="button" onClick={toast.undo}>撤销</button>}
+        </div>
       )}
     </>
   );

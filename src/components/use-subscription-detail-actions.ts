@@ -3,8 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { SubscriptionBillDTO } from "@/lib/subscription-service";
-
-type SubscriptionDetailTab = "overview" | "bills" | "docs";
+import { subscriptionTabFromHash, subscriptionTabHash, type SubscriptionDetailTab } from "@/lib/detail-tabs";
 
 type Options = {
   subscriptionId: string;
@@ -12,6 +11,11 @@ type Options = {
 };
 
 type CoverUrlValidation = { url: string; error?: never } | { error: string; url?: never };
+
+async function responseError(response: Response, fallback: string) {
+  const body = await response.json().catch(() => null) as { error?: unknown } | null;
+  return typeof body?.error === "string" && body.error.trim() ? body.error : fallback;
+}
 
 export function validateCoverUrl(value: string): CoverUrlValidation {
   const url = value.trim();
@@ -27,7 +31,7 @@ export function useSubscriptionDetailActions({ subscriptionId, statusLabels }: O
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const [activeTab, setActiveTab] = useState<SubscriptionDetailTab>("overview");
+  const [activeTab, setActiveTabState] = useState<SubscriptionDetailTab>("overview");
   const [editingSub, setEditingSub] = useState(false);
   const [billDrawerOpen, setBillDrawerOpen] = useState(false);
   const [editingBill, setEditingBill] = useState<SubscriptionBillDTO | null>(null);
@@ -39,6 +43,9 @@ export function useSubscriptionDetailActions({ subscriptionId, statusLabels }: O
   const [coverUrl, setCoverUrl] = useState("");
   const [urlError, setUrlError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [deletingSubscription, setDeletingSubscription] = useState(false);
+  const [billDeleteTarget, setBillDeleteTarget] = useState<SubscriptionBillDTO | null>(null);
+  const [deletingBill, setDeletingBill] = useState(false);
 
   useEffect(() => {
     document.body.dataset.seesumSection = "subscriptions";
@@ -48,6 +55,17 @@ export function useSubscriptionDetailActions({ subscriptionId, statusLabels }: O
         delete document.body.dataset.seesumSection;
       }
       window.dispatchEvent(new Event("seesum-section-change"));
+    };
+  }, []);
+
+  useEffect(() => {
+    const syncTabFromLocation = () => setActiveTabState(subscriptionTabFromHash(window.location.hash));
+    syncTabFromLocation();
+    window.addEventListener("hashchange", syncTabFromLocation);
+    window.addEventListener("popstate", syncTabFromLocation);
+    return () => {
+      window.removeEventListener("hashchange", syncTabFromLocation);
+      window.removeEventListener("popstate", syncTabFromLocation);
     };
   }, []);
 
@@ -77,26 +95,30 @@ export function useSubscriptionDetailActions({ subscriptionId, statusLabels }: O
       const res = await fetch(`/api/subscriptions/${subscriptionId}`, {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ status: newStatus })
+        body: JSON.stringify(newStatus === "cancelled" ? { renewalMode: "stop" } : { status: newStatus })
       });
       if (!res.ok) throw new Error("更新状态失败");
-      showToast(`状态已更新为：${statusLabels[newStatus]}`);
+      showToast(newStatus === "cancelled" ? "已设置不再续费，现有权益保留" : `SeeSum 记录已更新为：${statusLabels[newStatus]}`);
       router.refresh();
-    } catch (error: any) {
-      showToast(error.message || "更新状态失败");
+    } catch (error: unknown) {
+      showToast(error instanceof Error ? error.message : "更新状态失败");
     }
   }
 
   async function deleteSubscription() {
-    setDeleteOpen(false);
+    if (deletingSubscription) return;
+    setDeletingSubscription(true);
     try {
       const res = await fetch(`/api/subscriptions/${subscriptionId}`, { method: "DELETE" });
-      if (!res.ok) throw new Error("删除失败");
+      if (!res.ok) throw new Error(await responseError(res, "移入回收站失败，请重试"));
+      setDeleteOpen(false);
       showToast("订阅服务已移至回收站");
       router.push("/subscriptions");
       router.refresh();
-    } catch (error: any) {
-      showToast(error.message || "删除失败");
+    } catch (error: unknown) {
+      showToast(error instanceof Error ? error.message : "移入回收站失败，请重试");
+    } finally {
+      setDeletingSubscription(false);
     }
   }
 
@@ -115,8 +137,8 @@ export function useSubscriptionDetailActions({ subscriptionId, statusLabels }: O
       }
       showToast("附件上传成功");
       router.refresh();
-    } catch (error: any) {
-      showToast(error.message || "上传失败");
+    } catch (error: unknown) {
+      showToast(error instanceof Error ? error.message : "上传失败");
     } finally {
       setUploading(false);
     }
@@ -134,20 +156,26 @@ export function useSubscriptionDetailActions({ subscriptionId, statusLabels }: O
       data.append("purpose", "cover");
       data.append("file", file);
       const res = await fetch("/api/upload", { method: "POST", body: data });
-      const result = await res.json();
-      if (res.ok) {
-        await fetch(`/api/assets/${subscriptionId}`, {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ action: "cover", coverImage: result.thumbnailPath ?? result.originalPath })
-        });
-        showToast("订阅图标已更新");
-        router.refresh();
-      } else {
-        showToast(result.error ?? "上传失败");
+      const result = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(typeof result?.error === "string" ? result.error : "上传失败");
       }
-    } catch (error: any) {
-      showToast(error.message || "上传失败");
+      const coverImage = result?.thumbnailPath ?? result?.originalPath;
+      if (!coverImage) {
+        throw new Error("上传成功但未返回图标路径，请刷新后重试");
+      }
+      const coverResponse = await fetch(`/api/assets/${subscriptionId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "cover", coverImage })
+      });
+      if (!coverResponse.ok) {
+        throw new Error(await responseError(coverResponse, "图标关联失败，请重试"));
+      }
+      showToast("订阅图标已更新");
+      router.refresh();
+    } catch (error: unknown) {
+      showToast(error instanceof Error ? error.message : "上传失败");
     } finally {
       setBusy(false);
     }
@@ -169,41 +197,72 @@ export function useSubscriptionDetailActions({ subscriptionId, statusLabels }: O
       data.append("purpose", "cover");
       data.append("url", nextUrl);
       const res = await fetch("/api/upload", { method: "POST", body: data });
-      const cover = await res.json();
-      if (res.ok && cover.thumbnailPath) {
-        await fetch(`/api/assets/${subscriptionId}`, {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ action: "cover", coverImage: cover.thumbnailPath })
-        });
-        setUrlDrawerOpen(false);
-        setCoverUrl("");
-        showToast("URL 图标已更新");
-        router.refresh();
-      } else {
-        setUrlError(cover.error ?? "无法从 URL 上传图标。");
+      const cover = await res.json().catch(() => null);
+      if (!res.ok) {
+        setUrlError(typeof cover?.error === "string" ? cover.error : "无法从 URL 上传图标。");
+        return;
       }
-    } catch (error: any) {
-      setUrlError(error.message || "无法从 URL 上传图标。");
+      const coverImage = cover?.thumbnailPath ?? cover?.originalPath;
+      if (!coverImage) {
+        setUrlError("上传成功但未返回图标路径，请刷新后重试。");
+        return;
+      }
+      const coverResponse = await fetch(`/api/assets/${subscriptionId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "cover", coverImage })
+      });
+      if (!coverResponse.ok) {
+        throw new Error(await responseError(coverResponse, "图标关联失败，请重试"));
+      }
+      setUrlDrawerOpen(false);
+      setCoverUrl("");
+      showToast("URL 图标已更新");
+      router.refresh();
+    } catch (error: unknown) {
+      setUrlError(error instanceof Error ? error.message : "无法从 URL 上传图标，请重试。");
     } finally {
       setBusy(false);
     }
   }
 
-  async function deleteBill(billId: string) {
-    if (!confirm("确认删除这条账单记录？")) return;
+  function requestDeleteBill(bill: SubscriptionBillDTO) {
+    if (!deletingBill) setBillDeleteTarget(bill);
+  }
+
+  function cancelDeleteBill() {
+    if (!deletingBill) setBillDeleteTarget(null);
+  }
+
+  async function confirmDeleteBill() {
+    const bill = billDeleteTarget;
+    if (!bill || deletingBill) return;
+    setDeletingBill(true);
     try {
-      const res = await fetch(`/api/subscriptions/${subscriptionId}/bills/${billId}`, { method: "DELETE" });
-      if (!res.ok) throw new Error("删除失败");
+      const res = await fetch(`/api/subscriptions/${subscriptionId}/bills/${bill.id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error(await responseError(res, "删除账单失败，请重试"));
       showToast("账单记录已删除");
+      setBillDeleteTarget(null);
       router.refresh();
-    } catch (error: any) {
-      showToast(error.message || "删除失败");
+    } catch (error: unknown) {
+      showToast(error instanceof Error ? error.message : "删除账单失败，请重试");
+    } finally {
+      setDeletingBill(false);
     }
   }
 
   function refresh() {
     router.refresh();
+  }
+
+  function setActiveTab(nextTab: SubscriptionDetailTab) {
+    setActiveTabState(nextTab);
+    if (typeof window === "undefined") return;
+    const nextHash = subscriptionTabHash(nextTab);
+    if (window.location.hash !== nextHash) {
+      window.history.pushState(null, "", `${window.location.pathname}${window.location.search}${nextHash}`);
+    }
+    window.requestAnimationFrame(() => document.getElementById(nextTab)?.scrollIntoView({ block: "start" }));
   }
 
   function openNewBillDrawer() {
@@ -240,6 +299,9 @@ export function useSubscriptionDetailActions({ subscriptionId, statusLabels }: O
     toast,
     deleteOpen,
     setDeleteOpen,
+    deletingSubscription,
+    billDeleteTarget,
+    deletingBill,
     urlDrawerOpen,
     setUrlDrawerOpen,
     coverUrl,
@@ -255,7 +317,9 @@ export function useSubscriptionDetailActions({ subscriptionId, statusLabels }: O
     uploadFile,
     uploadCover,
     uploadCoverFromUrl,
-    deleteBill,
+    requestDeleteBill,
+    cancelDeleteBill,
+    confirmDeleteBill,
     refresh,
     openNewBillDrawer,
     openEditBillDrawer,

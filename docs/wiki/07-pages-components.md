@@ -28,13 +28,13 @@
 
 ### `src/components/app-shell.tsx`
 
-- 渲染 `Sidebar`(品牌、10 条导航、`ThemeSwitcher`)和主区域。
+- 渲染侧栏品牌、展开 / 收起图标按钮、分组导航和主区域；外观控件位于设置页，不再放在侧栏底部。
 - 监听 `document.body.dataset.seesumSection` 与自定义事件 `seesum-section-change`,在 `pathname.startsWith("/assets/")` 且 section 为 `subscriptions` 时高亮"订阅服务"项。
 - 导航高亮规则: `activeSection` 优先,否则 `pathname` 匹配。
 
 ### `src/components/theme-switcher.tsx`
 
-- 暴露 4 个主题 + 暗色切换按钮,带 `data-theme-choice` / `data-mode-choice` 属性。
+- 在「设置 → 显示偏好」直接展示 4 个主题与明暗模式按钮，带 `data-theme-choice` / `data-mode-choice` 属性；点击立即生效，不再使用侧栏弹层。
 - 主题: `forest / soft-blue / cafe-beige / fresh-white`。
 - 模式: `light / dark`。
 
@@ -143,9 +143,10 @@
 
 ## 7.14 设置 `/settings`
 
-- 主题切换入口(`ThemeSwitcher`)。
-- 货币/取整开关(`CurrencySettings`,通过 `seesum_currency_rounding` Cookie)。
-- 数据导出(`Export` 按钮 → `GET /api/export`)。
+- `settings/layout.tsx` 提供左侧分组导航、右侧详情；窄屏改为顶部横向导航。
+- `/settings` 显示偏好：直接选择主题色、浅色 / 暗色 (`ThemeSwitcher`)，以及货币/取整开关 (`CurrencySettings`，通过 `seesum_currency_rounding` Cookie)。
+- `/settings/data` 数据与备份：导出 JSON → `GET /api/export`，并说明附件与恢复边界。
+- `/settings/game-integrations` 游戏数据源；`/settings/mcp` AI 与 MCP；`/settings/about` 关于 SeeSum。
 
 ## 7.15 通用组件
 

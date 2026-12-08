@@ -4,7 +4,8 @@ import type {
   GameDTO,
   GameExternalLinkDTO,
   GameOwnershipDTO,
-  GameWishDTO
+  GameWishDTO,
+  GameWishPriority
 } from "@/lib/games/types";
 
 /**
@@ -75,7 +76,8 @@ export type MapperWish = {
   id: string;
   gameId: string;
   desiredPlatform: string | null;
-  priority: "HIGH" | "MEDIUM" | "LOW";
+  // Prisma 中此列仍是 String；DTO 出口会把未知值收敛到 MEDIUM。
+  priority: string;
   targetPrice: number | null;
   targetCurrency: string | null;
   notes: string | null;
@@ -113,6 +115,10 @@ export type MapperGame = {
   updatedAt: DateLike;
 };
 
+function normalizeWishPriority(value: string): GameWishPriority {
+  return value === "HIGH" || value === "MEDIUM" || value === "LOW" ? value : "MEDIUM";
+}
+
 export function toGameAddOnDTO(row: MapperAddOn): GameAddOnDTO {
   return {
     id: row.id,
@@ -139,7 +145,7 @@ export function toGameWishDTO(row: MapperWish): GameWishDTO {
     id: row.id,
     gameId: row.gameId,
     desiredPlatform: row.desiredPlatform,
-    priority: row.priority,
+    priority: normalizeWishPriority(row.priority),
     targetPrice: row.targetPrice,
     targetCurrency: row.targetCurrency,
     notes: row.notes,

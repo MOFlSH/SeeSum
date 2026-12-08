@@ -63,6 +63,11 @@ export type Asset = {
   isSubscription: boolean;
   billingCycle?: string | null;
   nextRenewalDate?: string | null;
+  serviceExpiresAt?: string | null;
+  serviceExpirySource?: string | null;
+  renewalDateSource?: string | null;
+  renewalPrice?: number | null;
+  renewalMode?: string | null;
   autoRenew: boolean;
   targetType?: string | null;
   targetValue?: number | null;
@@ -87,6 +92,7 @@ export type Asset = {
   attachments: Attachment[];
   reminders: Reminder[];
   subscriptionBills?: SubscriptionBill[];
+  upcomingBills?: { billDate: string; amount: number; status: string }[];
 };
 
 export type MaintenanceRecord = {

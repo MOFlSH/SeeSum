@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/icon";
 import { currency, dateText } from "@/lib/format";
 import {
-  collectOverdueDismissKeys,
   countInsightItems,
+  dashboardInsightDismissKey,
   filterDismissedInsightGroups,
   groupDashboardInsightItems,
   isOverdueDashboardInsight,
@@ -15,6 +15,7 @@ import {
 
 const storageKey = "seesum-dashboard-overdue-acknowledged";
 const dashboardInsightLimit = 4;
+const undoWindowMs = 8000;
 
 function remainingDaysText(days: number) {
   if (days > 0) return `剩余 ${days} 天`;
@@ -44,10 +45,14 @@ type Props = {
 
 export function DashboardInsightsPanel({ items }: Props) {
   const [dismissedKeys, setDismissedKeys] = useState<Set<string>>(() => new Set());
+  const [undo, setUndo] = useState<{ key: string; title: string } | null>(null);
+  const undoTimer = useRef(0);
 
   useEffect(() => {
     setDismissedKeys(readDismissedKeys());
   }, []);
+
+  useEffect(() => () => window.clearTimeout(undoTimer.current), []);
 
   const allGroups = useMemo(() => groupDashboardInsightItems(items), [items]);
   const filteredGroups = useMemo(
@@ -61,13 +66,29 @@ export function DashboardInsightsPanel({ items }: Props) {
   const visibleGroups = useMemo(() => groupDashboardInsightItems(visibleItems), [visibleItems]);
   const hiddenCount = Math.max(0, countInsightItems(filteredGroups) - visibleItems.length);
 
-  function acknowledgeOverdueItems() {
+  function acknowledgeItem(item: DashboardInsightItem) {
+    const key = dashboardInsightDismissKey(item);
     const next = new Set(dismissedKeys);
-    for (const key of collectOverdueDismissKeys(allGroups)) {
-      next.add(key);
-    }
+    next.add(key);
     writeDismissedKeys(next);
     setDismissedKeys(next);
+    setUndo({ key, title: item.title });
+    window.clearTimeout(undoTimer.current);
+    undoTimer.current = window.setTimeout(() => setUndo(null), undoWindowMs);
+  }
+
+  function undoAcknowledge() {
+    if (!undo) return;
+    const next = new Set(dismissedKeys);
+    next.delete(undo.key);
+    writeDismissedKeys(next);
+    setDismissedKeys(next);
+    window.clearTimeout(undoTimer.current);
+    setUndo(null);
+  }
+
+  if (visibleGroups.length === 0) {
+    return <div className="insight-panel-empty">近 30 天没有需要处理的事项。</div>;
   }
 
   return (
@@ -76,32 +97,47 @@ export function DashboardInsightsPanel({ items }: Props) {
         <div className="insight-section" key={group.title}>
           <div className="insight-section-head">
             <div className="insight-title"><Icon name={group.icon} size="card" />{group.title}</div>
-            {group.items.some(isOverdueDashboardInsight) && (
-              <button className="btn soft btn-compact" type="button" onClick={acknowledgeOverdueItems}>
-                <Icon name="check" size="tag" />
-                已知悉
-              </button>
-            )}
           </div>
           <div className="insight-list">
             {group.items.map((item) => (
-              <Link className="insight-item" href={item.href} key={item.id}>
-                <span>
-                  <strong>{item.title}</strong>
-                  <span className="muted" style={{ display: "block" }}>
-                    {item.amount !== undefined ? `${currency(item.amount)} · ` : ""}
-                    {dateText(item.date)} · {remainingDaysText(item.daysRemaining)}
+              <div className="insight-item" key={item.id}>
+                <Link className="insight-item-link" href={item.href}>
+                  <span>
+                    <strong>{item.title}</strong>
+                    <span className="muted" style={{ display: "block" }}>
+                      {item.amount !== undefined ? `${currency(item.amount)} · ` : item.type.includes("续费") ? "金额待确认 · " : ""}
+                      {dateText(item.date)} · {remainingDaysText(item.daysRemaining)}
+                    </span>
                   </span>
-                </span>
-                <span className={`pill${item.daysRemaining < 0 ? " danger" : ""}`}>{item.type}</span>
-              </Link>
+                  <span className={`pill${item.daysRemaining < 0 ? " danger" : ""}`}>{item.type}</span>
+                </Link>
+                {isOverdueDashboardInsight(item) && (
+                  <button
+                    className="insight-ack-btn"
+                    type="button"
+                    aria-label={`已知悉「${item.title}」`}
+                    title="已知悉"
+                    onClick={() => acknowledgeItem(item)}
+                  >
+                    <Icon name="check" size="tag" />
+                  </button>
+                )}
+              </div>
             ))}
           </div>
         </div>
       ))}
       {hiddenCount > 0 && (
         <div className="insight-actions">
-          <div className="insight-more">还有 {hiddenCount} 条事项</div>
+          <Link className="insight-more" href="/reminders">
+            还有 {hiddenCount} 条事项<Icon name="arrow-right-s" size="tag" />
+          </Link>
+        </div>
+      )}
+      {undo && (
+        <div className="asset-toast" role="status">
+          已已知悉「{undo.title}」
+          <button className="insight-undo-btn" type="button" onClick={undoAcknowledge}>撤销</button>
         </div>
       )}
     </>

@@ -99,7 +99,7 @@ async function loadAssetRows(): Promise<AssetRows> {
 async function loadSubscriptionRows(): Promise<SubscriptionRows> {
   const [subscriptions, bills] = await Promise.all([
     prisma.asset.findMany({
-      where: { deletedAt: null, isSubscription: true },
+      where: { isSubscription: true },
       select: {
         id: true,
         name: true,
@@ -110,6 +110,9 @@ async function loadSubscriptionRows(): Promise<SubscriptionRows> {
         purchaseDate: true,
         nextRenewalDate: true,
         autoRenew: true,
+        serviceExpiresAt: true,
+        renewalMode: true,
+        renewalPrice: true,
         subscriptionSource: true,
         paymentMethod: true,
         usageFrequency: true,
@@ -117,6 +120,7 @@ async function loadSubscriptionRows(): Promise<SubscriptionRows> {
       },
     }),
     prisma.subscriptionBill.findMany({
+      where: { asset: { isSubscription: true } },
       select: {
         id: true,
         assetId: true,

@@ -11,6 +11,7 @@ import {
 } from "@/lib/format";
 import type { GameDTO, GameOwnershipDTO } from "@/lib/games/types";
 import { GameOwnershipActions, type OwnershipActionMode } from "@/components/games/game-ownership-actions";
+import { GameOwnershipDrawer } from "@/components/games/game-ownership-drawer";
 
 function canSell(ownership: GameOwnershipDTO) {
   return (
@@ -39,6 +40,7 @@ export function GameOwnershipCard({
 }) {
   const router = useRouter();
   const [action, setAction] = useState<OwnershipActionMode | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -72,6 +74,9 @@ export function GameOwnershipCard({
           </span>
         </div>
         <div className="game-ownership-card-head-actions">
+          <button className="btn small" type="button" onClick={() => setEditOpen(true)} aria-label={`编辑持有版本：${ownership.platform}`}>
+            <Icon name="edit-line" size="tag" />编辑
+          </button>
           {actionMode && (
             <button className="btn small" type="button" onClick={() => setAction(actionMode)}>
               <Icon name="exchange-line" size="tag" />
@@ -144,6 +149,14 @@ export function GameOwnershipCard({
           mode={action}
           onClose={() => setAction(null)}
           onToast={onToast}
+        />
+      )}
+      {editOpen && (
+        <GameOwnershipDrawer
+          game={game}
+          ownership={ownership}
+          onClose={() => setEditOpen(false)}
+          onSaved={(message) => { onToast(message); router.refresh(); }}
         />
       )}
     </div>
