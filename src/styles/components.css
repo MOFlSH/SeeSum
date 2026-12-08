@@ -216,3 +216,14 @@
   white-space: nowrap;
   border: 0;
 }
+
+.list-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-block: 16px;
+}
+
+.list-pagination [aria-disabled="true"] { opacity: 0.45; }

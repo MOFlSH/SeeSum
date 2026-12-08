@@ -154,3 +154,13 @@ test("每个 metric 都有 basis 与 unit", async () => {
     }
   }
 });
+
+test("仅趋势模式返回与完整报告相同的首页趋势，不生成未使用的指标和排行", async () => {
+  const full = await getStatisticsReport(filters(), { repository: fakeRepository([]), now: NOW });
+  const trends = await getStatisticsReport(filters(), { repository: fakeRepository([]), now: NOW, trendsOnly: true });
+  for (const [scope, key] of [["assets", "new-invested"], ["subscriptions", "actual-paid"], ["games", "cash-flow"]] as const) {
+    assert.deepEqual(trends.overview![scope].trends[key], full.overview![scope].trends[key]);
+    assert.deepEqual(trends.overview![scope].metrics, []);
+    assert.deepEqual(trends.overview![scope].rankings, []);
+  }
+});

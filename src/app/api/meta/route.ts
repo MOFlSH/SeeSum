@@ -5,7 +5,7 @@ export async function GET() {
   const [categories, tags, locations] = await Promise.all([
     prisma.category.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
     prisma.tag.findMany({ orderBy: [{ group: "asc" }, { sortOrder: "asc" }, { name: "asc" }] }),
-    prisma.location.findMany({ where: { isArchived: false }, include: { parent: true, assets: { where: { deletedAt: null } } }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] })
+    prisma.location.findMany({ where: { isArchived: false }, include: { parent: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] })
   ]);
   return NextResponse.json({ categories, tags, locations });
 }

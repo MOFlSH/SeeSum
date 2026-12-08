@@ -44,6 +44,10 @@ function getSubscriptionProgress(asset: Asset) {
 export function SubscriptionManager() {
   const [assets, setAssets] = useState<Asset[]>([]);
   const [overview, setOverview] = useState<{ metrics: Record<string, number>; quality: { code: string; count: number; message: string }[] } | null>(null);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
+  const listVersion = useRef(0);
+  const overviewVersion = useRef(0);
+  const [metaError, setMetaError] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [meta, setMeta] = useState<{ categories: Category[]; tags: Tag[]; locations: Location[] }>({ categories: [], tags: [], locations: [] });
@@ -56,7 +60,7 @@ export function SubscriptionManager() {
   const toastTimer = useRef(0);
   const contextMenu = useContextMenu();
 
-  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+  useEffect(() => () => { window.clearTimeout(toastTimer.current); listVersion.current++; overviewVersion.current++; }, []);
 
   function showToast(message: string, undo?: () => void) {
     setToast({ message, undo });
@@ -89,48 +93,75 @@ export function SubscriptionManager() {
     return () => window.clearTimeout(timer);
   }, [filters.search]);
 
-  async function load(signal?: AbortSignal) {
+  async function loadAssets(signal?: AbortSignal) {
+    const version = ++listVersion.current;
     setLoadError(null);
     try {
       const query = new URLSearchParams({ subscription: "true", search: debouncedSearch, tagId: filters.tagId });
-      const [assetRes, overviewRes] = await Promise.all([
-        fetch(`/api/assets?${query}`, { signal }), fetch("/api/subscriptions/summary", { signal })
-      ]);
-      if (!assetRes.ok || !overviewRes.ok) throw new Error("订阅数据加载失败");
-      const [nextAssets, nextOverview] = await Promise.all([assetRes.json(), overviewRes.json()]);
-      if (signal?.aborted) return;
+      const res = await fetch(`/api/assets?${query}`, { signal });
+      if (!res.ok) throw new Error("订阅列表加载失败");
+      const nextAssets = await res.json();
+      if (!Array.isArray(nextAssets)) throw new Error("订阅列表格式无效");
+      if (signal?.aborted || version !== listVersion.current) return;
       setAssets(nextAssets);
-      setOverview(nextOverview);
-      setLoading(false);
     } catch (error) {
-      if (isAbortError(error, signal)) return;
-      setLoadError("订阅数据暂时无法加载，请重试。");
-      setLoading(false);
+      if (isAbortError(error, signal) || version !== listVersion.current) return;
+      setLoadError("订阅列表暂时无法加载，请重试。");
+    } finally { if (!signal?.aborted && version === listVersion.current) setLoading(false); }
+  }
+
+  async function loadOverview(signal?: AbortSignal) {
+    const version = ++overviewVersion.current;
+    setOverviewError(null);
+    try {
+      const res = await fetch("/api/subscriptions/summary", { signal });
+      if (!res.ok) throw new Error("订阅汇总加载失败");
+      const next = await res.json();
+      if (!next.metrics || !Array.isArray(next.quality)) throw new Error("订阅汇总格式无效");
+      if (!signal?.aborted && version === overviewVersion.current) setOverview(next);
+    } catch (error) {
+      if (isAbortError(error, signal) || version !== overviewVersion.current) return;
+      setOverview(null);
+      setOverviewError("订阅汇总暂时无法更新，请重试。");
     }
   }
 
+  const listLoader = useRef(loadAssets);
+  const overviewLoader = useRef(loadOverview);
+  listLoader.current = loadAssets;
+  overviewLoader.current = loadOverview;
+  async function refresh() { await Promise.all([listLoader.current(), overviewLoader.current()]); }
+
   async function loadMeta() {
-    const metaRes = await fetch("/api/meta");
-    setMeta(await metaRes.json());
+    setMetaError(false);
+    try {
+      const metaRes = await fetch("/api/meta");
+      if (!metaRes.ok) throw new Error("元数据加载失败");
+      setMeta(await metaRes.json());
+    } catch { setMetaError(true); }
   }
 
   useEffect(() => { loadMeta(); }, []);
 
   useEffect(() => {
     const controller = new AbortController();
-    load(controller.signal);
+    void loadAssets(controller.signal);
     return () => {
-      abortRequest(controller);
+      abortRequest(controller); listVersion.current++;
     };
   }, [debouncedSearch, filters.tagId]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadOverview(controller.signal);
+    return () => { abortRequest(controller); overviewVersion.current++; };
+  }, []);
 
   // Dynamic statistics calculations
   const stats = useMemo(() => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    let monthlySpend = 0;
-    let annualSpend = 0;
     let activeCount = 0;
     let upcomingCount = 0;
     let autoRenewCount = 0;
@@ -140,9 +171,6 @@ export function SubscriptionManager() {
       if (isRecurringSubscriptionActive(asset)) {
         if (asset.billingCycle !== "ONE_TIME") {
           activeCount++;
-          const estimatedCosts = estimateSubscriptionCosts(asset);
-          monthlySpend += estimatedCosts.monthly ?? 0;
-          annualSpend += estimatedCosts.annual ?? 0;
 
           if (hasRenewalPlan(asset) && renewalModeOf(asset) === "auto") {
             autoRenewCount++;
@@ -166,8 +194,8 @@ export function SubscriptionManager() {
     });
 
     return {
-      monthlySpend: overview?.metrics["monthly-estimate"] ?? monthlySpend,
-      annualSpend: overview?.metrics["annual-estimate"] ?? annualSpend,
+      monthlySpend: overview?.metrics["monthly-estimate"] ?? null,
+      annualSpend: overview?.metrics["annual-estimate"] ?? null,
       activeCount,
       upcomingCount,
       autoRenewCount,
@@ -235,10 +263,10 @@ export function SubscriptionManager() {
         const result = await response.json().catch(() => null);
         throw new Error(result?.error ?? "状态更新失败，请重试");
       }
-      await load();
+      await refresh();
       showToast(`「${asset.name}」已${newStatus === "ACTIVE" ? "恢复订阅" : "停用"}`);
     } catch (error) {
-      await load();
+      await refresh();
       showToast(error instanceof Error ? error.message : "状态更新失败，请重试");
     }
   }
@@ -257,12 +285,12 @@ export function SubscriptionManager() {
         const result = await response.json().catch(() => null);
         throw new Error(result?.error ?? "操作失败，请重试");
       }
-      await load();
+      await refresh();
       if (action === "trash") {
         showToast(`「${asset.name}」已移至回收站`, () => { void patchAsset(asset, "restore"); });
       }
     } catch (error) {
-      await load();
+      await refresh();
       showToast(error instanceof Error ? error.message : "操作失败，请重试");
     }
   }
@@ -284,7 +312,7 @@ export function SubscriptionManager() {
         <div className="overview-bar-main">
           <div className="overview-bar-main-stat">
             <span className="overview-bar-label">当前服务月均折算</span>
-            <strong className="overview-bar-number">{currency(stats.monthlySpend)}<span className="overview-bar-unit"> / 月</span></strong>
+            <strong className="overview-bar-number">{overview ? currency(stats.monthlySpend) : "—"}<span className="overview-bar-unit"> / 月</span></strong>
           </div>
           <div className="overview-bar-secondary">
             <div className="overview-bar-stat-item">
@@ -301,7 +329,7 @@ export function SubscriptionManager() {
             </div>
           </div>
         </div>
-        <p className="subscription-accounting-note">全部订阅 · 年化折算 {currency(stats.annualSpend)}，不代表未来扣费。{overview?.quality.find(q => q.code === "no-paid-bill")?.message}</p>
+        <p className="subscription-accounting-note">全部订阅 · 年化折算 {overview ? currency(stats.annualSpend) : "—"}，不代表未来扣费。{overview?.quality.find(q => q.code === "no-paid-bill")?.message}</p>
         <div className="overview-bar-status" role="group" aria-label="订阅状态筛选">
           {([
             { key: "status", value: "ACTIVE", label: "活跃订阅", count: stats.activeCount, dot: "active" },
@@ -327,7 +355,9 @@ export function SubscriptionManager() {
         </div>
       </div>
 
-      {loadError && <div className="form-error-banner" role="alert"><span>{loadError}</span><button className="btn secondary" type="button" onClick={() => load()}>重试</button></div>}
+      {overviewError && <div className="form-error-banner" role="alert"><span>{overviewError}</span><button className="btn secondary" type="button" onClick={() => void loadOverview()}>重试汇总</button></div>}
+      {metaError && <div className="form-error-banner" role="alert"><span>分类、标签和位置暂时无法加载。</span><button className="btn secondary" type="button" onClick={() => void loadMeta()}>重试</button></div>}
+      {loadError && <div className="form-error-banner" role="alert"><span>{loadError}</span><button className="btn secondary" type="button" onClick={() => void loadAssets()}>重试</button></div>}
       {/* Capsule Filter Toolbar */}
       <div className="toolbar">
         <input
@@ -672,7 +702,7 @@ export function SubscriptionManager() {
           ))}
         </div>
       )}
-      {!loading && filteredAssets.length === 0 && (
+      {!loading && !loadError && filteredAssets.length === 0 && (
         <div className="card list-empty-state">
           <span className="list-empty-icon"><Icon name="repeat-2" size={24} /></span>
           <div className="list-empty-copy">
@@ -698,7 +728,7 @@ export function SubscriptionManager() {
           asset={editing}
           meta={meta}
           onClose={() => setOpen(false)}
-          onSaved={() => { setOpen(false); load(); }}
+          onSaved={() => { setOpen(false); void refresh(); }}
         />
       )}
       {toast && (

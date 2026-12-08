@@ -65,6 +65,7 @@ async function loadAssetRows(): Promise<AssetRows> {
       },
     }),
     prisma.addOn.findMany({
+      where: { asset: { deletedAt: null, isSubscription: false } },
       select: {
         id: true,
         assetId: true,
@@ -75,6 +76,7 @@ async function loadAssetRows(): Promise<AssetRows> {
       },
     }),
     prisma.maintenanceRecord.findMany({
+      where: { asset: { deletedAt: null, isSubscription: false } },
       select: {
         id: true,
         assetId: true,
@@ -99,7 +101,7 @@ async function loadAssetRows(): Promise<AssetRows> {
 async function loadSubscriptionRows(): Promise<SubscriptionRows> {
   const [subscriptions, bills] = await Promise.all([
     prisma.asset.findMany({
-      where: { isSubscription: true },
+      where: { isSubscription: true, deletedAt: null },
       select: {
         id: true,
         name: true,
@@ -120,7 +122,7 @@ async function loadSubscriptionRows(): Promise<SubscriptionRows> {
       },
     }),
     prisma.subscriptionBill.findMany({
-      where: { asset: { isSubscription: true } },
+      where: { asset: { isSubscription: true, deletedAt: null } },
       select: {
         id: true,
         assetId: true,
@@ -212,9 +214,9 @@ async function loadGameRows(): Promise<GameRows> {
 async function earliestEventDate(): Promise<Date | null> {
   const [assetMin, addOnMin, maintenanceMin, subBillMin, ownershipMin, ownershipSoldMin, gameAddOnMin] = await Promise.all([
     prisma.asset.aggregate({ where: { deletedAt: null }, _min: { purchaseDate: true } }),
-    prisma.addOn.aggregate({ _min: { purchaseDate: true } }),
-    prisma.maintenanceRecord.aggregate({ _min: { date: true } }),
-    prisma.subscriptionBill.aggregate({ _min: { billDate: true } }),
+    prisma.addOn.aggregate({ where: { asset: { deletedAt: null, isSubscription: false } }, _min: { purchaseDate: true } }),
+    prisma.maintenanceRecord.aggregate({ where: { asset: { deletedAt: null, isSubscription: false } }, _min: { date: true } }),
+    prisma.subscriptionBill.aggregate({ where: { asset: { deletedAt: null, isSubscription: true } }, _min: { billDate: true } }),
     prisma.gameOwnership.aggregate({ where: { deletedAt: null, game: { deletedAt: null } }, _min: { purchaseDate: true } }),
     prisma.gameOwnership.aggregate({ where: { deletedAt: null, game: { deletedAt: null } }, _min: { soldDate: true } }),
     prisma.gameAddOn.aggregate({ where: { deletedAt: null, ownership: { deletedAt: null, game: { deletedAt: null } } }, _min: { purchaseDate: true } }),
@@ -239,3 +241,17 @@ export const prismaStatisticsRepository: StatisticsRepository = {
   loadGameRows,
   earliestEventDate,
 };
+
+/** 缓存仅存活于当前请求，跨范围计算复用同一批行，写入后下一请求立即可见。 */
+export function createRequestStatisticsRepository(source: StatisticsRepository): StatisticsRepository {
+  let assets: ReturnType<StatisticsRepository["loadAssetRows"]> | undefined;
+  let subscriptions: ReturnType<StatisticsRepository["loadSubscriptionRows"]> | undefined;
+  let games: ReturnType<StatisticsRepository["loadGameRows"]> | undefined;
+  let earliest: ReturnType<StatisticsRepository["earliestEventDate"]> | undefined;
+  return {
+    loadAssetRows: () => assets ??= source.loadAssetRows(),
+    loadSubscriptionRows: () => subscriptions ??= source.loadSubscriptionRows(),
+    loadGameRows: () => games ??= source.loadGameRows(),
+    earliestEventDate: () => earliest ??= source.earliestEventDate(),
+  };
+}

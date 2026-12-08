@@ -11,7 +11,7 @@ export default async function InsightsPage({
 }) {
   const params = await searchParams;
   const now = new Date();
-  const earliest = await prismaStatisticsRepository.earliestEventDate();
+  const earliest = params.preset === "all" ? await prismaStatisticsRepository.earliestEventDate() : null;
   const parsed = parseStatisticsFilters(params, now, earliest);
 
   // 自定义范围校验失败时回落「近 30 天」

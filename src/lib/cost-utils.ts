@@ -1,3 +1,6 @@
+/** 列表使用数据库汇总，详情继续使用完整记录。 */
+export type AssetCostTotals = { addOnsIncluded: number; maintenanceIncluded: number };
+
 export type IncludeInCostInput = {
   includeInCost?: boolean | null;
   included?: boolean | null;
@@ -17,16 +20,18 @@ export function syncAddOnIncludeFlags(includeInCost: boolean) {
 
 export function totalInvestedCost(input: {
   price: number;
+  costTotals?: AssetCostTotals;
   addOns?: { amount: number; includeInCost: boolean }[];
   maintenanceRecords?: { cost: number; includeInCost: boolean }[];
 }) {
   const addOnCost = (input.addOns ?? []).filter((item) => item.includeInCost).reduce((sum, item) => sum + item.amount, 0);
   const maintenanceCost = (input.maintenanceRecords ?? []).filter((item) => item.includeInCost).reduce((sum, item) => sum + item.cost, 0);
-  return input.price + addOnCost + maintenanceCost;
+  return input.price + (input.costTotals?.addOnsIncluded ?? addOnCost) + (input.costTotals?.maintenanceIncluded ?? maintenanceCost);
 }
 
 export type AssetCostBreakdownInput = {
   price: number;
+  costTotals?: AssetCostTotals;
   status: string;
   soldPrice?: number | null;
   addOns?: { amount: number; includeInCost: boolean }[];
@@ -51,16 +56,17 @@ export type AssetCostBreakdown = {
 export function assetCostBreakdown(input: AssetCostBreakdownInput): AssetCostBreakdown {
   const addOns = input.addOns ?? [];
   const maintenanceRecords = input.maintenanceRecords ?? [];
-  const addOnsIncluded = addOns
+  const addOnsIncluded = input.costTotals?.addOnsIncluded ?? addOns
     .filter((item) => item.includeInCost)
     .reduce((sum, item) => sum + item.amount, 0);
   const addOnsTotal = addOns.reduce((sum, item) => sum + item.amount, 0);
-  const maintenanceIncluded = maintenanceRecords
+  const maintenanceIncluded = input.costTotals?.maintenanceIncluded ?? maintenanceRecords
     .filter((item) => item.includeInCost)
     .reduce((sum, item) => sum + item.cost, 0);
   const maintenanceTotal = maintenanceRecords.reduce((sum, item) => sum + item.cost, 0);
   const totalInvested = totalInvestedCost({
     price: input.price,
+    costTotals: input.costTotals,
     addOns,
     maintenanceRecords
   });

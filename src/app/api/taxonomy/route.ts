@@ -1,21 +1,10 @@
+import { getTaxonomyOverview } from "@/lib/taxonomy-service";
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 
 const DEFAULT_CATEGORY_COLOR = "#6f8a72";
 const DEFAULT_TAG_COLOR = "#d8eadf";
-
-type CostAsset = {
-  price: number;
-  addOns: { amount: number; includeInCost: boolean }[];
-  maintenanceRecords: { cost: number; includeInCost: boolean }[];
-};
-
-function totalCost(asset: CostAsset) {
-  const addOnCost = asset.addOns.filter((item) => item.includeInCost).reduce((sum, item) => sum + item.amount, 0);
-  const maintenanceCost = asset.maintenanceRecords.filter((item) => item.includeInCost).reduce((sum, item) => sum + item.cost, 0);
-  return asset.price + addOnCost + maintenanceCost;
-}
 
 function text(value: unknown) {
   return typeof value === "string" ? value.trim() : "";
@@ -43,54 +32,7 @@ async function uniqueSlug(name: string, currentId?: string) {
 }
 
 export async function GET() {
-  const [categories, tags, uncategorizedAssets] = await Promise.all([
-    prisma.category.findMany({
-      include: {
-        assets: {
-          where: { deletedAt: null },
-          select: {
-            price: true,
-            addOns: { select: { amount: true, includeInCost: true } },
-            maintenanceRecords: { select: { cost: true, includeInCost: true } }
-          }
-        }
-      },
-      orderBy: [{ sortOrder: "asc" }, { name: "asc" }]
-    }),
-    prisma.tag.findMany({
-      include: {
-        assets: {
-          where: { asset: { deletedAt: null } },
-          select: { assetId: true }
-        }
-      },
-      orderBy: [{ group: "asc" }, { sortOrder: "asc" }, { name: "asc" }]
-    }),
-    prisma.asset.count({ where: { deletedAt: null, categoryId: null } })
-  ]);
-
-  const categoryItems = categories.map((category) => ({
-    ...category,
-    assetCount: category.assets.length,
-    totalCost: category.assets.reduce((sum, asset) => sum + totalCost(asset), 0),
-    assets: undefined
-  }));
-  const tagItems = tags.map((tag) => ({
-    ...tag,
-    assetCount: tag.assets.length,
-    assets: undefined
-  }));
-
-  return NextResponse.json({
-    categories: categoryItems,
-    tags: tagItems,
-    summary: {
-      categoryCount: categories.length,
-      tagCount: tags.length,
-      uncategorizedAssetCount: uncategorizedAssets,
-      disabledCategoryCount: categories.filter((item) => !item.isEnabled).length
-    }
-  });
+  return NextResponse.json(await getTaxonomyOverview());
 }
 
 export async function POST(request: Request) {

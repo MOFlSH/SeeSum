@@ -14,6 +14,7 @@ import { buildSubscriptionStatistics } from "./subscription-statistics";
 import type { DomainStatistics, StatisticsFilters, StatisticsReport } from "./types";
 
 type ServiceDeps = {
+  trendsOnly?: boolean;
   repository?: StatisticsRepository;
   now?: Date;
 };
@@ -78,15 +79,15 @@ export async function getStatisticsReport(
     const [assets, subscriptions, games] = await Promise.all([
       safe(async () => {
         const rows = await repository.loadAssetRows();
-        return resolveAssetNames(buildAssetStatistics({ ...rows, filters, buckets, now }), rows);
+        return resolveAssetNames(buildAssetStatistics({ ...rows, filters, buckets, now, trendsOnly: deps.trendsOnly }), rows);
       }),
       safe(async () => {
         const rows = await repository.loadSubscriptionRows();
-        return buildSubscriptionStatistics({ ...rows, filters, buckets, now });
+        return buildSubscriptionStatistics({ ...rows, filters, buckets, now, trendsOnly: deps.trendsOnly });
       }),
       safe(async () => {
         const rows = await repository.loadGameRows();
-        return buildGameStatistics({ ...rows, filters, buckets, now });
+        return buildGameStatistics({ ...rows, filters, buckets, now, trendsOnly: deps.trendsOnly });
       }),
     ]);
     return { meta, overview: { assets, subscriptions, games } };
@@ -96,17 +97,17 @@ export async function getStatisticsReport(
   if (filters.scope === "assets") {
     domain = await safe(async () => {
       const rows = await repository.loadAssetRows();
-      return resolveAssetNames(buildAssetStatistics({ ...rows, filters, buckets, now }), rows);
+      return resolveAssetNames(buildAssetStatistics({ ...rows, filters, buckets, now, trendsOnly: deps.trendsOnly }), rows);
     });
   } else if (filters.scope === "subscriptions") {
     domain = await safe(async () => {
       const rows = await repository.loadSubscriptionRows();
-      return buildSubscriptionStatistics({ ...rows, filters, buckets, now });
+      return buildSubscriptionStatistics({ ...rows, filters, buckets, now, trendsOnly: deps.trendsOnly });
     });
   } else {
     domain = await safe(async () => {
       const rows = await repository.loadGameRows();
-      return buildGameStatistics({ ...rows, filters, buckets, now });
+      return buildGameStatistics({ ...rows, filters, buckets, now, trendsOnly: deps.trendsOnly });
     });
   }
 

@@ -1452,10 +1452,15 @@ html[data-mode="dark"] .subscription-stat-mini-card.upcoming-sub {
 }
 
 .timeline-toolbar-actions {
+  grid-column: span 2;
   display: flex;
   gap: 8px;
   align-items: center;
   justify-content: flex-end;
+}
+
+.timeline-toolbar-actions .btn {
+  white-space: nowrap;
 }
 
 .timeline-list {
@@ -4395,6 +4400,7 @@ input[type="checkbox"].danger:checked {
   }
 
   .timeline-toolbar-actions {
+    grid-column: auto;
     justify-content: stretch;
   }
 

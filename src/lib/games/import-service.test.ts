@@ -261,3 +261,23 @@ test("import: weak duplicate without a decision never writes", async () => {
   assert.equal(await prisma.game.count(), 1);
   assert.equal(await prisma.gameOwnership.count(), 0);
 });
+
+test("批量预览只读取一次匹配字段，分类结果与逐项分类一致", async () => {
+  const game = await prisma.game.create({ data: {
+    title: "Batch Existing", developer: "Studio", releaseDate: new Date("2025-01-01"),
+    externalLinks: { create: { source: "steam", externalId: "batch-1" } },
+    ownerships: { create: { platform: "Steam", mediaFormat: "DIGITAL", acquisitionType: "PURCHASED" } },
+  } });
+  const snapshots: ImportCandidateSnapshot[] = [
+    { source: "steam", externalId: "batch-1", title: game.title, platformHint: "Steam" },
+    { source: "steam", externalId: "batch-1", title: game.title, platformHint: "Switch" },
+    { source: "steam", externalId: "batch-2", title: game.title, developer: "Studio" },
+    { source: "steam", externalId: "batch-3", title: "Completely New" },
+  ];
+  let reads = 0;
+  const counted = prisma.$extends({ query: { game: { async findMany({ args, query }) { reads++; return query(args); } } } });
+  const batchService = createGameImportService(counted as unknown as Parameters<typeof createGameImportService>[0]);
+  const result = await batchService.classifyMany(snapshots);
+  assert.equal(reads, 1);
+  assert.deepEqual(result, await Promise.all(snapshots.map(snapshot => service.classify(snapshot))));
+});

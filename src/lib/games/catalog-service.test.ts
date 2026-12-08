@@ -412,3 +412,29 @@ test("update rejects unknown game with GAME_NOT_FOUND", async () => {
     (error) => (error as { code: string }).code === "GAME_NOT_FOUND"
   );
 });
+
+test("超过 500 款游戏仍完整排序并分页，摘要不随页码变化", async () => {
+  const count = 501;
+  await prisma.game.createMany({ data: Array.from({ length: count }, (_, i) => ({
+    id: `large-${i}`, title: `Game ${String(i).padStart(3, "0")}`,
+    updatedAt: new Date(i === 0 ? "2020-01-01" : "2026-01-01"),
+  })) });
+  await prisma.gameOwnership.createMany({ data: Array.from({ length: count }, (_, i) => ({
+    id: `owned-${i}`, gameId: `large-${i}`, platform: "Steam", mediaFormat: "DIGITAL" as const,
+    acquisitionType: "PURCHASED" as const, paidAmountCny: i === 0 ? 5000 : 1,
+    purchaseDate: new Date("2026-01-01"),
+  })) });
+  const filters = { view: "library" as const, sort: "total_invested" as const };
+  const first = await service.listPage(filters, { page: 1, pageSize: 48 });
+  const second = await service.listPage(filters, { page: 2, pageSize: 48 });
+  const last = await service.listPage(filters, { page: 11, pageSize: 48 });
+  assert.equal(first.total, count);
+  assert.equal(first.items[0].id, "large-0");
+  assert.equal(first.items.length, 48);
+  assert.equal(last.items.length, 21);
+  assert.equal(first.summary.currentCollection, count);
+  assert.equal(first.summary.currentInvested, 5500);
+  assert.deepEqual(first.summary, second.summary);
+  assert.deepEqual(first.summary, last.summary);
+  assert.equal((await service.list(filters)).length, count);
+});

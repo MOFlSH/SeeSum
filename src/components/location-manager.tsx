@@ -1,5 +1,6 @@
 "use client";
 
+import { ListPagination } from "@/components/list-pagination";
 import { SlidingPills } from "@/components/sliding-pills";
 import Link from "next/link";
 import type { CSSProperties, FormEvent } from "react";
@@ -11,28 +12,8 @@ import { taxonomyIcon } from "@/lib/category-icons";
 import { buildLocationTree, flattenLocationTree, locationFullPath } from "@/lib/locations";
 import { currency, statusLabel } from "@/lib/format";
 import type { Location } from "@/lib/types";
-
-type LocationAsset = {
-  id: string;
-  name: string;
-  assetCode: string;
-  status: "ACTIVE" | "RETIRED" | "SOLD" | "LOST";
-  price: number;
-  coverImage?: string | null;
-  locationId?: string | null;
-  category?: { name: string } | null;
-};
-
-type LocationData = {
-  locations: Array<Location & { totalAssets?: LocationAsset[] }>;
-  unsetAssets: LocationAsset[];
-  summary: {
-    locationCount: number;
-    usedLocationCount: number;
-    unsetAssetCount: number;
-    locatedAssetValue: number;
-  };
-};
+import type { LocationAsset, LocationAssetPage, LocationOverview } from "@/lib/location-types";
+import { abortRequest, isAbortError } from "@/lib/request-abort";
 
 type LocationDraft = {
   id?: string;
@@ -43,9 +24,8 @@ type LocationDraft = {
   description: string;
 };
 
-const emptyData: LocationData = {
+const emptyData: LocationOverview = {
   locations: [],
-  unsetAssets: [],
   summary: { locationCount: 0, usedLocationCount: 0, unsetAssetCount: 0, locatedAssetValue: 0 }
 };
 
@@ -85,31 +65,94 @@ function draftFromLocation(location: Location): LocationDraft {
 }
 
 export function LocationManager() {
-  const [data, setData] = useState<LocationData>(emptyData);
+  const [data, setData] = useState<LocationOverview>(emptyData);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [assetsError, setAssetsError] = useState("");
+  const [assetsLoading, setAssetsLoading] = useState(true);
+  const [assetPage, setAssetPage] = useState<LocationAssetPage>({ assets: [], total: 0, page: 1, pageSize: 48 });
+  const [page, setPage] = useState(1);
+  const [reloadToken, setReloadToken] = useState(0);
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [matchedLocationIds, setMatchedLocationIds] = useState<string[]>([]);
+  const [searchError, setSearchError] = useState("");
+  const [moveAllLocation, setMoveAllLocation] = useState<Location | null>(null);
   const [search, setSearch] = useState("");
-  const [selectedId, setSelectedId] = useState<string>("unset");
+  const [selectedId, updateSelectedId] = useState<string>("unset");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [form, setForm] = useState<LocationDraft | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Location | null>(null);
   const [moveAssets, setMoveAssets] = useState<LocationAsset[]>([]);
   const [moveToLocationId, setMoveToLocationId] = useState("");
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
-  const [assetScope, setAssetScope] = useState<"direct" | "descendants">("direct");
+  const [assetScope, updateAssetScope] = useState<"direct" | "descendants">("direct");
+  function setSelectedId(id: string) { setPage(1); updateSelectedId(id); }
+  function setAssetScope(scope: "direct" | "descendants") { setPage(1); updateAssetScope(scope); }
   const [onlyWithAssets, setOnlyWithAssets] = useState(false);
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function load() {
-    setLoading(true);
-    const res = await fetch("/api/locations");
-    const nextData = await res.json();
-    setData(nextData);
-    setExpanded(new Set(nextData.locations.filter((item: Location) => item.parentId === null || item.parentId === undefined).map((item: Location) => item.id)));
-    setLoading(false);
-  }
+  function load() { setReloadToken(token => token + 1); }
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true); setLoadError("");
+    async function fetchOverview() {
+      try {
+        const res = await fetch("/api/locations", { signal: controller.signal });
+        if (!res.ok) throw new Error("位置数据加载失败");
+        const next: LocationOverview = await res.json();
+        if (controller.signal.aborted) return;
+        setData(next);
+        setExpanded(current => current.size ? current : new Set(next.locations.filter(item => !item.parentId).map(item => item.id)));
+      } catch (error) {
+        if (!isAbortError(error, controller.signal)) setLoadError("位置统计暂时无法加载，请重试。");
+      } finally { if (!controller.signal.aborted) setLoading(false); }
+    }
+    void fetchOverview();
+    return () => abortRequest(controller);
+  }, [reloadToken]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setAssetsLoading(true); setAssetsError(""); setSelectedAssetIds([]);
+    setAssetPage(current => ({ ...current, assets: [] }));
+    async function fetchAssets() {
+      try {
+        const params = new URLSearchParams({ locationId: selectedId, scope: assetScope, page: String(page), pageSize: "48" });
+        const res = await fetch(`/api/locations?${params}`, { signal: controller.signal });
+        if (!res.ok) throw new Error("位置资产加载失败");
+        const next: LocationAssetPage = await res.json();
+        if (controller.signal.aborted) return;
+        setAssetPage(next); setPage(next.page);
+      } catch (error) {
+        if (!isAbortError(error, controller.signal)) setAssetsError("资产列表暂时无法加载，请重试。");
+      } finally { if (!controller.signal.aborted) setAssetsLoading(false); }
+    }
+    void fetchAssets();
+    return () => abortRequest(controller);
+  }, [selectedId, assetScope, page, reloadToken]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 220);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setSearchError("");
+    if (!debouncedSearch) { setMatchedLocationIds([]); return; }
+    async function findMatches() {
+      try {
+        const res = await fetch(`/api/locations?search=${encodeURIComponent(debouncedSearch)}`, { signal: controller.signal });
+        if (!res.ok) throw new Error("搜索失败");
+        const result: { matchedLocationIds: string[] } = await res.json();
+        if (!controller.signal.aborted) setMatchedLocationIds(result.matchedLocationIds);
+      } catch (error) { if (!isAbortError(error, controller.signal)) setSearchError("资产搜索暂时不可用，请重试。"); }
+    }
+    void findMatches();
+    return () => abortRequest(controller);
+  }, [debouncedSearch, reloadToken]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -125,8 +168,7 @@ export function LocationManager() {
   const tree = useMemo(() => buildLocationTree(data.locations), [data.locations]);
   const flatLocations = useMemo(() => flattenLocationTree(tree.roots), [tree.roots]);
   const selectedLocation = selectedId === "unset" ? null : data.locations.find((item) => item.id === selectedId) ?? null;
-  const selectedNode = selectedLocation ? tree.nodes.get(selectedLocation.id) : null;
-  const selectedAssets = selectedId === "unset" ? data.unsetAssets : (assetScope === "descendants" ? (selectedLocation?.totalAssets ?? []) : (selectedLocation?.assets ?? [])) as LocationAsset[];
+  const selectedAssets = assetPage.assets;
   const childLocations = selectedLocation ? data.locations.filter((item) => item.parentId === selectedLocation.id) : [];
   const selectedAncestors = useMemo(() => {
     if (!selectedLocation) return [];
@@ -138,20 +180,22 @@ export function LocationManager() {
     }
     return items;
   }, [data.locations, selectedLocation]);
-  const filteredRoots = useMemo(() => {
-    const keyword = search.trim().toLowerCase();
-    return tree.roots.filter((root) => {
-      if (onlyWithAssets && (root.totalAssetCount ?? 0) === 0) return false;
-      if (!keyword) return true;
-      const rootMatches = `${root.name}${root.description ?? ""}${root.fullPath}${(root.assets ?? []).map((asset) => asset.name).join("")}`.toLowerCase().includes(keyword);
-      const childMatches = flatLocations.some((item) => {
-        if (item.id === root.id) return false;
-        if (!item.fullPath.startsWith(root.fullPath)) return false;
-        return `${item.name}${item.description ?? ""}${item.fullPath}${(item.assets ?? []).map((asset) => asset.name).join("")}`.toLowerCase().includes(keyword);
-      });
-      return rootMatches || childMatches;
-    });
-  }, [data.locations, flatLocations, onlyWithAssets, search, tree.roots]);
+  const matchingNodes = useMemo(() => {
+    const keyword = debouncedSearch.toLowerCase();
+    const ids = new Set(matchedLocationIds);
+    if (keyword) {
+      for (const node of flatLocations) {
+        if (`${node.name}${node.description ?? ""}${node.fullPath}`.toLowerCase().includes(keyword)) ids.add(node.id);
+      }
+      for (let i = flatLocations.length - 1; i >= 0; i--) {
+        const node = flatLocations[i];
+        if (ids.has(node.id) && node.parentId) ids.add(node.parentId);
+      }
+    }
+    return ids;
+  }, [flatLocations, debouncedSearch, matchedLocationIds]);
+  const filteredRoots = tree.roots.filter(root => (!onlyWithAssets || (root.totalAssetCount ?? 0) > 0) &&
+    (!debouncedSearch || matchingNodes.has(root.id)));
 
   useEffect(() => {
     setSelectedAssetIds([]);
@@ -163,49 +207,44 @@ export function LocationManager() {
     event.preventDefault();
     if (!form) return;
     setBusy(true);
-    const res = await fetch("/api/locations", {
-      method: form.id ? "PUT" : "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(form)
-    });
-    setBusy(false);
-    if (!res.ok) return notice((await res.json()).error ?? "保存位置失败");
-    setForm(null);
-    await load();
-    notice(form.id ? "位置已更新" : "位置已新增");
+    try {
+      const res = await fetch("/api/locations", {
+        method: form.id ? "PUT" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(form)
+      });
+      if (!res.ok) throw new Error((await res.json()).error ?? "保存位置失败");
+      setForm(null); load(); notice(form.id ? "位置已更新" : "位置已新增");
+    } catch (error) { notice(error instanceof Error ? error.message : "保存位置失败，请重试"); }
+    finally { setBusy(false); }
   }
 
   async function deleteLocation(clearAssets = false) {
     if (!deleteTarget) return;
     setBusy(true);
-    const res = await fetch("/api/locations", {
-      method: "DELETE",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id: deleteTarget.id, clearAssets })
-    });
-    setBusy(false);
-    if (!res.ok) return notice((await res.json()).error ?? "删除位置失败");
-    setDeleteTarget(null);
-    setSelectedId("unset");
-    await load();
-    notice("位置已删除");
+    try {
+      const res = await fetch("/api/locations", {
+        method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: deleteTarget.id, clearAssets })
+      });
+      if (!res.ok) throw new Error((await res.json()).error ?? "删除位置失败");
+      setDeleteTarget(null); setSelectedId("unset"); load(); notice("位置已删除");
+    } catch (error) { notice(error instanceof Error ? error.message : "删除位置失败，请重试"); }
+    finally { setBusy(false); }
   }
 
   async function confirmMoveAssets() {
-    if (moveAssets.length === 0) return;
+    if (!moveAllLocation && moveAssets.length === 0) return;
     setBusy(true);
-    const res = await fetch("/api/locations", {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "moveAssets", assetIds: moveAssets.map((asset) => asset.id), locationId: moveToLocationId })
-    });
-    setBusy(false);
-    if (!res.ok) return notice((await res.json()).error ?? "移动资产失败");
-    setMoveAssets([]);
-    setMoveToLocationId("");
-    setSelectedAssetIds([]);
-    await load();
-    notice("资产位置已更新");
+    try {
+      const res = await fetch("/api/locations", {
+        method: "PATCH", headers: { "content-type": "application/json" },
+        body: JSON.stringify(moveAllLocation
+          ? { action: "moveAllAssets", sourceLocationId: moveAllLocation.id, locationId: moveToLocationId }
+          : { action: "moveAssets", assetIds: moveAssets.map(asset => asset.id), locationId: moveToLocationId }),
+      });
+      if (!res.ok) throw new Error((await res.json()).error ?? "移动资产失败");
+      setMoveAssets([]); setMoveAllLocation(null); setMoveToLocationId(""); setSelectedAssetIds([]);
+      load(); notice("资产位置已更新");
+    } catch (error) { notice(error instanceof Error ? error.message : "移动资产失败，请重试"); }
+    finally { setBusy(false); }
   }
 
   function toggleExpanded(id: string) {
@@ -226,11 +265,10 @@ export function LocationManager() {
   }
 
   function renderNode(node: ReturnType<typeof buildLocationTree>["roots"][number]) {
-    const isOpen = expanded.has(node.id);
+    const isOpen = expanded.has(node.id) || Boolean(debouncedSearch);
     const hasChildren = node.children.length > 0;
     if (onlyWithAssets && (node.totalAssetCount ?? 0) === 0) return null;
-    const hiddenBySearch = search.trim() && !`${node.name}${node.fullPath}${node.description ?? ""}${(node.assets ?? []).map((asset) => asset.name).join("")}`.toLowerCase().includes(search.trim().toLowerCase()) && !node.children.some((child) => `${child.name}${child.fullPath}${child.description ?? ""}${(child.assets ?? []).map((asset) => asset.name).join("")}`.toLowerCase().includes(search.trim().toLowerCase()));
-    if (hiddenBySearch) return null;
+    if (debouncedSearch && !matchingNodes.has(node.id)) return null;
 
     return (
       <div className="location-tree-item" key={node.id}>
@@ -276,6 +314,7 @@ export function LocationManager() {
         <button className="btn" onClick={() => setForm(newLocationDraft(selectedLocation?.id ?? ""))}><Icon name="add" size="card" />新增位置</button>
       </div>
 
+      {loadError && <div className="form-error-banner" role="alert"><span>{loadError}</span><button className="btn secondary" onClick={load}>重试</button></div>}
       <div className="taxonomy-overview">
         <button onClick={() => { setOnlyWithAssets(false); expandAll(); }}><span>位置数量</span><strong>{data.summary.locationCount}</strong></button>
         <button onClick={() => { setOnlyWithAssets(true); expandAll(); }}><span>有资产的位置</span><strong>{data.summary.usedLocationCount}</strong></button>
@@ -294,6 +333,7 @@ export function LocationManager() {
             </div>
           </div>
           <input className="input" placeholder="搜索位置、资产或完整路径" value={search} onChange={(event) => setSearch(event.target.value)} />
+          {searchError && <div className="form-error-banner" role="alert"><span>{searchError}</span><button className="btn secondary" onClick={load}>重试</button></div>}
           <div className="location-tree-section-label">待整理</div>
           <button className={`location-tree-node unset ${selectedId === "unset" ? "active" : ""}`} onClick={() => setSelectedId("unset")}>
             <span className="location-tree-toggle"></span>
@@ -323,7 +363,7 @@ export function LocationManager() {
                   <details className="location-more-menu">
                     <summary className="btn secondary">更多</summary>
                     <div>
-                      <button onClick={() => { setMoveAssets((selectedLocation.assets ?? []) as LocationAsset[]); setMoveToLocationId(""); }}>清空本位置资产</button>
+                      <button onClick={() => { setMoveAllLocation(selectedLocation); setMoveAssets([]); setMoveToLocationId(""); }}>清空本位置资产</button>
                       <button className="danger" onClick={() => setDeleteTarget(selectedLocation)}>删除位置</button>
                     </div>
                   </details>
@@ -379,8 +419,10 @@ export function LocationManager() {
               </div>
             )}
             <div className="location-asset-list">
+              {assetsLoading && <p className="muted" role="status">正在加载资产…</p>}
+              {assetsError && <div className="form-error-banner" role="alert"><span>{assetsError}</span><button className="btn secondary" onClick={load}>重试</button></div>}
               {selectedAssets.map(assetCard)}
-              {selectedAssets.length === 0 && (
+              {!assetsLoading && !assetsError && selectedAssets.length === 0 && (
                 <div className="location-empty-state">
                   <strong>{selectedLocation ? "该位置暂无资产" : "暂无未设置位置资产"}</strong>
                   <span>{selectedLocation ? "可以从其它位置移动资产，或新增子位置继续整理。" : "所有资产都已经记录了位置。"}</span>
@@ -388,6 +430,7 @@ export function LocationManager() {
                 </div>
               )}
             </div>
+            <ListPagination page={assetPage.page} pageSize={assetPage.pageSize} total={assetPage.total} loading={assetsLoading} onChange={setPage} />
           </div>
         </section>
       </div>
@@ -434,15 +477,15 @@ export function LocationManager() {
         </div>
       )}
 
-      {moveAssets.length > 0 && (
+      {(moveAssets.length > 0 || moveAllLocation) && (
         <div className="taxonomy-modal-backdrop">
           <div className="taxonomy-modal taxonomy-modal-overflow-visible">
             <h2>移动资产</h2>
-            <p>将 {moveAssets.length} 件资产移动到新的位置，也可以清空为未设置。</p>
+            <p>将 {moveAllLocation?.directAssetCount ?? moveAssets.length} 件资产移动到新的位置，也可以清空为未设置。</p>
             <label>移动到<LocationTreeSelect locations={data.locations} value={moveToLocationId} onChange={setMoveToLocationId} placeholder="清空为未设置" /></label>
             <div className="taxonomy-modal-actions">
               <button className="btn" onClick={confirmMoveAssets} disabled={busy}>确认移动</button>
-              <button className="btn secondary" onClick={() => setMoveAssets([])} disabled={busy}>取消</button>
+              <button className="btn secondary" onClick={() => { setMoveAssets([]); setMoveAllLocation(null); }} disabled={busy}>取消</button>
             </div>
           </div>
         </div>

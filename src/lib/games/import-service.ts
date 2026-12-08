@@ -109,6 +109,7 @@ function developerMatches(
 
 export interface GameImportService {
   classify(snapshot: ImportCandidateSnapshot): Promise<ImportClassifyResult>;
+  classifyMany(snapshots: ImportCandidateSnapshot[]): Promise<ImportClassifyResult[]>;
   importCandidate(body: ImportCandidateBody): Promise<ImportResult>;
 }
 
@@ -195,6 +196,45 @@ export function createGameImportService(db: GameDatabase): GameImportService {
     }
 
     return { klass: "NEW_GAME", matches: [] };
+  }
+
+  /** 导入预览一次读取匹配字段，标题索引与外部 ID 索引供全部候选复用。 */
+  async function classifyMany(snapshots: ImportCandidateSnapshot[]): Promise<ImportClassifyResult[]> {
+    if (snapshots.length === 0) return [];
+    const games = await db.game.findMany({
+      where: { deletedAt: null },
+      select: {
+        id: true, title: true, originalTitle: true, developer: true, releaseDate: true,
+        externalLinks: { where: { source: { in: [...new Set(snapshots.map(row => row.source))] } }, select: { source: true, externalId: true } },
+        ownerships: { where: { deletedAt: null, ownershipStatus: "ACTIVE" }, select: { platform: true } },
+      },
+    });
+    const byExternalId = new Map<string, typeof games[number]>();
+    const byTitle = new Map<string, typeof games>();
+    for (const game of games) {
+      for (const link of game.externalLinks) {
+        if (link.externalId) byExternalId.set(JSON.stringify([link.source, link.externalId]), game);
+      }
+      for (const title of new Set([game.title, game.originalTitle].filter((value): value is string => Boolean(value)).map(normalizeTitle))) {
+        const rows = byTitle.get(title) ?? [];
+        rows.push(game); byTitle.set(title, rows);
+      }
+    }
+    return snapshots.map(snapshot => {
+      const game = byExternalId.get(JSON.stringify([snapshot.source, snapshot.externalId]));
+      if (game) {
+        if (game.ownerships.some(row => !snapshot.platformHint || row.platform === snapshot.platformHint)) return { klass: "EXACT_OWNERSHIP_EXISTS", matches: [] };
+        return { klass: "ADD_OWNERSHIP", matches: [{ gameId: game.id, title: game.title }] };
+      }
+      const candidates = new Map<string, typeof games[number]>();
+      for (const title of [snapshot.title, snapshot.originalTitle]) {
+        if (!title) continue;
+        for (const match of byTitle.get(normalizeTitle(title)) ?? []) candidates.set(match.id, match);
+      }
+      const matches = [...candidates.values()].filter(row => developerMatches(snapshot.developer, row) && sameYear(snapshot.releaseDate, row.releaseDate))
+        .map(row => ({ gameId: row.id, title: row.title }));
+      return { klass: matches.length ? "POSSIBLE_DUPLICATE" : "NEW_GAME", matches };
+    });
   }
 
   async function importCandidate(body: ImportCandidateBody): Promise<ImportResult> {
@@ -371,5 +411,5 @@ export function createGameImportService(db: GameDatabase): GameImportService {
     };
   }
 
-  return { classify, importCandidate };
+  return { classify, classifyMany, importCandidate };
 }

@@ -13,6 +13,8 @@ import type { SubscriptionBillStatisticRow, SubscriptionStatisticRow } from "./t
 import type { DomainStatistics, MetricValue, RankingItem, SeriesPoint, StatisticsBucket, StatisticsFilters } from "./types";
 
 type SubscriptionInput = {
+  trendsOnly?: boolean;
+  summaryOnly?: boolean;
   subscriptions: SubscriptionStatisticRow[];
   bills: SubscriptionBillStatisticRow[];
   filters: StatisticsFilters;
@@ -56,6 +58,17 @@ function paidBySubscription(from: Date, to: Date, bills: SubscriptionBillStatist
   return map;
 }
 
+/** 实际付款复用账单口径；摘要不必为单个金额构建完整统计报告。 */
+export function subscriptionPaidTotal(bills: SubscriptionBillStatisticRow[], from: Date, to: Date) {
+  const end = endOfDay(to).getTime();
+  const start = from.getTime();
+  let total = 0;
+  for (const bill of bills) {
+    if (bill.status === "paid" && bill.billDate.getTime() >= start && bill.billDate.getTime() <= end) total += bill.amount;
+  }
+  return round2(total);
+}
+
 export function buildSubscriptionStatistics(input: SubscriptionInput): DomainStatistics {
   const { subscriptions, bills, filters, buckets, now } = input;
   const billsBySubscription = new Map<string, SubscriptionBillStatisticRow[]>();
@@ -67,11 +80,24 @@ export function buildSubscriptionStatistics(input: SubscriptionInput): DomainSta
   const to = filters.to;
   const toEnd = endOfDay(to);
 
+  const actualPaidTrend: SeriesPoint[] = (input.summaryOnly ? [] : buckets).map((b) => {
+    const value = [...bills]
+      .filter((bill) => bill.status === "paid")
+      .filter((bill) => bill.billDate.getTime() >= b.from.getTime() && bill.billDate.getTime() <= b.to.getTime())
+      .reduce((sum, bill) => sum + bill.amount, 0);
+    return {
+      key: b.key,
+      label: b.label,
+      from: b.from.toISOString(),
+      to: b.to.toISOString(),
+      values: { value: round2(value) },
+    };
+  });
+
+  if (input.trendsOnly) return { metrics: [], distributions: [], rankings: [], quality: [], trends: { "actual-paid": actualPaidTrend } };
+
   // 期间实际支付
-  const paidTotal = [...bills]
-    .filter((b) => b.status === "paid")
-    .filter((b) => b.billDate.getTime() >= filters.from.getTime() && b.billDate.getTime() <= toEnd.getTime())
-    .reduce((sum, b) => sum + b.amount, 0);
+  const paidTotal = subscriptionPaidTotal(bills, filters.from, to);
 
   // 周期估算
   const recurring = subscriptions.filter((s) => isRecurringSubscriptionActive(s, now));
@@ -177,20 +203,22 @@ export function buildSubscriptionStatistics(input: SubscriptionInput): DomainSta
     },
   ];
 
-  // 实际支付趋势（按账单日期）
-  const actualPaidTrend: SeriesPoint[] = buckets.map((b) => {
-    const value = [...bills]
-      .filter((bill) => bill.status === "paid")
-      .filter((bill) => bill.billDate.getTime() >= b.from.getTime() && bill.billDate.getTime() <= b.to.getTime())
-      .reduce((sum, bill) => sum + bill.amount, 0);
-    return {
-      key: b.key,
-      label: b.label,
-      from: b.from.toISOString(),
-      to: b.to.toISOString(),
-      values: { value: round2(value) },
-    };
-  });
+  // 数据质量：活跃周期订阅无任何 paid 账单
+  const noPaidBill = recurring.filter((s) => !(billsBySubscription.get(s.id) ?? []).some(b => b.status === "paid"));
+  const quality = [];
+  if (unknownForecastCount > 0) quality.push({ code: "unknown-renewal-price", domain: "subscriptions" as const,
+    count: unknownForecastCount, message: `${unknownForecastCount} 项预计付款金额待确认，未计入已知付款金额`, href: "/subscriptions" });
+  if (noPaidBill.length > 0) {
+    quality.push({
+      code: "no-paid-bill",
+      domain: "subscriptions" as const,
+      count: noPaidBill.length,
+      message: `${noPaidBill.length} 个活跃订阅缺少账单记录，仅展示周期估算`,
+      href: "/subscriptions",
+    });
+  }
+
+  if (input.summaryOnly) return { metrics, quality, trends: {}, distributions: [], rankings: [] };
 
   // 分布：计费周期、来源、付款方式（活跃订阅数量）
   const cycleCounts = new Map<string, number>();
@@ -294,20 +322,6 @@ export function buildSubscriptionStatistics(input: SubscriptionInput): DomainSta
     }
   }
 
-  // 数据质量：活跃周期订阅无任何 paid 账单
-  const noPaidBill = recurring.filter((s) => !bills.some((b) => b.assetId === s.id && b.status === "paid"));
-  const quality = [];
-  if (unknownForecastCount > 0) quality.push({ code: "unknown-renewal-price", domain: "subscriptions" as const,
-    count: unknownForecastCount, message: `${unknownForecastCount} 项预计付款金额待确认，未计入已知付款金额`, href: "/subscriptions" });
-  if (noPaidBill.length > 0) {
-    quality.push({
-      code: "no-paid-bill",
-      domain: "subscriptions" as const,
-      count: noPaidBill.length,
-      message: `${noPaidBill.length} 个活跃订阅缺少账单记录，仅展示周期估算`,
-      href: "/subscriptions",
-    });
-  }
 
   return {
     metrics,

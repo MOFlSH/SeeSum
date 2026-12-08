@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { DatePicker, isoDate } from "@/components/date-picker";
 import Link from "next/link";
 import { CustomSelect } from "@/components/custom-select";
 import { Icon } from "@/components/icon";
@@ -69,11 +70,11 @@ export function TimelineFilterToolbar({
     <form className="card timeline-toolbar" action="/timeline">
       <label>
         <span>起始时间</span>
-        <input className="input" name="start" placeholder="YYYY-MM-DD" defaultValue={start} />
+        <DatePicker ariaLabel="起始时间" name="start" defaultValue={isoDate(start)} placeholder="选择起始日期" />
       </label>
       <label>
         <span>结束时间</span>
-        <input className="input" name="end" placeholder="YYYY-MM-DD" defaultValue={end} />
+        <DatePicker ariaLabel="结束时间" name="end" defaultValue={isoDate(end)} placeholder="选择结束日期" />
       </label>
       <label>
         <span>事件类型</span>

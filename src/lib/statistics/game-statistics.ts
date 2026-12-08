@@ -19,6 +19,7 @@ import { duplicatePurchaseCost, median, ownershipCost, type OwnershipCostInput }
 import type { DataQualityIssue, DistributionItem, DomainStatistics, MetricValue, RankingItem, SeriesPoint, StatisticsBucket, StatisticsFilters } from "./types";
 
 type GameInput = {
+  trendsOnly?: boolean;
   games: GameStatisticRow[];
   ownerships: GameOwnershipStatisticRow[];
   addOns: GameAddOnStatisticRow[];
@@ -88,11 +89,47 @@ export function buildGameStatistics(input: GameInput): DomainStatistics {
   const gameIdsWithHistory = new Set(liveOwnerships.map((o) => o.gameId));
   const collectionGames = liveGames.filter((g) => gameIdsWithHistory.has(g.id));
 
+  const cashFlow: SeriesPoint[] = buckets.map((bucket) => {
+    let purchase = 0;
+    let addon = 0;
+    let recovery = 0;
+    for (const ownership of liveOwnerships) {
+      if (inBucket(ownership.purchaseDate, bucket)) {
+        purchase += ownership.paidAmountCny ?? 0;
+      }
+      if (ownership.ownershipStatus === "SOLD" && inBucket(ownership.soldDate, bucket)) {
+        recovery += ownership.soldAmountCny ?? 0;
+      }
+    }
+    for (const addOn of liveAddOns) {
+      if (addOn.includeInCost && inBucket(addOn.purchaseDate, bucket)) {
+        addon += addOn.paidAmountCny;
+      }
+    }
+    const net = purchase + addon - recovery;
+    return {
+      key: bucket.key,
+      label: bucket.label,
+      from: bucket.from.toISOString(),
+      to: bucket.to.toISOString(),
+      values: { purchase: round2(purchase), addon: round2(addon), recovery: round2(recovery), net: round2(net) },
+    };
+  });
+
+  if (input.trendsOnly) return { metrics: [], distributions: [], rankings: [], quality: [], trends: { "cash-flow": cashFlow } };
+
+  const addOnsByOwnership = new Map<string, GameAddOnStatisticRow[]>();
+  for (const addOn of liveAddOns) {
+    const list = addOnsByOwnership.get(addOn.ownershipId) ?? [];
+    list.push(addOn);
+    addOnsByOwnership.set(addOn.ownershipId, list);
+  }
+
   // ===== 金额 =====
   const investedByOwnership = new Map<string, number>();
   const recoveredByOwnership = new Map<string, number>();
   for (const ownership of liveOwnerships) {
-    const cost = ownershipCost(ownershipCostInput(ownership, liveAddOns));
+    const cost = ownershipCost(ownershipCostInput(ownership, addOnsByOwnership.get(ownership.id) ?? []));
     investedByOwnership.set(ownership.id, cost.invested);
     recoveredByOwnership.set(ownership.id, cost.recovered);
   }
@@ -144,7 +181,7 @@ export function buildGameStatistics(input: GameInput): DomainStatistics {
       duplicatePurchaseCount += 1;
     }
     duplicatePurchaseInvested += duplicatePurchaseCost(
-      list.map((o) => ownershipCostInput(o, liveAddOns))
+      list.map((o) => ownershipCostInput(o, addOnsByOwnership.get(o.id) ?? []))
     );
   }
   duplicatePurchaseInvested = round2(duplicatePurchaseInvested);
@@ -197,33 +234,6 @@ export function buildGameStatistics(input: GameInput): DomainStatistics {
   ];
 
   // ===== 趋势 =====
-  const cashFlow: SeriesPoint[] = buckets.map((bucket) => {
-    let purchase = 0;
-    let addon = 0;
-    let recovery = 0;
-    for (const ownership of liveOwnerships) {
-      if (inBucket(ownership.purchaseDate, bucket)) {
-        purchase += ownership.paidAmountCny ?? 0;
-      }
-      if (ownership.ownershipStatus === "SOLD" && inBucket(ownership.soldDate, bucket)) {
-        recovery += ownership.soldAmountCny ?? 0;
-      }
-    }
-    for (const addOn of liveAddOns) {
-      if (addOn.includeInCost && inBucket(addOn.purchaseDate, bucket)) {
-        addon += addOn.paidAmountCny;
-      }
-    }
-    const net = purchase + addon - recovery;
-    return {
-      key: bucket.key,
-      label: bucket.label,
-      from: bucket.from.toISOString(),
-      to: bucket.to.toISOString(),
-      values: { purchase: round2(purchase), addon: round2(addon), recovery: round2(recovery), net: round2(net) },
-    };
-  });
-
   const newPaidOwnerships: SeriesPoint[] = buckets.map((bucket) => ({
     key: bucket.key,
     label: bucket.label,
@@ -336,7 +346,7 @@ export function buildGameStatistics(input: GameInput): DomainStatistics {
     }
   }
   const dupByGame = [...ownershipsByGame.entries()]
-    .map(([gameId, list]) => [gameId, duplicatePurchaseCost(list.map((o) => ownershipCostInput(o, liveAddOns)))] as const)
+    .map(([gameId, list]) => [gameId, duplicatePurchaseCost(list.map((o) => ownershipCostInput(o, addOnsByOwnership.get(o.id) ?? [])))] as const)
     .filter(([, v]) => v > 0)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5);

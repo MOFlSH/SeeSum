@@ -19,8 +19,10 @@ export default async function DashboardPage() {
     { label: "已卖出", value: m.soldCount, className: "sold" },
     { label: "丢失", value: m.lostCount, className: "lost" }
   ];
-  const statusTotal = Math.max(1, m.assetCount);
+  const statusTotal = Math.max(1, m.assetCount ?? 0);
   const categoryPieData = data.categoryDistribution.map((item) => ({ name: item.name, value: item.value }));
+
+  const amount = (value: number | null) => value === null ? "暂不可用" : currency(value);
 
   return (
     <div className="dashboard-layout has-insight-panel">
@@ -33,27 +35,29 @@ export default async function DashboardPage() {
           <Link className="btn btn-light" href="/assets?new=1"><Icon name="add" size="card" />新增资产</Link>
         </div>
 
+        {data.errors.length > 0 && <div className="form-error-banner" role="status">{data.errors.join("；")}，请刷新重试。</div>}
+
         {/* 实物资产为主，订阅与游戏作为辅助摘要；不展示跨域总计。 */}
         <section className="dashboard-summary-grid">
           <div className="overview-hero-card dashboard-summary-main">
             <div className="overview-main">
               <div>
                 <div className="metric-label">当前持有购入金额</div>
-                <div className="overview-number">{currency(m.currentHeldPurchase)}</div>
+                <div className="overview-number">{amount(m.currentHeldPurchase)}</div>
                 <div className="metric-note">仅原始购买价</div>
               </div>
               <div className="overview-secondary-grid">
                 <div>
                   <span>当前持有总投入</span>
-                  <strong>{currency(m.currentHeldTotal)}</strong>
+                  <strong>{amount(m.currentHeldTotal)}</strong>
                 </div>
                 <div>
                   <span>在用资产日均成本</span>
-                  <strong>{currency(m.activeDailyCost)}</strong>
+                  <strong>{amount(m.activeDailyCost)}</strong>
                 </div>
                 <div>
                   <span>当前持有件数</span>
-                  <strong>{m.assetCount} 件</strong>
+                  <strong>{m.assetCount ?? "—"} 件</strong>
                 </div>
               </div>
             </div>
@@ -62,12 +66,12 @@ export default async function DashboardPage() {
                 <div className="status-stat" key={item.label}>
                   <div className="status-stat-head">
                     <span>{item.label}</span>
-                    <strong>{item.value}</strong>
+                    <strong>{item.value ?? "—"}</strong>
                   </div>
                   <div className="status-track">
                     <span
                       className={item.className}
-                      style={{ width: item.value > 0 ? `${Math.max(4, (item.value / statusTotal) * 100)}%` : "0%" }}
+                      style={{ width: (item.value ?? 0) > 0 ? `${Math.max(4, ((item.value ?? 0) / statusTotal) * 100)}%` : "0%" }}
                     />
                   </div>
                 </div>
@@ -83,19 +87,19 @@ export default async function DashboardPage() {
             <div className="dashboard-summary-rows">
               <div className="dashboard-summary-row">
                 <span>本月实际已支付</span>
-                <strong>{currency(m.actualPaidThisMonth)}</strong>
+                <strong>{amount(m.actualPaidThisMonth)}</strong>
               </div>
               <div className="dashboard-summary-row">
                 <span>当前服务月均折算</span>
-                <strong>{currency(m.monthSubscription)} <em>/ 月</em></strong>
+                <strong>{amount(m.monthSubscription)} <em>/ 月</em></strong>
               </div>
               <div className="dashboard-summary-row">
                 <span>当前服务年化折算</span>
-                <strong>{currency(m.annualSubscription)} <em>/ 年</em></strong>
+                <strong>{amount(m.annualSubscription)} <em>/ 年</em></strong>
               </div>
               <div className="dashboard-summary-row">
                 <span>30 天内待续费</span>
-                <strong>{m.renewalsSoonCount} <em>项</em></strong>
+                <strong>{m.renewalsSoonCount ?? "—"} <em>项</em></strong>
               </div>
             </div>
           </div>
@@ -108,19 +112,19 @@ export default async function DashboardPage() {
             <div className="dashboard-summary-rows">
               <div className="dashboard-summary-row">
                 <span>游戏库累计投入</span>
-                <strong>{currency(m.gameTotalInvested)}</strong>
+                <strong>{amount(m.gameTotalInvested)}</strong>
               </div>
               <div className="dashboard-summary-row">
                 <span>当前收藏</span>
-                <strong>{m.gameCurrentCollectionCount} <em>款</em></strong>
+                <strong>{m.gameCurrentCollectionCount ?? "—"} <em>款</em></strong>
               </div>
               <div className="dashboard-summary-row">
                 <span>当前持有投入</span>
-                <strong>{currency(m.gameCurrentInvested)}</strong>
+                <strong>{amount(m.gameCurrentInvested)}</strong>
               </div>
               <div className="dashboard-summary-row">
                 <span>本年游戏净支出</span>
-                <strong>{currency(m.gameYearNetSpend)}</strong>
+                <strong>{amount(m.gameYearNetSpend)}</strong>
               </div>
             </div>
           </div>
@@ -132,7 +136,7 @@ export default async function DashboardPage() {
             <div className="chart-card-head">
               <div>
                 <h2>当前持有实物资产分类</h2>
-                <strong>{m.assetCount} 件资产</strong>
+                <strong>{m.assetCount ?? "—"} 件资产</strong>
               </div>
             </div>
             <div className="chart-card-toolbar">

@@ -1,5 +1,6 @@
 "use client";
 
+import { ListPagination } from "@/components/list-pagination";
 import { SlidingPills } from "@/components/sliding-pills";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -17,7 +18,7 @@ import { inclusiveDays } from "@/lib/date";
 import { currency, dailyCost, dateText, statusLabel, daysBetween, assetEndDate } from "@/lib/format";
 import { abortRequest, isAbortError } from "@/lib/request-abort";
 import { useContextMenu } from "@/lib/use-context-menu";
-import type { Asset, Category, Location, Tag } from "@/lib/types";
+import type { Asset, AssetListResponse, Category, Location, Tag } from "@/lib/types";
 
 const AssetDrawer = dynamic(() => import("@/components/asset-drawer").then((mod) => mod.AssetDrawer), { loading: () => null });
 const SubscriptionDrawer = dynamic(() => import("@/components/subscription-drawer").then((mod) => mod.SubscriptionDrawer), { loading: () => null });
@@ -29,6 +30,7 @@ function getTargetProgress(asset: Asset) {
   // 目标进度与日均成本使用同一份总投入，避免卡片与详情页对不上。
   const totalCost = totalInvestedCost({
     price: asset.price,
+    costTotals: asset.costTotals,
     addOns: asset.addOns,
     maintenanceRecords: asset.maintenanceRecords
   });
@@ -58,20 +60,31 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
   const router = useRouter();
   const [assets, setAssets] = useState<Asset[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [metaError, setMetaError] = useState(false);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [listSummary, setListSummary] = useState<AssetListResponse["summary"] | null>(null);
+  const loadVersion = useRef(0);
   const [meta, setMeta] = useState<{ categories: Category[]; tags: Tag[]; locations: Location[] }>({ categories: [], tags: [], locations: [] });
   const [view, setView] = useState<"card" | "list">("card");
   const [editing, setEditing] = useState<Asset | null>(null);
   const [open, setOpen] = useState(false);
   const [initialCategoryId, setInitialCategoryId] = useState("");
-  const [filters, setFilters] = useState({ search: "", categoryId: "", status: "", tagId: "", locationId: "" });
-  const [sortKey, setSortKey] = useState<AssetSortKey>("purchase-desc");
+  const [filters, updateFilters] = useState({ search: "", categoryId: "", status: "", tagId: "", locationId: "" });
+  function setFilters(next: typeof filters | ((current: typeof filters) => typeof filters)) {
+    setPage(1);
+    updateFilters(next);
+  }
+  const [sortKey, updateSortKey] = useState<AssetSortKey>("purchase-desc");
+  function setSortKey(next: AssetSortKey) { setPage(1); updateSortKey(next); }
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [confirmDelete, setConfirmDelete] = useState<Asset | null>(null);
   const [toast, setToast] = useState<{ message: string; undo?: () => void } | null>(null);
   const toastTimer = useRef(0);
   const contextMenu = useContextMenu();
 
-  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+  useEffect(() => () => { window.clearTimeout(toastTimer.current); loadVersion.current++; }, []);
 
   function showToast(message: string, undo?: () => void) {
     setToast({ message, undo });
@@ -106,22 +119,40 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
   }, [filters.search]);
 
   async function load(signal?: AbortSignal) {
+    const version = ++loadVersion.current;
+    setLoadError(null);
+    setLoading(true);
     try {
-      const query = new URLSearchParams({ deleted: String(deleted), subscription: String(subscription), ...filters, search: debouncedSearch });
+      const query = new URLSearchParams({ deleted: String(deleted), subscription: String(subscription), ...filters,
+        search: debouncedSearch, page: String(page), pageSize: "48", sort: sortKey });
       const assetRes = await fetch(`/api/assets?${query}`, { signal });
-      const nextAssets = await assetRes.json();
-      if (signal?.aborted) return;
-      setAssets(nextAssets);
-      setLoading(false);
+      if (!assetRes.ok) throw new Error("资产数据加载失败");
+      const result: AssetListResponse | Asset[] = await assetRes.json();
+      if (signal?.aborted || version !== loadVersion.current) return;
+      if (Array.isArray(result)) {
+        setAssets(result); setTotal(result.length); setListSummary(null);
+      } else {
+        if (!Array.isArray(result.items)) throw new Error("资产数据格式无效");
+        setAssets(result.items); setTotal(result.total); setListSummary(result.summary); setPage(result.page);
+      }
     } catch (error) {
-      if (isAbortError(error, signal)) return;
-      console.error(error);
+      if (isAbortError(error, signal) || version !== loadVersion.current) return;
+      setLoadError("资产暂时无法加载，请重试。");
+    } finally {
+      if (!signal?.aborted && version === loadVersion.current) setLoading(false);
     }
   }
 
+  const loadRef = useRef(load);
+  loadRef.current = load;
+
   async function loadMeta() {
-    const metaRes = await fetch("/api/meta");
-    setMeta(await metaRes.json());
+    setMetaError(false);
+    try {
+      const metaRes = await fetch("/api/meta");
+      if (!metaRes.ok) throw new Error("元数据加载失败");
+      setMeta(await metaRes.json());
+    } catch { setMetaError(true); }
   }
 
   useEffect(() => { loadMeta(); }, []);
@@ -132,10 +163,10 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
     return () => {
       abortRequest(controller);
     };
-  }, [subscription, deleted, debouncedSearch, filters.categoryId, filters.status, filters.tagId, filters.locationId]);
+  }, [subscription, deleted, debouncedSearch, filters.categoryId, filters.status, filters.tagId, filters.locationId, page, sortKey]);
 
   const title = deleted ? "回收站" : subscription ? "订阅服务" : "实物资产";
-  const summary = useMemo(() => {
+  const localSummary = useMemo(() => {
     const activeAssets = assets.filter((asset) => asset.status === "ACTIVE");
     return {
       amount: assets.reduce((sum, asset) => sum + currentAssetAmount(asset), 0),
@@ -144,6 +175,7 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
       activeCount: activeAssets.length
     };
   }, [assets]);
+  const summary = listSummary ?? localSummary;
   const hasActiveFilters = Boolean(
     filters.search || filters.categoryId || filters.status || filters.tagId || filters.locationId
   );
@@ -162,9 +194,9 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
     [groupedAssets, groupedView, sortedAssets]);
   const tableItems = cardItems;
 
-  const activeCount = useMemo(() => assets.filter(a => a.status === "ACTIVE").length, [assets]);
-  const retiredCount = useMemo(() => assets.filter(a => a.status === "RETIRED").length, [assets]);
-  const soldCount = useMemo(() => assets.filter(a => a.status === "SOLD").length, [assets]);
+  const activeCount = listSummary?.activeCount ?? localSummary.activeCount;
+  const retiredCount = listSummary?.retiredCount ?? assets.filter(a => a.status === "RETIRED").length;
+  const soldCount = listSummary?.soldCount ?? assets.filter(a => a.status === "SOLD").length;
 
   async function patchAsset(asset: Asset, action: string) {
     const removes = (action === "trash" && !deleted) || (action === "restore" && deleted);
@@ -175,14 +207,14 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
         const result = await response.json().catch(() => null);
         throw new Error(result?.error ?? "操作失败，请重试");
       }
-      await load();
+      await loadRef.current();
       if (action === "trash") {
         showToast(`「${asset.name}」已移至回收站`, () => { void patchAsset(asset, "restore"); });
       } else if (action === "restore") {
         showToast(`「${asset.name}」已恢复`);
       }
     } catch (error) {
-      await load();
+      await loadRef.current();
       showToast(error instanceof Error ? error.message : "操作失败，请重试");
     }
   }
@@ -193,10 +225,10 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
     try {
       const response = await fetch(`/api/assets/${asset.id}`, { method: "DELETE" });
       if (!response.ok) throw new Error("永久删除失败，请重试");
-      await load();
+      await loadRef.current();
       showToast(`「${asset.name}」已永久删除`);
     } catch (error) {
-      await load();
+      await loadRef.current();
       showToast(error instanceof Error ? error.message : "永久删除失败，请重试");
     }
   }
@@ -213,10 +245,10 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
         const result = await response.json().catch(() => null);
         throw new Error(result?.error ?? "状态更新失败，请重试");
       }
-      await load();
+      await loadRef.current();
       showToast(`「${asset.name}」已设为${statusLabel[status]}`);
     } catch (error) {
-      await load();
+      await loadRef.current();
       showToast(error instanceof Error ? error.message : "状态更新失败，请重试");
     }
   }
@@ -231,6 +263,8 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
         {!deleted && <button className="btn btn-light" onClick={() => { setEditing(null); setInitialCategoryId(""); setOpen(true); }}><Icon name="add" size="card" />新增{subscription ? "订阅" : "资产"}</button>}
       </div>
 
+      {loadError && <div className="form-error-banner" role="alert"><span>{loadError}</span><button className="btn secondary" type="button" onClick={() => void load()}>重试</button></div>}
+      {metaError && <div className="form-error-banner" role="alert"><span>分类、标签和位置暂时无法加载。</span><button className="btn secondary" type="button" onClick={() => void loadMeta()}>重试</button></div>}
       <div className="overview-bar-card">
         <div className="overview-bar-main">
           <div className="overview-bar-main-stat">
@@ -244,7 +278,7 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
             </div>
             <div className="overview-bar-stat-item">
               <span className="overview-bar-label" title="仍在服役的资产数 / 全部记录数">在用 / 记录</span>
-              <strong className="overview-bar-value">{summary.activeCount} / {assets.length} <span className="overview-bar-unit">件</span></strong>
+              <strong className="overview-bar-value">{summary.activeCount} / {total} <span className="overview-bar-unit">件</span></strong>
             </div>
           </div>
         </div>
@@ -577,7 +611,7 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
           ))}
         </div>
       )}
-      {!loading && assets.length === 0 && (
+      {!loading && !loadError && assets.length === 0 && (
         <div className="card list-empty-state">
           <span className="list-empty-icon">
             <Icon name={deleted ? "delete-bin-6" : subscription ? "repeat-2" : "box-3"} size={24} />
@@ -611,11 +645,12 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
           ) : null}
         </div>
       )}
+      <ListPagination page={page} pageSize={48} total={total} loading={loading} onChange={setPage} />
       {open && (
         subscription ? (
-          <SubscriptionDrawer asset={editing} meta={meta} onClose={() => setOpen(false)} onSaved={() => { setOpen(false); load(); }} />
+          <SubscriptionDrawer asset={editing} meta={meta} onClose={() => setOpen(false)} onSaved={() => { setOpen(false); void loadRef.current(); }} />
         ) : (
-          <AssetDrawer asset={editing} meta={meta} initialCategoryId={initialCategoryId} onClose={() => setOpen(false)} onSaved={() => { setOpen(false); load(); }} />
+          <AssetDrawer asset={editing} meta={meta} initialCategoryId={initialCategoryId} onClose={() => setOpen(false)} onSaved={() => { setOpen(false); void loadRef.current(); }} />
         )
       )}
       {confirmDelete && (

@@ -86,23 +86,17 @@ export async function buildSteamImportPreview(
     EXACT_OWNERSHIP_EXISTS: 0
   };
 
-  const previewRows: SteamPreviewRow[] = [];
-  for (const raw of rows) {
-    const normalized = toSteamPreviewRow(raw);
-    const { klass, matches } = await importService.classify({
-      source: "steam",
-      externalId: String(normalized.appid),
-      title: normalized.title,
-      coverUrl: normalized.coverUrl,
-      platformHint: "Steam"
-    });
-    counts[klass] += 1;
-    previewRows.push({
-      ...normalized,
-      klass,
-      existingGameId: klass === "ADD_OWNERSHIP" || klass === "EXACT_OWNERSHIP_EXISTS" ? matches[0]?.gameId ?? null : null
-    });
-  }
+  const normalizedRows = rows.map(toSteamPreviewRow);
+  const classified = await importService.classifyMany(normalizedRows.map(normalized => ({
+    source: "steam", externalId: String(normalized.appid), title: normalized.title,
+    coverUrl: normalized.coverUrl, platformHint: "Steam",
+  })));
+  const previewRows: SteamPreviewRow[] = normalizedRows.map((normalized, index) => {
+    const { klass, matches } = classified[index];
+    counts[klass]++;
+    return { ...normalized, klass,
+      existingGameId: klass === "ADD_OWNERSHIP" || klass === "EXACT_OWNERSHIP_EXISTS" ? matches[0]?.gameId ?? null : null };
+  });
 
   const warnings: string[] = [];
   if (rows.length > 0) {
@@ -192,19 +186,19 @@ export async function applySteamImport(
     }
   });
 
-  const games: GameDTO[] = [];
-  for (const gameId of gameIds) {
-    const game = await db.game.findUniqueOrThrow({
-      where: { id: gameId },
-      include: {
-        ownerships: { where: { deletedAt: null }, include: { addOns: true } },
-        wish: true,
-        externalLinks: true
-      }
-    });
-    const { toGameDTO } = await import("@/lib/games/mappers");
-    games.push(toGameDTO(game as never, game.ownerships as never, game.wish as never, game.externalLinks as never));
-  }
+  const rows = gameIds.length ? await db.game.findMany({
+    where: { id: { in: gameIds } },
+    include: {
+      ownerships: { where: { deletedAt: null }, include: { addOns: true } },
+      wish: true, externalLinks: true,
+    },
+  }) : [];
+  const { toGameDTO } = await import("@/lib/games/mappers");
+  const byId = new Map(rows.map(row => [row.id, row]));
+  const games = gameIds.flatMap(id => {
+    const game = byId.get(id);
+    return game ? [toGameDTO(game, game.ownerships, game.wish, game.externalLinks)] : [];
+  });
 
   return { imported, skipped, games };
 }

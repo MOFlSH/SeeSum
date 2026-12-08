@@ -43,6 +43,7 @@ export type Location = {
 };
 
 export type Asset = {
+  costTotals?: import("./cost-utils").AssetCostTotals;
   id: string;
   assetCode: string;
   name: string;
@@ -146,4 +147,12 @@ export type TrashAssetRow = {
   category?: Category | null;
   location?: Location | null;
   attachmentCount: number;
+};
+
+export type AssetListResponse = {
+  items: Asset[];
+  page: number;
+  pageSize: number;
+  total: number;
+  summary: { amount: number; daily: number; activeCount: number; retiredCount: number; soldCount: number };
 };

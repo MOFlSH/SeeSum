@@ -90,19 +90,24 @@ export function AssetRecordDrawer({ assetId, assetName, mode, initial, onClose, 
     };
 
     setSaving(true);
-    const res = await fetch(endpoint, {
-      method: isEdit ? "PUT" : "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-    setSaving(false);
-    if (!res.ok) {
-      setErrors({ submit: "保存失败，请稍后再试。" });
-      return;
+    try {
+      const res = await fetch(endpoint, {
+        method: isEdit ? "PUT" : "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) {
+        const error = await res.json().catch(() => null);
+        throw new Error(error?.error ?? "保存失败，请稍后再试。");
+      }
+      onSaved?.(isMaintenance ? "维护记录已保存" : "附加项已保存");
+      onClose();
+      router.refresh();
+    } catch (error) {
+      setErrors({ submit: error instanceof TypeError ? "网络连接失败，请检查后重试。" : error instanceof Error ? error.message : "保存失败，请稍后再试。" });
+    } finally {
+      setSaving(false);
     }
-    onSaved?.(isMaintenance ? "维护记录已保存" : "附加项已保存");
-    onClose();
-    router.refresh();
   }
 
   return <ViewportPortal>
@@ -303,7 +308,7 @@ export function AssetRecordDrawer({ assetId, assetName, mode, initial, onClose, 
             </div>
           </div>
 
-          {errors.submit && <span className="record-error full">{errors.submit}</span>}
+          {errors.submit && <span className="record-error full" role="alert">{errors.submit}</span>}
         </form>
 
         <footer className="record-drawer-footer">

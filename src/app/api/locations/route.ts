@@ -1,17 +1,10 @@
+import { getLocationsOverview, listLocationAssets, matchLocationAssets, moveLocationAssets } from "@/lib/location-service";
+import { parsePagination } from "@/lib/pagination";
+import { assetWriteResponse, readAssetWriteBody } from "@/lib/asset-route";
+import { z } from "zod";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { descendantLocationIds } from "@/lib/locations";
-
-type LocationAsset = {
-  id: string;
-  name: string;
-  assetCode: string;
-  status: string;
-  price: number;
-  coverImage: string | null;
-  category: { name: string } | null;
-  locationId: string | null;
-};
 
 const DEFAULT_LOCATION_COLOR = "#6d8c89";
 
@@ -24,76 +17,13 @@ function optionalText(value: unknown) {
   return valueText ? valueText : null;
 }
 
-function assetValue(asset: { status: string; price: number }) {
-  return asset.status === "ACTIVE" || asset.status === "RETIRED" ? asset.price : 0;
-}
-
-async function getLocationPayload() {
-  const [locations, assets, unsetAssets] = await Promise.all([
-    prisma.location.findMany({
-      where: { isArchived: false },
-      orderBy: [{ sortOrder: "asc" }, { name: "asc" }]
-    }),
-    prisma.asset.findMany({
-      where: { deletedAt: null },
-      select: {
-        id: true,
-        name: true,
-        assetCode: true,
-        status: true,
-        price: true,
-        coverImage: true,
-        locationId: true,
-        category: { select: { name: true } }
-      },
-      orderBy: { updatedAt: "desc" }
-    }),
-    prisma.asset.findMany({
-      where: { deletedAt: null, locationId: null },
-      select: {
-        id: true,
-        name: true,
-        assetCode: true,
-        status: true,
-        price: true,
-        coverImage: true,
-        locationId: true,
-        category: { select: { name: true } }
-      },
-      orderBy: { updatedAt: "desc" }
-    })
-  ]);
-
-  const locationDtos = locations.map((location) => {
-    const ids = descendantLocationIds(locations, location.id);
-    const directAssets = assets.filter((asset) => asset.locationId === location.id);
-    const totalAssets = assets.filter((asset) => asset.locationId && ids.includes(asset.locationId));
-    return {
-      ...location,
-      directAssetCount: directAssets.length,
-      totalAssetCount: totalAssets.length,
-      directAssetValue: directAssets.reduce((sum, asset) => sum + assetValue(asset), 0),
-      totalAssetValue: totalAssets.reduce((sum, asset) => sum + assetValue(asset), 0),
-      childCount: locations.filter((item) => item.parentId === location.id).length,
-      assets: directAssets,
-      totalAssets
-    };
+export async function GET(request: Request) {
+  const params = new URL(request.url).searchParams;
+  return assetWriteResponse(async () => {
+    if (params.has("search")) return matchLocationAssets(params.get("search")?.trim() ?? "");
+    if (params.has("locationId")) return listLocationAssets(params.get("locationId") || "unset", params.get("scope") === "descendants", parsePagination(params) ?? { page: 1, pageSize: 48 });
+    return getLocationsOverview();
   });
-
-  return {
-    locations: locationDtos,
-    unsetAssets,
-    summary: {
-      locationCount: locations.length,
-      usedLocationCount: locationDtos.filter((item) => item.totalAssetCount > 0).length,
-      unsetAssetCount: unsetAssets.length,
-      locatedAssetValue: assets.filter((asset) => asset.locationId).reduce((sum, asset) => sum + assetValue(asset), 0)
-    }
-  };
-}
-
-export async function GET() {
-  return NextResponse.json(await getLocationPayload());
 }
 
 export async function POST(request: Request) {
@@ -143,18 +73,13 @@ export async function PUT(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const body = await request.json();
-  if (body.action === "moveAssets") {
-    const assetIds = Array.isArray(body.assetIds) ? body.assetIds.map(String).filter(Boolean) : [];
-    if (assetIds.length === 0) return NextResponse.json({ error: "请选择要移动的资产" }, { status: 400 });
-    await prisma.asset.updateMany({
-      where: { id: { in: assetIds } },
-      data: { locationId: optionalText(body.locationId) }
-    });
-    return NextResponse.json({ ok: true });
-  }
-
-  return NextResponse.json({ error: "Unsupported location action" }, { status: 400 });
+  return assetWriteResponse(async () => {
+    const body = z.discriminatedUnion("action", [
+      z.object({ action: z.literal("moveAssets"), assetIds: z.array(z.string().min(1)).min(1), locationId: z.string().nullish() }),
+      z.object({ action: z.literal("moveAllAssets"), sourceLocationId: z.string().min(1), locationId: z.string().nullish() }),
+    ]).parse(await readAssetWriteBody(request));
+    return moveLocationAssets({ ...body, locationId: body.locationId || null });
+  });
 }
 
 export async function DELETE(request: Request) {
@@ -163,7 +88,7 @@ export async function DELETE(request: Request) {
   if (!id) return NextResponse.json({ error: "缺少位置 ID" }, { status: 400 });
 
   const [assetCount, childCount] = await Promise.all([
-    prisma.asset.count({ where: { locationId: id, deletedAt: null } }),
+    prisma.asset.count({ where: { locationId: id, deletedAt: null, isSubscription: false } }),
     prisma.location.count({ where: { parentId: id, isArchived: false } })
   ]);
 

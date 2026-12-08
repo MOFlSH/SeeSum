@@ -2,6 +2,7 @@ export type TimelineEventType = "purchase" | "sold" | "retired" | "lost" | "game
 export type TimelineSort = "desc" | "asc";
 
 export type TimelineAssetInput = {
+  costTotals?: import("./cost-utils").AssetCostTotals;
   id: string;
   name: string;
   status: string;

@@ -1,3 +1,4 @@
+import { parsePagination } from "@/lib/pagination";
 import { NextResponse } from "next/server";
 import { gameCatalogService } from "@/lib/games/catalog-service";
 import { toGameErrorResponse } from "@/lib/games/errors";
@@ -61,7 +62,8 @@ export async function GET(request: Request) {
       wishPriority: (searchParams.get("wishPriority") ?? undefined) as "HIGH" | "MEDIUM" | "LOW" | undefined,
       wishPlatform: searchParams.get("wishPlatform") ?? undefined
     };
-    const games = await gameCatalogService.list(filters);
+    const pagination = parsePagination(searchParams);
+    const games = pagination ? await gameCatalogService.listPage(filters, pagination) : await gameCatalogService.list(filters);
     return NextResponse.json(games);
   } catch (error) {
     return toGameErrorResponse(error);

@@ -1,7 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { buildDashboardRecentItems } from "@/lib/dashboard-recent-items";
-import { prismaStatisticsRepository } from "@/lib/statistics/repository";
-import { getStatisticsReport } from "@/lib/statistics/service";
+import { createRequestStatisticsRepository, prismaStatisticsRepository, type StatisticsRepository } from "@/lib/statistics/repository";
+import { subscriptionPaidTotal } from "@/lib/statistics/subscription-statistics";
+import { getDashboardStatistics, getStatisticsReport } from "@/lib/statistics/service";
 import type { DomainStatistics, SeriesPoint, StatisticsFilters, StatisticsScope } from "@/lib/statistics/types";
 
 async function loadDashboardAssets() {
@@ -9,24 +10,15 @@ async function loadDashboardAssets() {
     where: { deletedAt: null, isSubscription: false },
     select: {
       id: true,
-      assetCode: true,
       name: true,
       status: true,
       price: true,
       purchaseDate: true,
       warrantyExpireDate: true,
-      coverImage: true,
-      soldDate: true,
-      soldPrice: true,
-      retiredDate: true,
-      lostDate: true,
       isSubscription: true,
       billingCycle: true,
       nextRenewalDate: true,
-      subStatus: true,
-      createdAt: true,
-      updatedAt: true,
-      category: { select: { id: true, name: true, color: true } }
+      subStatus: true
     }
   });
 }
@@ -101,58 +93,59 @@ async function loadHighValueAssets() {
   });
 }
 
-export async function getDashboard() {
-  const repository = prismaStatisticsRepository;
-  const now = new Date();
+const dashboardLoaders = { loadRecentAssets, loadHighValueAssets, loadDashboardAssets, loadDashboardSubscriptions, loadDashboardReminders };
+
+type DashboardDependencies = {
+  repository?: StatisticsRepository;
+  now?: Date;
+  loaders?: typeof dashboardLoaders;
+};
+
+export async function getDashboard(deps: DashboardDependencies = {}) {
+  const repository = createRequestStatisticsRepository(deps.repository ?? prismaStatisticsRepository);
+  const now = deps.now ?? new Date();
+  const loaders = deps.loaders ?? dashboardLoaders;
   const toUTC = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  const yearFromUTC = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
   const earliestEvent = await repository.earliestEventDate();
 
-  const yearFilters = (scope: StatisticsScope): StatisticsFilters => ({
-    scope,
-    preset: "year",
-    from: yearFromUTC,
-    to: toUTC,
-    comparison: "none",
-  });
   const allFilters = (scope: StatisticsScope): StatisticsFilters => {
     // 「全部」范围从最早事件日期（或较宽默认）到今天
     const from = earliestEvent ?? new Date(toUTC.getTime() - 10 * 365 * 86400000);
     return { scope, preset: "all", from, to: toUTC, comparison: "none" };
   };
 
-  const [yearReport, allReport, monthSubscriptionReport, recentAssets, highValueAssets, dashboardAssets, dashboardSubscriptions, dashboardReminders] = await Promise.all([
-    getStatisticsReport(yearFilters("overview"), { repository, now }),
-    getStatisticsReport(allFilters("overview"), { repository, now }),
-    getStatisticsReport(yearFilters("subscriptions"), { repository, now }),
-    loadRecentAssets(),
-    loadHighValueAssets(),
-    loadDashboardAssets(),
-    loadDashboardSubscriptions(),
-    loadDashboardReminders()
+  const [overview, allReport, subscriptionRows, recentAssets, highValueAssets, dashboardAssets, dashboardSubscriptions, dashboardReminders] = await Promise.all([
+    getDashboardStatistics({ repository, now }),
+    getStatisticsReport(allFilters("overview"), { repository, now, trendsOnly: true }),
+    repository.loadSubscriptionRows().catch(() => null),
+    loaders.loadRecentAssets(),
+    loaders.loadHighValueAssets(),
+    loaders.loadDashboardAssets(),
+    loaders.loadDashboardSubscriptions(),
+    loaders.loadDashboardReminders()
   ]);
 
-  const overview = yearReport.overview!;
   const assets = overview.assets;
   const subscriptions = overview.subscriptions;
   const games = overview.games;
 
-  const metricValue = (domain: DomainStatistics, key: string) => domain.metrics.find((m) => m.key === key)?.value ?? null;
-  const statusCount = (status: string) => assets.distributions.find((d) => d.key === `status-${status}`)?.value ?? 0;
+  const metricValue = (domain: DomainStatistics, key: string) => domain.error ? null : domain.metrics.find((m) => m.key === key)?.value ?? null;
+  const statusCount = (status: string) => assets.error ? null : assets.distributions.find((d) => d.key === `status-${status}`)?.value ?? 0;
 
-  const activeDailyCost = metricValue(assets, "active-daily-cost") ?? 0;
-  const annualSubscription = metricValue(subscriptions, "annual-estimate") ?? 0;
-  const monthSubscription = metricValue(subscriptions, "monthly-estimate") ?? 0;
-  const actualPaidThisMonth = metricValue(monthSubscriptionReport.domain ?? subscriptions, "period-actual-paid") ?? 0;
-  const renewalsSoonCount = metricValue(subscriptions, "renewals-soon-count") ?? 0;
+  const activeDailyCost = metricValue(assets, "active-daily-cost");
+  const annualSubscription = metricValue(subscriptions, "annual-estimate");
+  const monthSubscription = metricValue(subscriptions, "monthly-estimate");
+  const actualPaidThisMonth = subscriptions.error || !subscriptionRows ? null : subscriptionPaidTotal(subscriptionRows.bills,
+    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)), toUTC);
+  const renewalsSoonCount = metricValue(subscriptions, "renewals-soon-count");
 
   const metrics = {
     // 主指标：当前持有购入金额（只统计原始购买价）
-    currentHeldPurchase: metricValue(assets, "current-held-purchase") ?? 0,
+    currentHeldPurchase: metricValue(assets, "current-held-purchase"),
     // 辅助指标：当前持有总投入（纳入计入成本的附加项与维护费用）
-    currentHeldTotal: metricValue(assets, "current-held-total") ?? 0,
+    currentHeldTotal: metricValue(assets, "current-held-total"),
     activeDailyCost,
-    assetCount: metricValue(assets, "held-count") ?? 0,
+    assetCount: metricValue(assets, "held-count"),
     activeCount: statusCount("ACTIVE"),
     retiredCount: statusCount("RETIRED"),
     soldCount: statusCount("SOLD"),
@@ -162,10 +155,10 @@ export async function getDashboard() {
     actualPaidThisMonth,
     renewalsSoonCount,
     // 游戏库摘要（消费 Task 9 新指标键）
-    gameTotalInvested: metricValue(games, "total-invested") ?? 0,
-    gameCurrentCollectionCount: metricValue(games, "current-collection-count") ?? 0,
-    gameCurrentInvested: metricValue(games, "current-invested") ?? 0,
-    gameYearNetSpend: metricValue(games, "period-net-spend") ?? 0
+    gameTotalInvested: metricValue(games, "total-invested"),
+    gameCurrentCollectionCount: metricValue(games, "current-collection-count"),
+    gameCurrentInvested: metricValue(games, "current-invested"),
+    gameYearNetSpend: metricValue(games, "period-net-spend")
   };
 
   // 分类分布：当前持有实物资产，按总投入（已解析真实分类名）
@@ -197,6 +190,7 @@ export async function getDashboard() {
   const reminderAssets = [...dashboardAssets, ...dashboardSubscriptions].map(({ id, name }) => ({ id, name }));
 
   return {
+    errors: [assets.error && "实物资产统计暂不可用", subscriptions.error && "订阅统计暂不可用", games.error && "游戏统计暂不可用"].filter((message): message is string => Boolean(message)),
     metrics,
     categoryDistribution,
     highValueAssets,

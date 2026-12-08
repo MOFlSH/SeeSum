@@ -14,8 +14,8 @@ import { locationFullPath } from "@/lib/locations";
 import { prisma } from "@/lib/prisma";
 import { currency, dateText, statusLabel } from "@/lib/format";
 import { toPlain } from "@/lib/serialize";
-import type { AddOn, Asset, Category, Location, MaintenanceRecord, Tag } from "@/lib/types";
-import { SubscriptionService } from "@/lib/subscription-service";
+import type { Asset, Category, Location, Tag } from "@/lib/types";
+import { getAssetDetail } from "@/lib/asset-detail-service";
 import { SubscriptionDetailPage } from "@/components/subscription-detail-page";
 
 const DAY = 86400000;
@@ -56,45 +56,34 @@ function safeDate(value?: Date | string | null) {
 
 export default async function AssetDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [asset, meta] = await Promise.all([
-    prisma.asset.findUnique({
-      where: { id },
-      include: {
-        category: true,
-        location: { include: { parent: true } },
-        tags: { include: { tag: true } },
-        maintenanceRecords: { orderBy: { date: "desc" } },
-        addOns: { orderBy: { createdAt: "desc" } },
-        attachments: { orderBy: { createdAt: "desc" } },
-        reminders: true
-      }
-    }),
+  const [detail, meta] = await Promise.all([
+    getAssetDetail(id),
     Promise.all([
       prisma.category.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
       prisma.tag.findMany({ orderBy: [{ group: "asc" }, { sortOrder: "asc" }, { name: "asc" }] }),
       prisma.location.findMany({ include: { parent: true }, orderBy: { name: "asc" } })
     ])
   ]);
-  if (!asset) notFound();
+  if (!detail) notFound();
+  const { asset, subscription } = detail;
 
   const [categories, tags, locations] = meta;
   const clientAsset = toPlain<Asset>(asset);
   const clientMeta = toPlain<{ categories: Category[]; tags: Tag[]; locations: Location[] }>({ categories, tags, locations });
 
   if (asset.isSubscription) {
-    const subscription = await SubscriptionService.getById(id);
     if (!subscription) notFound();
     return (
       <SubscriptionDetailPage
-        subscription={toPlain(subscription)}
+        subscription={subscription}
         asset={clientAsset}
         meta={clientMeta}
       />
     );
   }
 
-  const maintenanceClientRecords = toPlain<MaintenanceRecord[]>(asset.maintenanceRecords);
-  const addonClientRecords = toPlain<AddOn[]>(asset.addOns);
+  const maintenanceClientRecords = clientAsset.maintenanceRecords;
+  const addonClientRecords = clientAsset.addOns;
 
   const isSubscription = asset.isSubscription;
   const costBreakdown = assetCostBreakdown({

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Icon } from "@/components/icon";
 import { GameCard } from "@/components/games/game-card";
 import { useContextMenu } from "@/lib/use-context-menu";
@@ -57,7 +58,7 @@ export function GameLibraryList({
           <tbody>
             {games.map((game) => (
               <tr key={game.id}>
-                <td><a className="game-library-table-title" href={`/games/${game.id}`}>{game.title}</a></td>
+                <td><Link className="game-library-table-title" href={`/games/${game.id}`}>{game.title}</Link></td>
                 <td>{game.playStatus}</td>
                 <td>{game.rating != null ? game.rating.toFixed(1) : "-"}</td>
                 <td>{game.summary.platforms.join(" / ") || "-"}</td>

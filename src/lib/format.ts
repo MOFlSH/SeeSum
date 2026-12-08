@@ -127,12 +127,14 @@ export function dailyCost(asset: {
   soldPrice?: number | null;
   retiredDate?: Date | string | null;
   lostDate?: Date | string | null;
+  costTotals?: import("./cost-utils").AssetCostTotals;
   addOns?: { amount: number; includeInCost: boolean }[];
   maintenanceRecords?: { cost: number; includeInCost: boolean }[];
 }) {
   const end = assetEndDate(asset);
   const breakdown = assetCostBreakdown({
     price: asset.price,
+    costTotals: asset.costTotals,
     status: asset.status,
     soldPrice: asset.soldPrice,
     addOns: asset.addOns,

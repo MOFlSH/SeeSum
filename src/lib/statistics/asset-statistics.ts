@@ -19,6 +19,7 @@ import type {
 import type { DomainStatistics, MetricValue, RankingItem, SeriesPoint, StatisticsBucket, StatisticsFilters } from "./types";
 
 type AssetInput = {
+  trendsOnly?: boolean;
   assets: AssetStatisticRow[];
   addOns: AssetAddOnStatisticRow[];
   maintenance: AssetMaintenanceStatisticRow[];
@@ -50,15 +51,39 @@ function isHeld(asset: AssetStatisticRow, at: Date) {
   return true;
 }
 
-function assetTotalInvested(asset: AssetStatisticRow, addOns: AssetAddOnStatisticRow[], maintenance: AssetMaintenanceStatisticRow[], at: Date) {
-  const addOnCost = addOns
-    .filter((a) => a.assetId === asset.id && a.includeInCost)
-    .filter((a) => !a.purchaseDate || a.purchaseDate.getTime() <= at.getTime())
-    .reduce((sum, a) => sum + a.amount, 0);
-  const maintenanceCost = maintenance
-    .filter((m) => m.assetId === asset.id && m.includeInCost && m.date.getTime() <= at.getTime())
-    .reduce((sum, m) => sum + m.cost, 0);
-  return asset.price + addOnCost + maintenanceCost;
+type AssetCostLookup = (asset: AssetStatisticRow, at: Date) => number;
+
+/** 按资产建立成本事件前缀和，任意时间点只需二分查找，避免趋势点反复扫描全部记录。 */
+function createAssetCostLookup(addOns: AssetAddOnStatisticRow[], maintenance: AssetMaintenanceStatisticRow[]): AssetCostLookup {
+  const events = new Map<string, { time: number; amount: number }[]>();
+  const append = (id: string, time: number, amount: number) => {
+    const list = events.get(id) ?? [];
+    list.push({ time, amount });
+    events.set(id, list);
+  };
+  for (const row of addOns) {
+    if (row.includeInCost) append(row.assetId, row.purchaseDate?.getTime() ?? -Infinity, row.amount);
+  }
+  for (const row of maintenance) {
+    if (row.includeInCost) append(row.assetId, row.date.getTime(), row.cost);
+  }
+  for (const list of events.values()) {
+    list.sort((a, b) => a.time - b.time);
+    for (let i = 1; i < list.length; i++) list[i].amount += list[i - 1].amount;
+  }
+  return (asset, at) => {
+    const list = events.get(asset.id);
+    if (!list) return asset.price;
+    let low = 0;
+    let high = list.length;
+    const time = endOfDay(at).getTime();
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (list[mid].time <= time) low = mid + 1;
+      else high = mid;
+    }
+    return asset.price + (low > 0 ? list[low - 1].amount : 0);
+  };
 }
 
 /** 生命周期结束日：SOLD → soldDate，RETIRED → retiredDate，LOST → lostDate，否则到 at */
@@ -78,17 +103,17 @@ function heldPurchase(at: Date, assets: AssetStatisticRow[]) {
   return assets.filter((a) => isHeld(a, at)).reduce((sum, a) => sum + a.price, 0);
 }
 
-function heldTotal(at: Date, assets: AssetStatisticRow[], addOns: AssetAddOnStatisticRow[], maintenance: AssetMaintenanceStatisticRow[]) {
+function heldTotal(at: Date, assets: AssetStatisticRow[], costAt: AssetCostLookup) {
   return assets
     .filter((a) => isHeld(a, at))
-    .reduce((sum, a) => sum + assetTotalInvested(a, addOns, maintenance, at), 0);
+    .reduce((sum, a) => sum + costAt(a, at), 0);
 }
 
-function activeDailyCost(at: Date, assets: AssetStatisticRow[], addOns: AssetAddOnStatisticRow[], maintenance: AssetMaintenanceStatisticRow[]) {
+function activeDailyCost(at: Date, assets: AssetStatisticRow[], costAt: AssetCostLookup) {
   return assets
     .filter((a) => a.status === "ACTIVE" && !isDeletedBy(a, at))
     .reduce((sum, a) => {
-      const total = assetTotalInvested(a, addOns, maintenance, at);
+      const total = costAt(a, at);
       const real = assetRealCost(a, total);
       const days = inclusiveDays(a.purchaseDate, lifecycleEnd(a, at));
       return sum + real / days;
@@ -161,8 +186,22 @@ function newInvestedByAsset(from: Date, to: Date, assets: AssetStatisticRow[], a
 }
 
 export function buildAssetStatistics(input: AssetInput): DomainStatistics {
-  const { assets, addOns, maintenance, filters, buckets, now } = input;
+  const { assets, filters, buckets, now } = input;
   const to = filters.to;
+  const assetsById = new Map(assets.filter(a => !isDeletedBy(a, to)).map(a => [a.id, a]));
+  // 子记录必须属于本次统计的有效资产；回收站与其他领域的成本不参与统计。
+  const addOns = input.addOns.filter(row => assetsById.has(row.assetId));
+  const maintenance = input.maintenance.filter(row => assetsById.has(row.assetId));
+  const costAt = createAssetCostLookup(addOns, maintenance);
+
+  const newInvestedTrend: SeriesPoint[] = buckets.map((b) => ({
+    key: b.key,
+    label: b.label,
+    from: b.from.toISOString(),
+    to: b.to.toISOString(),
+    values: { value: round2(newInvestedIn(b.from, b.to, assets, addOns, maintenance)) },
+  }));
+  if (input.trendsOnly) return { metrics: [], distributions: [], rankings: [], quality: [], trends: { "new-invested": newInvestedTrend } };
 
   const metrics: MetricValue[] = [
     {
@@ -176,7 +215,7 @@ export function buildAssetStatistics(input: AssetInput): DomainStatistics {
     {
       key: "current-held-total",
       label: "当前持有总投入",
-      value: round2(heldTotal(to, assets, addOns, maintenance)),
+      value: round2(heldTotal(to, assets, costAt)),
       unit: "currency",
       basis: "snapshot",
       asOf: to.toISOString().slice(0, 10),
@@ -198,7 +237,7 @@ export function buildAssetStatistics(input: AssetInput): DomainStatistics {
     {
       key: "active-daily-cost",
       label: "在用资产日均成本",
-      value: round2(activeDailyCost(to, assets, addOns, maintenance)),
+      value: round2(activeDailyCost(to, assets, costAt)),
       unit: "currency-per-day",
       basis: "snapshot",
       asOf: to.toISOString().slice(0, 10),
@@ -219,21 +258,14 @@ export function buildAssetStatistics(input: AssetInput): DomainStatistics {
     label: b.label,
     from: b.from.toISOString(),
     to: b.to.toISOString(),
-    values: { value: round2(heldTotal(b.to, assets, addOns, maintenance)) },
-  }));
-  const newInvestedTrend: SeriesPoint[] = buckets.map((b) => ({
-    key: b.key,
-    label: b.label,
-    from: b.from.toISOString(),
-    to: b.to.toISOString(),
-    values: { value: round2(newInvestedIn(b.from, b.to, assets, addOns, maintenance)) },
+    values: { value: round2(heldTotal(b.to, assets, costAt)) },
   }));
   const dailyCostTrend: SeriesPoint[] = buckets.map((b) => ({
     key: b.key,
     label: b.label,
     from: b.from.toISOString(),
     to: b.to.toISOString(),
-    values: { value: round2(activeDailyCost(b.to, assets, addOns, maintenance)) },
+    values: { value: round2(activeDailyCost(b.to, assets, costAt)) },
   }));
   const statusTrend: SeriesPoint[] = buckets.map((b) => {
     const values: Record<string, number> = { ACTIVE: 0, RETIRED: 0, SOLD: 0, LOST: 0 };
@@ -255,7 +287,7 @@ export function buildAssetStatistics(input: AssetInput): DomainStatistics {
   const categoryMap = new Map<string, { name: string; value: number; count: number }>();
   const locationMap = new Map<string, { name: string; value: number; count: number }>();
   for (const a of heldAssets) {
-    const total = assetTotalInvested(a, addOns, maintenance, to);
+    const total = costAt(a, to);
     if (a.categoryId) {
       const item = categoryMap.get(a.categoryId) ?? { name: a.categoryId, value: 0, count: 0 };
       item.value += total;
@@ -303,7 +335,7 @@ export function buildAssetStatistics(input: AssetInput): DomainStatistics {
   const rankings: RankingItem[] = [];
 
   const topInvested = [...heldAssets]
-    .map((a) => ({ asset: a, total: assetTotalInvested(a, addOns, maintenance, to) }))
+    .map((a) => ({ asset: a, total: costAt(a, to) }))
     .sort((x, y) => y.total - x.total)
     .slice(0, 5);
   rankings.push({
@@ -328,7 +360,7 @@ export function buildAssetStatistics(input: AssetInput): DomainStatistics {
   const soldAssets = assets.filter((a) => a.status === "SOLD" && !isDeletedBy(a, to));
   const recoveryRates = soldAssets
     .map((a) => {
-      const total = assetTotalInvested(a, addOns, maintenance, a.soldDate ?? to);
+      const total = costAt(a, a.soldDate ?? to);
       return { asset: a, total, rate: total > 0 ? (a.soldPrice ?? 0) / total : 0 };
     })
     .sort((x, y) => y.rate - x.rate);
@@ -355,7 +387,7 @@ export function buildAssetStatistics(input: AssetInput): DomainStatistics {
 
   const newInvestedMap = newInvestedByAsset(filters.from, to, assets, addOns, maintenance);
   const topNew = [...newInvestedMap.entries()]
-    .map(([id, value]) => ({ asset: assets.find((a) => a.id === id)!, value }))
+    .map(([id, value]) => ({ asset: assetsById.get(id)!, value }))
     .filter((item) => item.asset && !isDeletedBy(item.asset, to))
     .sort((x, y) => y.value - x.value)
     .slice(0, 5);

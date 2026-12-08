@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const now = new Date();
   const rows = await prismaStatisticsRepository.loadSubscriptionRows();
-  const report = buildSubscriptionStatistics({ ...rows, now, buckets: [], filters: {
+  const report = buildSubscriptionStatistics({ ...rows, now, buckets: [], summaryOnly: true, filters: {
     scope: "subscriptions", preset: "year", comparison: "none",
     from: new Date(Date.UTC(now.getUTCFullYear(), 0, 1)), to: now
   } });

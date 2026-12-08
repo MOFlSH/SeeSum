@@ -24,6 +24,7 @@ export const assetSortOptions: Array<{ value: AssetSortKey; label: string }> = [
 ];
 
 type SortableAsset = {
+  costTotals?: import("./cost-utils").AssetCostTotals;
   id: string;
   name: string;
   status: string;
@@ -87,7 +88,7 @@ function compareBy<T extends SortableAsset>(a: T, b: T, sortKey: AssetSortKey) {
 }
 
 export function sortAssets<T extends SortableAsset>(assets: readonly T[], sortKey: AssetSortKey = "purchase-desc") {
-  return [...assets].sort((a, b) => compareBy(a, b, sortKey));
+  return [...assets].sort((a, b) => compareBy(a, b, sortKey) || a.id.localeCompare(b.id));
 }
 
 export function groupAssetsByCategory<T extends SortableAsset>(assets: readonly T[]) {

@@ -1,5 +1,6 @@
 "use client";
 
+import { ListPagination } from "@/components/list-pagination";
 import { SlidingPills } from "@/components/sliding-pills";
 import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
@@ -23,7 +24,7 @@ import {
   currency
 } from "@/lib/format";
 import { abortRequest, isAbortError } from "@/lib/request-abort";
-import { sortWishlist } from "@/lib/games/wishlist-sort";
+import { summarizeGameList, type GameListPage } from "@/lib/games/list-summary";
 import type { GameDTO } from "@/lib/games/types";
 
 const GameCatalogDrawer = dynamic(() => import("@/components/games/game-catalog-drawer").then((m) => m.GameCatalogDrawer), { loading: () => null });
@@ -81,27 +82,16 @@ function optionLabel(options: { value: string; label: string }[], value: string)
 
 type ClearableGameFilterKey = "search" | "platform" | "ownershipStatus" | "playStatus" | "acquisitionType" | "mediaFormat" | "wishPriority" | "wishPlatform";
 
-function yearNetSpend(game: GameDTO, year: number): number {
-  let total = 0;
-  const inYear = (date: string | null) => date != null && date.startsWith(String(year));
-  for (const ownership of game.ownerships) {
-    if (ownership.deletedAt) continue;
-    if (inYear(ownership.purchaseDate)) total += ownership.paidAmountCny ?? 0;
-    if (inYear(ownership.soldDate)) total -= ownership.soldAmountCny ?? 0;
-    for (const addOn of ownership.addOns) {
-      if (addOn.deletedAt) continue;
-      if (addOn.includeInCost && inYear(addOn.purchaseDate)) total += addOn.paidAmountCny;
-    }
-  }
-  return total;
-}
-
 export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string }) {
   const [state, setState] = useState<GameListState>(() =>
     parseGameListState(new URLSearchParams(initialQuery))
   );
   const [games, setGames] = useState<GameDTO[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [summary, setSummary] = useState(() => summarizeGameList([]));
   const [debouncedSearch, setDebouncedSearch] = useState(state.search);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [manualCreateOpen, setManualCreateOpen] = useState(false);
@@ -119,6 +109,7 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
   }
 
   function patchState(patch: Partial<GameListState>) {
+    if (Object.keys(patch).some(key => key !== "mode")) setPage(1);
     setState((current) => ({ ...current, ...patch }));
   }
 
@@ -182,9 +173,10 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
+    setLoadError(null);
     async function load() {
       try {
-        const params = new URLSearchParams({ view: state.view });
+        const params = new URLSearchParams({ view: state.view, page: String(page), pageSize: "48", sort: state.sort });
         if (state.view !== "wishlist") {
           if (debouncedSearch) params.set("search", debouncedSearch);
           if (state.platform) params.set("platform", state.platform);
@@ -203,31 +195,21 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
           if (state.wishPlatform) params.set("wishPlatform", state.wishPlatform);
         }
         const res = await fetch(`/api/games?${params.toString()}`, { signal: controller.signal });
-        const rows: GameDTO[] = await res.json();
+        if (!res.ok) throw new Error("游戏库数据加载失败");
+        const result: GameListPage = await res.json();
+        if (!Array.isArray(result.items)) throw new Error("游戏库数据格式无效");
         if (controller.signal.aborted) return;
-        setGames(state.view === "wishlist" ? sortWishlist(rows, state.sort) : rows);
+        setGames(result.items); setTotal(result.total); setSummary(result.summary); setPage(result.page);
       } catch (error) {
         if (isAbortError(error, controller.signal)) return;
-        console.error(error);
+        setLoadError("游戏库暂时无法加载，请重试。");
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
     }
     load();
     return () => abortRequest(controller);
-  }, [state.view, debouncedSearch, state.platform, state.ownershipStatus, state.playStatus, state.acquisitionType, state.mediaFormat, state.store, state.genre, state.ratingMin, state.ratingMax, state.sort, state.wishPriority, state.wishPlatform, reloadToken]);
-
-  const summary = useMemo(() => {
-    const currentCollection = games.filter((g) => g.summary.activeOwnershipCount > 0).length;
-    const currentInvested = games.reduce((sum, g) => sum + g.summary.currentInvested, 0);
-    const realCost = games.reduce((sum, g) => sum + g.summary.realCost, 0);
-    const year = new Date().getFullYear();
-    const yearSpend = games.reduce((sum, g) => sum + yearNetSpend(g, year), 0);
-    const playing = games.filter((game) => game.playStatus === "PLAYING").length;
-    const finished = games.filter((game) => game.playStatus === "FINISHED" || game.playStatus === "COMPLETED").length;
-    const backlog = games.filter((game) => game.playStatus === "BACKLOG").length;
-    return { currentCollection, currentInvested, realCost, yearSpend, playing, finished, backlog };
-  }, [games]);
+  }, [state.view, debouncedSearch, state.platform, state.ownershipStatus, state.playStatus, state.acquisitionType, state.mediaFormat, state.store, state.genre, state.ratingMin, state.ratingMax, state.sort, state.wishPriority, state.wishPlatform, reloadToken, page]);
 
   const sortOptions = isWishlist ? WISH_SORT_OPTIONS : LIBRARY_SORT_OPTIONS;
 
@@ -362,9 +344,10 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
         </div>
       </div>
 
+      {loadError && <div className="form-error-banner" role="alert"><span>{loadError}</span><button className="btn secondary" type="button" onClick={() => setReloadToken(value => value + 1)}>重试</button></div>}
       {loading ? (
         <div className="game-library-loading card">加载中…</div>
-      ) : isWishlist ? (
+      ) : loadError && games.length === 0 ? null : isWishlist ? (
         <GameWishList
           games={games}
           onAcquire={(game) => { setOwnershipGame(game); setOwnershipAcquire(true); }}
@@ -379,6 +362,7 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
         />
       )}
 
+      <ListPagination page={page} pageSize={48} total={total} loading={loading} onChange={setPage} />
       {catalogOpen && (
         <GameCatalogDrawer
           game={editingGame}

@@ -188,3 +188,35 @@ test("0 元资产不产生 NaN", () => {
     assert.ok(m.value === null || Number.isFinite(m.value), `metric ${m.key} not finite`);
   }
 });
+
+test("孤立、其他领域和已删除资产的子记录不进入新增投入与趋势", () => {
+  const assets = [{ ...fixtureAssets[0], deletedAt: iso("2026-03-01") }];
+  const addOns = [
+    { ...fixtureAssetAddOns[0], assetId: "missing", purchaseDate: iso("2026-03-05"), amount: 50 },
+    { ...fixtureAssetAddOns[0], assetId: assets[0].id, purchaseDate: iso("2026-03-05"), amount: 70 },
+  ];
+  const stats = build({ assets, addOns, maintenance: [] });
+  assert.equal(metric(stats, "period-new-invested").value, 0);
+  assert.ok(stats.trends["new-invested"].every(point => point.values.value === 0));
+});
+
+test("成本索引支持乱序、无日期、未来及不计入成本的记录", () => {
+  const asset = fixtureAssets[0];
+  const addOns = [
+    { ...fixtureAssetAddOns[0], amount: 300, purchaseDate: iso("2026-04-01") },
+    { ...fixtureAssetAddOns[0], amount: 20, purchaseDate: iso("2026-03-15") },
+    { ...fixtureAssetAddOns[0], amount: 10, purchaseDate: null },
+    { ...fixtureAssetAddOns[0], amount: 900, includeInCost: false },
+  ];
+  const stats = build({ assets: [asset], addOns, maintenance: [] });
+  assert.equal(metric(stats, "current-held-total").value, 1030);
+  assert.equal(stats.trends["held-total"][0].values.value, 1010);
+  assert.equal(stats.trends["held-total"].at(-1)?.values.value, 1030);
+});
+
+test("当日带时间的维护费用计入当日投入，列表与首页口径一致", () => {
+  const stats = build({ assets: [fixtureAssets[0]], addOns: [], maintenance: [{
+    ...fixtureAssetMaintenance[0], assetId: fixtureAssets[0].id, date: new Date("2026-03-31T12:00:00Z"), cost: 50,
+  }] });
+  assert.equal(metric(stats, "current-held-total").value, 1050);
+});

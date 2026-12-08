@@ -1,3 +1,6 @@
+import { paginate, type Pagination } from "@/lib/pagination";
+import { summarizeGameList, type GameListPage } from "./list-summary";
+import { sortWishlist } from "./wishlist-sort";
 import { prisma } from "@/lib/prisma";
 import { createGameSchema, updateGameSchema } from "@/lib/games/schemas";
 import { gameError } from "@/lib/games/errors";
@@ -76,6 +79,7 @@ export type GameCatalogMetadataCandidate = Partial<{
 
 export interface GameCatalogService {
   list(filters: GameListFilters): Promise<GameDTO[]>;
+  listPage(filters: GameListFilters, pagination: Pagination): Promise<GameListPage>;
   getById(id: string): Promise<GameDTO | null>;
   create(input: unknown): Promise<GameDTO>;
   update(id: string, input: unknown): Promise<GameDTO>;
@@ -204,6 +208,17 @@ const LIST_GAME_SELECT = {
   }
 } as const;
 
+// 全集合仅保留排序、成本和摘要所需字段，当前页再补齐卡片与编辑字段。
+const LIST_SUMMARY_SELECT = {
+  id: true, title: true, sortTitle: true, playStatus: true, rating: true, updatedAt: true,
+  wish: { select: { id: true, gameId: true, priority: true, targetPrice: true, targetCurrency: true, createdAt: true } },
+  ownerships: { where: { deletedAt: null }, select: {
+    id: true, gameId: true, platform: true, acquisitionType: true, ownershipStatus: true,
+    paidAmountCny: true, purchaseDate: true, soldAmountCny: true, soldDate: true, createdAt: true,
+    addOns: { where: { deletedAt: null }, select: { id: true, paidAmountCny: true, purchaseDate: true, includeInCost: true } },
+  } },
+} as const;
+
 const DETAIL_INCLUDE = {
   ownerships: { include: { addOns: true } },
   wish: true,
@@ -215,8 +230,7 @@ function latestPurchaseTime(dto: GameDTO): number {
 }
 
 export function createGameCatalogService(db: GameDatabase): GameCatalogService {
-  return {
-    async list(filters: GameListFilters): Promise<GameDTO[]> {
+  async function list(filters: GameListFilters, summaryOnly = false): Promise<GameDTO[]> {
       const ownershipFilter: Record<string, unknown> = { deletedAt: null };
       if (filters.platform) ownershipFilter.platform = filters.platform;
       if (filters.ownershipStatus) ownershipFilter.ownershipStatus = filters.ownershipStatus;
@@ -257,16 +271,15 @@ export function createGameCatalogService(db: GameDatabase): GameCatalogService {
       }
 
       let orderBy: unknown;
-      if (filters.sort === "rating") orderBy = { rating: "desc" as const };
+      if (filters.sort === "rating") orderBy = [{ rating: "desc" as const }, { id: "asc" as const }];
       else if (filters.sort === "title") orderBy = [{ sortTitle: "asc" as const }, { title: "asc" as const }, { id: "asc" as const }];
-      else if (filters.sort === "updated") orderBy = { updatedAt: "desc" as const };
-      else orderBy = { updatedAt: "desc" as const };
+      else if (filters.sort === "updated") orderBy = [{ updatedAt: "desc" as const }, { id: "asc" as const }];
+      else orderBy = [{ updatedAt: "desc" as const }, { id: "asc" as const }];
 
       const rows = await db.game.findMany({
         where: where as never,
         orderBy: orderBy as never,
-        select: LIST_GAME_SELECT,
-        take: 500
+        select: summaryOnly ? LIST_SUMMARY_SELECT : LIST_GAME_SELECT
       });
 
       const dtos: GameDTO[] = rows.map((row) =>
@@ -295,7 +308,25 @@ export function createGameCatalogService(db: GameDatabase): GameCatalogService {
         });
       }
 
-      return dtos;
+      return filters.view === "wishlist" ? sortWishlist(dtos, filters.sort ?? "priority") : dtos;
+  }
+  return {
+    list,
+    async listPage(filters, pagination) {
+      const all = await list(filters, true);
+      const result = paginate(all, pagination);
+      const rows = result.items.length ? await db.game.findMany({
+        where: { id: { in: result.items.map(game => game.id) }, deletedAt: filters.deleted ? { not: null } : null },
+        select: LIST_GAME_SELECT,
+      }) : [];
+      const byId = new Map(rows.map(row => [row.id, toGameDTO(
+        { ...row, description: null, notes: null } as unknown as MapperGame,
+        row.ownerships as unknown as MapperOwnership[], row.wish as unknown as MapperWish | null, [],
+      )]));
+      return { ...result, items: result.items.flatMap(game => {
+        const item = byId.get(game.id);
+        return item ? [item] : [];
+      }), summary: summarizeGameList(all) };
     },
 
     async getById(id: string): Promise<GameDTO | null> {

@@ -177,3 +177,15 @@ test("renewal budget uses a confirmed quote instead of historical purchase price
   assert.equal(metric(stats, "renewals-soon-amount").value, 49);
   assert.equal(metric(stats, "renewals-unknown-amount-count").value, 0);
 });
+
+test("轻量订阅汇总的全部指标和质量提示与完整报告一致", () => {
+  const filters = monthFilters("2026-03-01", "2026-03-31");
+  const summary = buildSubscriptionStatistics({ subscriptions: fixtureSubscriptions, bills: fixtureSubscriptionBills,
+    filters, buckets: buildBuckets(filters), now: NOW, summaryOnly: true });
+  const report = build();
+  assert.deepEqual(summary.metrics, report.metrics);
+  assert.deepEqual(summary.quality, report.quality);
+  assert.deepEqual(summary.trends, {});
+  assert.deepEqual(summary.rankings, []);
+  assert.deepEqual(summary.distributions, []);
+});

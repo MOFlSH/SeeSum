@@ -1,40 +1,18 @@
 import Link from "next/link";
-import type { AssetStatus } from "@prisma/client";
-import type { GamePlayStatus } from "@/lib/games/types";
+import { PaginationLinks } from "@/components/pagination-links";
+import { getTimelinePage, getTimelineOptions, parseTimelineFilters } from "@/lib/timeline-service";
 import { AssetCover } from "@/components/asset-cover";
 import { Icon } from "@/components/icon";
 import { TimelineFilterToolbar } from "@/components/timeline-filter-toolbar";
-import { prisma } from "@/lib/prisma";
 import { currency, dailyCost, dateText, daysBetween, gamePlayStatusLabel, statusLabel } from "@/lib/format";
 import {
-  buildAssetTimelineEvents,
-  buildGameTimelineEvents,
-  groupUnifiedTimelineEventList,
   timelineAmountMetric,
   timelineUsageEndDate,
   type TimelineEventType,
-  type TimelineSort,
-  type UnifiedTimelineEvent,
   type GameTimelineEvent,
   type TimelineEvent
 } from "@/lib/timeline";
 
-const GAME_PLAY_STATUSES: GamePlayStatus[] = ["BACKLOG", "PLAYING", "FINISHED", "COMPLETED", "PAUSED", "DROPPED", "ARCHIVED"];
-
-type TimelineSearchParams = {
-  start?: string;
-  end?: string;
-  type?: string;
-  categoryId?: string;
-  status?: string;
-  sort?: string;
-  search?: string;
-  platform?: string;
-  gameStatus?: string;
-};
-
-const eventTypes: Array<TimelineEventType | "all"> = ["all", "purchase", "sold", "retired", "lost", "gameAcquired", "gameAddOnPurchased", "gameRecovered"];
-const assetStatuses = ["ACTIVE", "SOLD", "RETIRED", "LOST"] as const;
 const eventClassName: Record<TimelineEventType, string> = {
   purchase: "purchase",
   sold: "sold",
@@ -45,36 +23,9 @@ const eventClassName: Record<TimelineEventType, string> = {
   gameRecovered: "gameRecovered"
 };
 
-function firstParam(value?: string | string[]) {
-  return Array.isArray(value) ? value[0] : value;
-}
-
-function normalizeDateInput(value?: string) {
-  if (!value) return "";
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : "";
-}
-
-function inDateRange(dateKey: string | null, start: string, end: string) {
-  if (!dateKey) return !start && !end;
-  if (start && dateKey < start) return false;
-  if (end && dateKey > end) return false;
-  return true;
-}
-
-function isAssetStatus(value: string): value is AssetStatus {
-  return assetStatuses.includes(value as AssetStatus);
-}
-
 function timelineDateLabel(dateKey: string | null) {
   if (!dateKey) return "日期未记录";
   return dateText(`${dateKey}T00:00:00`);
-}
-
-function gameDailyCost(game: { price: number; purchaseDate?: Date | string | null; status: string; soldDate?: Date | string | null; soldPrice?: number | null }) {
-  const base = game.status === "SOLD" ? game.price - (game.soldPrice ?? 0) : game.price;
-  const end = game.status === "SOLD" && game.soldDate ? new Date(game.soldDate) : new Date();
-  const days = daysBetween(game.purchaseDate, end);
-  return Math.max(0, base) / days;
 }
 
 export default async function TimelinePage({
@@ -83,123 +34,13 @@ export default async function TimelinePage({
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = (await searchParams) ?? {};
-  const start = normalizeDateInput(firstParam(params.start));
-  const end = normalizeDateInput(firstParam(params.end));
-  const selectedType = eventTypes.includes(firstParam(params.type) as TimelineEventType | "all")
-    ? (firstParam(params.type) as TimelineEventType | "all")
-    : "all";
-  const selectedStatus = firstParam(params.status) ?? "all";
-  const selectedCategoryId = firstParam(params.categoryId) ?? "all";
-  const selectedPlatform = firstParam(params.platform) ?? "all";
-  const selectedGameStatus = firstParam(params.gameStatus) ?? "all";
-  const sort: TimelineSort = firstParam(params.sort) === "asc" ? "asc" : "desc";
-  const search = (firstParam(params.search) ?? "").trim();
-
-  const [assets, games, categories, platforms] = await Promise.all([
-    prisma.asset.findMany({
-      where: {
-        deletedAt: null,
-        ...(selectedCategoryId !== "all" ? { categoryId: selectedCategoryId } : {}),
-        ...(isAssetStatus(selectedStatus) ? { status: selectedStatus } : {}),
-        ...(search
-          ? {
-              OR: [
-                { name: { contains: search } },
-                { assetCode: { contains: search } },
-                { serialNumber: { contains: search } }
-              ]
-            }
-          : {})
-      },
-      select: {
-        id: true,
-        assetCode: true,
-        name: true,
-        status: true,
-        price: true,
-        purchaseDate: true,
-        purchaseChannel: true,
-        coverImage: true,
-        notes: true,
-        soldDate: true,
-        soldPrice: true,
-        retiredDate: true,
-        lostDate: true,
-        category: { select: { id: true, name: true } },
-        location: { select: { id: true, name: true } }
-      },
-      orderBy: [{ purchaseDate: "desc" }, { createdAt: "desc" }]
-    }),
-    prisma.game.findMany({
-      where: {
-        deletedAt: null,
-        ...(selectedGameStatus !== "all" && GAME_PLAY_STATUSES.includes(selectedGameStatus as GamePlayStatus) ? { playStatus: selectedGameStatus as GamePlayStatus } : {}),
-        ...(selectedPlatform !== "all" ? { ownerships: { some: { deletedAt: null, platform: selectedPlatform } } } : {}),
-        ...(search ? { title: { contains: search } } : {})
-      },
-      select: {
-        id: true,
-        title: true,
-        playStatus: true,
-        coverImage: true,
-        ownerships: {
-          where: { deletedAt: null },
-          select: {
-            id: true,
-            platform: true,
-            paidAmountCny: true,
-            purchaseDate: true,
-            soldAmountCny: true,
-            soldDate: true,
-            ownershipStatus: true,
-            addOns: {
-              where: { deletedAt: null },
-              select: { id: true, name: true, paidAmountCny: true, purchaseDate: true }
-            }
-          }
-        }
-      },
-      orderBy: { updatedAt: "desc" }
-    }),
-    prisma.category.findMany({
-      where: { isEnabled: true },
-      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-      select: { id: true, name: true }
-    }),
-    prisma.gameOwnership.findMany({
-      where: { deletedAt: null },
-      select: { platform: true },
-      distinct: ["platform"]
-    })
-  ]);
-
-  const assetEvents = buildAssetTimelineEvents(assets).map((e) => ({ ...e, source: "asset" as const }));
-  const timelineGames = games.map((g) => ({
-    id: g.id,
-    title: g.title,
-    playStatus: g.playStatus,
-    coverImage: g.coverImage,
-    ownerships: g.ownerships.map((o) => ({
-      id: o.id,
-      platform: o.platform,
-      paidAmountCny: o.paidAmountCny,
-      purchaseDate: o.purchaseDate,
-      soldAmountCny: o.soldAmountCny,
-      soldDate: o.soldDate,
-      ownershipStatus: o.ownershipStatus
-    })),
-    addOns: g.ownerships.flatMap((o) =>
-      (o.addOns ?? []).map((a) => ({ id: a.id, name: a.name, paidAmountCny: a.paidAmountCny, purchaseDate: a.purchaseDate }))
-    )
-  }));
-  const gameEvents = buildGameTimelineEvents(timelineGames);
-
-  const allEvents: UnifiedTimelineEvent[] = [...assetEvents, ...gameEvents].filter((event) => {
-    if (selectedType !== "all" && event.type !== selectedType) return false;
-    return inDateRange(event.dateKey, start, end);
-  });
-
-  const groups = groupUnifiedTimelineEventList(allEvents, sort);
+  const filters = parseTimelineFilters(params);
+  const [result, options] = await Promise.all([getTimelinePage(filters), getTimelineOptions()]);
+  const { groups } = result;
+  const { start, end, type: selectedType, status: selectedStatus, categoryId: selectedCategoryId,
+    platform: selectedPlatform, gameStatus: selectedGameStatus, sort, search } = filters;
+  const hasFilters = Boolean(start || end || search || selectedType !== "all" || selectedStatus !== "all" ||
+    selectedCategoryId !== "all" || selectedPlatform !== "all" || selectedGameStatus !== "all");
 
   return (
     <div className="timeline-page">
@@ -211,6 +52,7 @@ export default async function TimelinePage({
       </div>
 
       <TimelineFilterToolbar
+        key={JSON.stringify(filters)}
         start={start}
         end={end}
         selectedType={selectedType}
@@ -220,18 +62,20 @@ export default async function TimelinePage({
         selectedGameStatus={selectedGameStatus}
         sort={sort}
         search={search}
-        categories={categories}
-        platforms={platforms.map((p) => p.platform)}
+        categories={options.categories}
+        platforms={options.platforms}
       />
 
       {groups.length === 0 ? (
         <section className="card timeline-empty">
           <div className="timeline-empty-icon"><Icon name="time" size={28} /></div>
-          <strong>暂无时间线记录</strong>
-          <p>添加资产或游戏后，它们会出现在时间线中。</p>
+          <strong>{hasFilters ? "当前筛选下暂无时间线记录" : "暂无时间线记录"}</strong>
+          <p>{hasFilters ? "调整日期或筛选条件，或重置筛选查看全部记录。" : "添加资产或游戏后，它们会出现在时间线中。"}</p>
           <div style={{ display: "flex", gap: 10 }}>
-            <Link className="btn btn-light" href="/assets">添加资产</Link>
-            <Link className="btn btn-light" href="/games">添加游戏</Link>
+            {hasFilters ? <Link className="btn btn-light" href="/timeline">重置筛选</Link> : <>
+              <Link className="btn btn-light" href="/assets">添加资产</Link>
+              <Link className="btn btn-light" href="/games">添加游戏</Link>
+            </>}
           </div>
         </section>
       ) : (
@@ -310,6 +154,7 @@ export default async function TimelinePage({
           ))}
         </section>
       )}
+      <PaginationLinks {...result} path="/timeline" params={params} />
     </div>
   );
 }
