@@ -696,9 +696,20 @@ html[data-mode="dark"] .asset-tag-choice.active {
   display: grid;
   place-items: center;
   border-radius: 10px;
-  background: #dfe7dc;
-  color: #fffffb;
+  background: var(--location-color, var(--forest));
+  color: var(--primary-contrast);
   transition: transform 160ms ease, box-shadow 160ms ease;
+}
+
+/* Keep saved location hues, with a brighter foreground on dark tinted surfaces. */
+html[data-mode="dark"] .location-node-icon:not(.is-unset) {
+  background: color-mix(in srgb, var(--location-color, var(--forest)) 20%, var(--surface-muted-strong));
+  color: color-mix(in srgb, var(--location-color, var(--forest)) 25%, var(--text));
+}
+
+.location-node-icon.is-unset {
+  background: var(--surface-muted-strong);
+  color: var(--muted);
 }
 
 .location-tree-node:hover .location-node-icon,

@@ -1,5 +1,6 @@
 "use client";
 
+import { SlidingPills } from "@/components/sliding-pills";
 import Link from "next/link";
 import type { CSSProperties, FormEvent } from "react";
 import { useEffect, useMemo, useState } from "react";
@@ -235,7 +236,7 @@ export function LocationManager() {
       <div className="location-tree-item" key={node.id}>
         <button className={`location-tree-node ${selectedId === node.id ? "active" : ""}`} style={{ paddingLeft: 10 + node.depth * 18 }} onClick={() => setSelectedId(node.id)}>
           <span className="location-tree-toggle" onClick={(event) => { event.stopPropagation(); if (hasChildren) toggleExpanded(node.id); }}>{hasChildren && <Icon name={isOpen ? "arrow-down-s" : "arrow-right-s"} size={14} />}</span>
-          <span className="location-node-icon" style={{ background: node.color ?? "#6d8c89" }}><Icon name={taxonomyIcon(node.icon ?? "Home")} size={14} /></span>
+          <span className="location-node-icon" style={{ "--location-color": node.color ?? "var(--forest)" } as CSSProperties}><Icon name={taxonomyIcon(node.icon ?? "Home")} size={14} /></span>
           <span className="location-node-name">{node.name}</span>
           <em>{node.totalAssetCount ?? 0}</em>
         </button>
@@ -296,7 +297,7 @@ export function LocationManager() {
           <div className="location-tree-section-label">待整理</div>
           <button className={`location-tree-node unset ${selectedId === "unset" ? "active" : ""}`} onClick={() => setSelectedId("unset")}>
             <span className="location-tree-toggle"></span>
-            <span className="location-node-icon"><Icon name="question" size={14} /></span>
+            <span className="location-node-icon is-unset"><Icon name="question" size={14} /></span>
             <span className="location-node-name">未设置位置</span>
             <em>{data.summary.unsetAssetCount}</em>
           </button>
@@ -339,7 +340,7 @@ export function LocationManager() {
                 <div className="location-child-grid">
                   {childLocations.map((child) => (
                     <button className="location-child-card" onClick={() => setSelectedId(child.id)} key={child.id}>
-                      <span className="location-node-icon" style={{ background: child.color ?? "#6d8c89" }}><Icon name={taxonomyIcon(child.icon ?? "Home")} size={14} /></span>
+                      <span className="location-node-icon" style={{ "--location-color": child.color ?? "var(--forest)" } as CSSProperties}><Icon name={taxonomyIcon(child.icon ?? "Home")} size={14} /></span>
                       <strong>{child.name}</strong>
                       <em>{child.totalAssetCount ?? 0} 件 · {currency(child.totalAssetValue ?? 0)}</em>
                     </button>
@@ -359,10 +360,10 @@ export function LocationManager() {
               <div>
                 <h3>{selectedLocation ? "资产列表" : "未设置位置资产"}</h3>
                 {selectedLocation && (
-                  <div className="segmented-control location-scope-toggle">
-                    <button className={`segmented-btn ${assetScope === "direct" ? "active" : ""}`} onClick={() => setAssetScope("direct")}>仅本位置</button>
-                    <button className={`segmented-btn ${assetScope === "descendants" ? "active" : ""}`} onClick={() => setAssetScope("descendants")}>包含子位置</button>
-                  </div>
+                  <SlidingPills className="segmented-control location-scope-toggle" role="group" aria-label="位置资产范围">
+                    <button className={`segmented-btn ${assetScope === "direct" ? "active" : ""}`} aria-pressed={assetScope === "direct"} onClick={() => setAssetScope("direct")}>仅本位置</button>
+                    <button className={`segmented-btn ${assetScope === "descendants" ? "active" : ""}`} aria-pressed={assetScope === "descendants"} onClick={() => setAssetScope("descendants")}>包含子位置</button>
+                  </SlidingPills>
                 )}
               </div>
               <div className="button-row">

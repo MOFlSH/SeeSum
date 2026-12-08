@@ -1,0 +1,432 @@
+/* Bear-inspired palettes, adapted to SeeSum's surface and chart roles. */
+:root {
+  --theme-swatch-red-graphite: #aa464b;
+  --theme-swatch-rose-pine: #95475f;
+  --theme-swatch-duotone-snow: #3f627c;
+  --theme-swatch-catppuccin: #6551a0;
+}
+
+html[data-mode="dark"] {
+  --theme-swatch-red-graphite: #e7a0a4;
+  --theme-swatch-rose-pine: #ebbcba;
+  --theme-swatch-duotone-snow: #b0ccdf;
+  --theme-swatch-catppuccin: #c6a0f6;
+}
+
+html:is([data-theme="red-graphite"], [data-theme="rose-pine"], [data-theme="duotone-snow"], [data-theme="catppuccin"]) {
+  --surface-gradient-card: linear-gradient(135deg, var(--surface-raised), var(--surface));
+  --surface-gradient-hero:
+    radial-gradient(circle at 8% 0%, color-mix(in srgb, var(--pale) 20%, transparent), transparent 30%),
+    linear-gradient(135deg, var(--surface), var(--snow));
+  --surface-gradient-panel:
+    radial-gradient(circle at 18% 0%, color-mix(in srgb, var(--pale) 14%, transparent), transparent 34%),
+    var(--surface);
+  --surface-gradient-smart:
+    radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--pale) 18%, transparent), transparent 28%),
+    var(--surface);
+  --shadow: 0 18px 50px rgba(28, 26, 32, 0.055);
+  --control-shadow: 0 10px 28px rgba(28, 26, 32, 0.06);
+  --focus-ring: color-mix(in srgb, var(--forest) 10%, transparent);
+  --scrim: rgba(16, 18, 24, 0.4);
+}
+
+html[data-mode="dark"]:is([data-theme="red-graphite"], [data-theme="rose-pine"], [data-theme="duotone-snow"], [data-theme="catppuccin"]) {
+  --shadow: 0 18px 50px rgba(0, 0, 0, 0.22);
+  --control-shadow: 0 14px 34px rgba(0, 0, 0, 0.24);
+  --focus-ring: color-mix(in srgb, var(--forest) 14%, transparent);
+  --scrim: rgba(0, 0, 0, 0.58);
+}
+
+html:is([data-theme="red-graphite"], [data-theme="rose-pine"], [data-theme="duotone-snow"], [data-theme="catppuccin"])
+  :is(.input, .select, .textarea, .custom-select-trigger, .seesum-date-trigger):is(:focus-visible, .open, .active) {
+  border-color: var(--forest);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+html:is([data-theme="red-graphite"], [data-theme="rose-pine"], [data-theme="duotone-snow"], [data-theme="catppuccin"])
+  :is(input, textarea)::placeholder {
+  color: var(--weak);
+  opacity: 1;
+}
+
+html:is([data-theme="red-graphite"], [data-theme="rose-pine"], [data-theme="duotone-snow"], [data-theme="catppuccin"]) ::selection {
+  background: color-mix(in srgb, var(--forest) 22%, var(--surface));
+  color: var(--text);
+}
+
+/* Red Graphite: a charcoal navigation rail against warm paper. */
+html[data-theme="red-graphite"] {
+  --forest: #aa464b;
+  --forest-soft: #f4e5e5;
+  --snow: #f7f6f5;
+  --surface: #ffffff;
+  --surface-raised: #fffdfd;
+  --surface-muted: #f0eded;
+  --surface-muted-strong: #eeeaeb;
+  --pale: #d8a2a5;
+  --warm: #f0eded;
+  --frost: #e8e3e5;
+  --line: rgba(70, 57, 64, 0.1);
+  --control-surface: #ffffff;
+  --control-surface-soft: #f2eeee;
+  --control-line: rgba(70, 57, 64, 0.15);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23766e72'%3E%3Cpath d='m6 10 6 6 6-6z'/%3E%3C/svg%3E");
+  --text: #282529;
+  --body-text: #443e43;
+  --muted: #676065;
+  --weak: #70676d;
+  --danger: #993c2c;
+  --primary-contrast: #ffffff;
+  --primary-hover: #943b40;
+  --sidebar: #303034;
+  --brand-mark: #49363b;
+  --nav-text: #e1dce0;
+  --sidebar-text: #f5f1f3;
+  --sidebar-muted: #c2b9bf;
+  --sidebar-weak: #b3a9b0;
+  --sidebar-accent: #f0afb1;
+  --sidebar-accent-soft: #4c343a;
+  --sidebar-line: #51494f;
+  --sidebar-control: #39363c;
+  --sidebar-control-soft: #454047;
+  --sidebar-focus: #e7a0a4;
+  --chart-primary: #b9666d;
+  --chart-primary-strong: #9f4650;
+  --chart-category-1: #b45f68;
+  --chart-category-2: #638a8c;
+  --chart-category-3: #b18b51;
+  --chart-category-4: #89759d;
+  --chart-category-5: #788e68;
+  --chart-category-6: #6a7f9f;
+  --status-active: #789183;
+  --status-retired: #a9a2a8;
+  --status-sold: #7995a5;
+  --status-lost: #bc7868;
+}
+
+html[data-mode="dark"][data-theme="red-graphite"] {
+  --forest: #e7a0a4;
+  --forest-soft: #39262d;
+  --snow: #171619;
+  --surface: #211f23;
+  --surface-raised: #29262c;
+  --surface-muted: #2b272d;
+  --surface-muted-strong: #302b32;
+  --pale: #98656d;
+  --warm: #2b272d;
+  --frost: #383139;
+  --line: rgba(235, 221, 229, 0.12);
+  --control-surface: #29252c;
+  --control-surface-soft: #302a32;
+  --control-line: rgba(235, 221, 229, 0.16);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23a49aa1'%3E%3Cpath d='m6 10 6 6 6-6z'/%3E%3C/svg%3E");
+  --text: #f2edf0;
+  --body-text: #dbd2d8;
+  --muted: #b9adb5;
+  --weak: #a49aa1;
+  --danger: #eba28a;
+  --primary-contrast: #21161a;
+  --primary-hover: #f1b8bb;
+  --sidebar: #1c1a1e;
+  --brand-mark: #3c292f;
+  --nav-text: #d6cbd2;
+  --sidebar-text: #f2edf0;
+  --sidebar-muted: #b9adb5;
+  --sidebar-weak: #a49aa1;
+  --sidebar-accent: #e7a0a4;
+  --sidebar-accent-soft: #39262d;
+  --sidebar-line: #44373f;
+  --sidebar-control: #29252c;
+  --sidebar-control-soft: #302a32;
+  --sidebar-focus: #e7a0a4;
+  --chart-primary: #d78e97;
+  --chart-primary-strong: #edb0b6;
+  --chart-category-1: #df9aa5;
+  --chart-category-2: #88b7b5;
+  --chart-category-3: #d8bc83;
+  --chart-category-4: #b7a0cc;
+  --chart-category-5: #a6bd8a;
+  --chart-category-6: #94acca;
+  --status-active: #9cb7a6;
+  --status-retired: #90848e;
+  --status-sold: #92b1c3;
+  --status-lost: #d59a87;
+}
+
+/* Rosé Pine: Dawn's cream and dusty rose, with a violet night palette. */
+html[data-theme="rose-pine"] {
+  --forest: #95475f;
+  --forest-soft: #f1e2e5;
+  --snow: #faf4ed;
+  --surface: #fffaf3;
+  --surface-raised: #fffdf8;
+  --surface-muted: #f3eae3;
+  --surface-muted-strong: #efe4df;
+  --pale: #d9b1b4;
+  --warm: #f2e8e2;
+  --frost: #e9dedb;
+  --line: rgba(87, 73, 89, 0.11);
+  --control-surface: #fffaf4;
+  --control-surface-soft: #f4eae5;
+  --control-line: rgba(87, 73, 89, 0.16);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%237b6d7a'%3E%3Cpath d='m6 10 6 6 6-6z'/%3E%3C/svg%3E");
+  --text: #403747;
+  --body-text: #575061;
+  --muted: #6c6070;
+  --weak: #726472;
+  --danger: #a3453f;
+  --primary-contrast: #fffaf4;
+  --primary-hover: #88435a;
+  --sidebar: #efe5df;
+  --brand-mark: #e4d2d6;
+  --nav-text: #625365;
+  --chart-primary: #b46b87;
+  --chart-primary-strong: #9e5069;
+  --chart-category-1: #ac6080;
+  --chart-category-2: #477b81;
+  --chart-category-3: #9275aa;
+  --chart-category-4: #b48a45;
+  --chart-category-5: #67958d;
+  --chart-category-6: #b87861;
+  --status-active: #78a299;
+  --status-retired: #aa9ba7;
+  --status-sold: #8d81aa;
+  --status-lost: #bd8274;
+}
+
+html[data-mode="dark"][data-theme="rose-pine"] {
+  --forest: #ebbcba;
+  --forest-soft: #3b2c3c;
+  --snow: #191724;
+  --surface: #211f2e;
+  --surface-raised: #292637;
+  --surface-muted: #292535;
+  --surface-muted-strong: #302b3f;
+  --pale: #98798f;
+  --warm: #292535;
+  --frost: #393249;
+  --line: rgba(224, 222, 244, 0.12);
+  --control-surface: #292637;
+  --control-surface-soft: #302a3d;
+  --control-line: rgba(224, 222, 244, 0.16);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%239d93af'%3E%3Cpath d='m6 10 6 6 6-6z'/%3E%3C/svg%3E");
+  --text: #e0def4;
+  --body-text: #d0cadf;
+  --muted: #b4a8c5;
+  --weak: #9d93af;
+  --danger: #eda294;
+  --primary-contrast: #231c2a;
+  --primary-hover: #f4d2cf;
+  --sidebar: #171521;
+  --brand-mark: #382b3d;
+  --nav-text: #ccc2dc;
+  --chart-primary: #d6a0b4;
+  --chart-primary-strong: #ebbcba;
+  --chart-category-1: #ebbcba;
+  --chart-category-2: #9ccfd8;
+  --chart-category-3: #c4a7e7;
+  --chart-category-4: #f6c177;
+  --chart-category-5: #86b4a5;
+  --chart-category-6: #db8caa;
+  --status-active: #96c3b5;
+  --status-retired: #91829e;
+  --status-sold: #b5a0d0;
+  --status-lost: #dba097;
+}
+
+/* Duotone Snow: a blue-grey rail and snow-white content surfaces. */
+html[data-theme="duotone-snow"] {
+  --forest: #3f627c;
+  --forest-soft: #e1ebf2;
+  --snow: #f4f7fa;
+  --surface: #ffffff;
+  --surface-raised: #fbfdff;
+  --surface-muted: #edf2f6;
+  --surface-muted-strong: #e7eef4;
+  --pale: #a9c4d7;
+  --warm: #edf2f6;
+  --frost: #dfe8f0;
+  --line: rgba(48, 70, 91, 0.1);
+  --control-surface: #ffffff;
+  --control-surface-soft: #edf3f7;
+  --control-line: rgba(48, 70, 91, 0.16);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%236b7988'%3E%3Cpath d='m6 10 6 6 6-6z'/%3E%3C/svg%3E");
+  --text: #243340;
+  --body-text: #3c4f5f;
+  --muted: #5b6e7e;
+  --weak: #607080;
+  --danger: #a24e45;
+  --primary-contrast: #ffffff;
+  --primary-hover: #324f65;
+  --sidebar: #293746;
+  --brand-mark: #405667;
+  --nav-text: #d3dfe9;
+  --sidebar-text: #f0f5f8;
+  --sidebar-muted: #b5c5d3;
+  --sidebar-weak: #a1b4c5;
+  --sidebar-accent: #c0d9eb;
+  --sidebar-accent-soft: #3a5064;
+  --sidebar-line: #4a5f71;
+  --sidebar-control: #334556;
+  --sidebar-control-soft: #3e5266;
+  --sidebar-focus: #b0ccdf;
+  --chart-primary: #729ab9;
+  --chart-primary-strong: #4b7493;
+  --chart-category-1: #597e9e;
+  --chart-category-2: #729b96;
+  --chart-category-3: #b38d5a;
+  --chart-category-4: #947d9f;
+  --chart-category-5: #b77673;
+  --chart-category-6: #8d9664;
+  --status-active: #88a6b9;
+  --status-retired: #a1adb7;
+  --status-sold: #87a79b;
+  --status-lost: #bd8279;
+}
+
+html[data-mode="dark"][data-theme="duotone-snow"] {
+  --forest: #b0ccdf;
+  --forest-soft: #2d4255;
+  --snow: #141e28;
+  --surface: #1c2935;
+  --surface-raised: #243442;
+  --surface-muted: #253542;
+  --surface-muted-strong: #2a3b4b;
+  --pale: #65869e;
+  --warm: #253542;
+  --frost: #33495b;
+  --line: rgba(207, 225, 238, 0.13);
+  --control-surface: #243442;
+  --control-surface-soft: #2a3b4b;
+  --control-line: rgba(207, 225, 238, 0.17);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2390a3b5'%3E%3Cpath d='m6 10 6 6 6-6z'/%3E%3C/svg%3E");
+  --text: #e8f0f5;
+  --body-text: #d3e0e9;
+  --muted: #acbfce;
+  --weak: #99adbf;
+  --danger: #e5a094;
+  --primary-contrast: #17232e;
+  --primary-hover: #cce0ee;
+  --sidebar: #111b25;
+  --brand-mark: #304657;
+  --nav-text: #c4d4e1;
+  --sidebar-text: #e8f0f5;
+  --sidebar-muted: #acbfce;
+  --sidebar-weak: #99adbf;
+  --sidebar-accent: #b0ccdf;
+  --sidebar-accent-soft: #2d4255;
+  --sidebar-line: #3e5366;
+  --sidebar-control: #243442;
+  --sidebar-control-soft: #2a3b4b;
+  --sidebar-focus: #b0ccdf;
+  --chart-primary: #94b9d2;
+  --chart-primary-strong: #bad7eb;
+  --chart-category-1: #9fc2df;
+  --chart-category-2: #8ebdb3;
+  --chart-category-3: #dbbf88;
+  --chart-category-4: #bba5cb;
+  --chart-category-5: #d99d97;
+  --chart-category-6: #b5c393;
+  --status-active: #97bacd;
+  --status-retired: #8699aa;
+  --status-sold: #9cbeaf;
+  --status-lost: #d7a49a;
+}
+
+/* Catppuccin: Latte's cool paper and Macchiato's indigo, with mint accents. */
+html[data-theme="catppuccin"] {
+  --forest: #6551a0;
+  --forest-soft: #e8e2f5;
+  --snow: #eff1f5;
+  --surface: #ffffff;
+  --surface-raised: #fcfcff;
+  --surface-muted: #e8eaf2;
+  --surface-muted-strong: #e4e7f0;
+  --pale: #bbb2dc;
+  --warm: #e8eaf2;
+  --frost: #dce0ec;
+  --line: rgba(76, 79, 105, 0.11);
+  --control-surface: #ffffff;
+  --control-surface-soft: #e8ebf3;
+  --control-line: rgba(76, 79, 105, 0.16);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%235f637a'%3E%3Cpath d='m6 10 6 6 6-6z'/%3E%3C/svg%3E");
+  --text: #303448;
+  --body-text: #4c4f69;
+  --muted: #5e637e;
+  --weak: #5f637a;
+  --danger: #9c414f;
+  --primary-contrast: #ffffff;
+  --primary-hover: #57458d;
+  --sidebar: #e2e5f0;
+  --brand-mark: #d6cde8;
+  --nav-text: #535770;
+  --chart-primary: #927bb9;
+  --chart-primary-strong: #705b9c;
+  --chart-category-1: #8d71af;
+  --chart-category-2: #438f88;
+  --chart-category-3: #6486b1;
+  --chart-category-4: #b88065;
+  --chart-category-5: #9a8745;
+  --chart-category-6: #aa708f;
+  --status-active: #629b8b;
+  --status-retired: #969bad;
+  --status-sold: #7c95b4;
+  --status-lost: #c6808b;
+}
+
+html[data-mode="dark"][data-theme="catppuccin"] {
+  --forest: #c6a0f6;
+  --forest-soft: #3d3356;
+  --snow: #24273a;
+  --surface: #2b3046;
+  --surface-raised: #323850;
+  --surface-muted: #30364f;
+  --surface-muted-strong: #353c56;
+  --pale: #8070a1;
+  --warm: #30364f;
+  --frost: #404863;
+  --line: rgba(202, 211, 245, 0.13);
+  --control-surface: #323850;
+  --control-surface-soft: #353c56;
+  --control-line: rgba(202, 211, 245, 0.17);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23a3adcb'%3E%3Cpath d='m6 10 6 6 6-6z'/%3E%3C/svg%3E");
+  --text: #cad3f5;
+  --body-text: #c0c9e8;
+  --muted: #acb6d5;
+  --weak: #a3adcb;
+  --danger: #ed8796;
+  --primary-contrast: #242038;
+  --primary-hover: #d3b5fc;
+  --sidebar: #1e2233;
+  --brand-mark: #413653;
+  --nav-text: #bdc6e5;
+  --chart-primary: #b69adf;
+  --chart-primary-strong: #c6a0f6;
+  --chart-category-1: #c6a0f6;
+  --chart-category-2: #8bd5ca;
+  --chart-category-3: #8aadf4;
+  --chart-category-4: #f5a97f;
+  --chart-category-5: #eed49f;
+  --chart-category-6: #f5bde6;
+  --status-active: #8bd5ca;
+  --status-retired: #929bb6;
+  --status-sold: #8aadf4;
+  --status-lost: #ed8796;
+}
+
+/* Keep contrast local to the dark rail, including the mobile navigation drawer. */
+html:is([data-theme="red-graphite"], [data-theme="duotone-snow"]) .sidebar {
+  color-scheme: dark;
+  --text: var(--sidebar-text);
+  --body-text: var(--nav-text);
+  --muted: var(--sidebar-muted);
+  --weak: var(--sidebar-weak);
+  --forest: var(--sidebar-accent);
+  --forest-soft: var(--sidebar-accent-soft);
+  --line: var(--sidebar-line);
+  --surface-muted: var(--sidebar-control-soft);
+  --control-surface: var(--sidebar-control);
+  --control-surface-soft: var(--sidebar-control-soft);
+  --control-line: var(--sidebar-line);
+  --focus-ring: var(--sidebar-focus);
+}

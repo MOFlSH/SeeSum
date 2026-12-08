@@ -1,5 +1,6 @@
 "use client";
 
+import { ViewportPortal } from "@/components/viewport-portal";
 import { FormEvent, useState } from "react";
 import { DatePicker, isoDate, todayDate } from "@/components/date-picker";
 import { CustomSelect } from "@/components/custom-select";
@@ -107,7 +108,7 @@ export function GameOwnershipDrawer({
     }
   }
 
-  return (
+  return <ViewportPortal>
     <div className="record-drawer-backdrop">
       <aside ref={dialogRef} className="record-drawer-panel" role="dialog" aria-modal="true" aria-label={title}>
         <header className="record-drawer-head">
@@ -195,5 +196,5 @@ export function GameOwnershipDrawer({
         </footer>
       </aside>
     </div>
-  );
+  </ViewportPortal>;
 }

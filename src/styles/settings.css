@@ -91,6 +91,10 @@
 .settings-theme-option[data-theme-choice="soft-blue"] { --theme-swatch: var(--theme-swatch-soft-blue); }
 .settings-theme-option[data-theme-choice="cafe-beige"] { --theme-swatch: var(--theme-swatch-cafe-beige); }
 .settings-theme-option[data-theme-choice="fresh-white"] { --theme-swatch: var(--theme-swatch-fresh-white); }
+.settings-theme-option[data-theme-choice="red-graphite"] { --theme-swatch: var(--theme-swatch-red-graphite); }
+.settings-theme-option[data-theme-choice="rose-pine"] { --theme-swatch: var(--theme-swatch-rose-pine); }
+.settings-theme-option[data-theme-choice="duotone-snow"] { --theme-swatch: var(--theme-swatch-duotone-snow); }
+.settings-theme-option[data-theme-choice="catppuccin"] { --theme-swatch: var(--theme-swatch-catppuccin); }
 .settings-theme-option:hover { border-color: var(--forest); }
 .settings-theme-option.active { border-color: var(--forest); background: var(--forest-soft); color: var(--forest); }
 .settings-theme-dot { flex: 0 0 22px; width: 22px; height: 22px; border-radius: 999px; background: var(--theme-swatch); }

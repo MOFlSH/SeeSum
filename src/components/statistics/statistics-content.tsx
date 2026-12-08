@@ -1,5 +1,6 @@
 "use client";
 
+import { SlidingPills } from "@/components/sliding-pills";
 import { useMemo, useState } from "react";
 import {
   CashFlowBarChart,
@@ -46,7 +47,7 @@ function groupRankings(rankings: RankingItem[]): { title: string; items: Ranking
 
 function TrendSwitcher({ options, active, onChange }: { options: { key: string; label: string }[]; active: string; onChange: (key: string) => void }) {
   return (
-    <div className="statistics-trend-switcher" role="group" aria-label="趋势切换">
+    <SlidingPills className="statistics-trend-switcher" tone="solid" role="group" aria-label="趋势切换">
       {options.map((option) => (
         <button
           key={option.key}
@@ -58,7 +59,7 @@ function TrendSwitcher({ options, active, onChange }: { options: { key: string; 
           {option.label}
         </button>
       ))}
-    </div>
+    </SlidingPills>
   );
 }
 

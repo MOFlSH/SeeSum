@@ -1,5 +1,6 @@
 "use client";
 
+import { SlidingPills } from "@/components/sliding-pills";
 import { type ReactNode } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/icon";
@@ -344,7 +345,7 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
 
       {/* Tabs */}
       <div className="asset-detail-tabs subscription-detail-tabs refined-detail-tabs">
-        <nav className="asset-detail-tab-list" aria-label="订阅详情" role="tablist">
+        <SlidingPills as="nav" className="asset-detail-tab-list" tone="solid" aria-label="订阅详情" role="tablist">
           <button id="subscription-tab-overview" aria-controls="overview" aria-selected={activeTab === "overview"} className={`asset-detail-tab ${activeTab === "overview" ? "active" : ""}`} onClick={() => setActiveTab("overview")} role="tab" type="button">
             <Icon name="file-list-3" size="tag" />概览
           </button>
@@ -354,7 +355,7 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
           <button id="subscription-tab-docs" aria-controls="docs" aria-selected={activeTab === "docs"} className={`asset-detail-tab ${activeTab === "docs" ? "active" : ""}`} onClick={() => setActiveTab("docs")} role="tab" type="button">
             <Icon name="attachment-2" size="tag" />凭证与备注
           </button>
-        </nav>
+        </SlidingPills>
       </div>
 
       {/* Tab Panels */}

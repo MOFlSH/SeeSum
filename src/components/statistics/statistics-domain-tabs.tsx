@@ -1,5 +1,6 @@
 "use client";
 
+import { SlidingPills } from "@/components/sliding-pills";
 import type { StatisticsScope } from "@/lib/statistics/types";
 
 const TABS: { scope: StatisticsScope; label: string }[] = [
@@ -17,7 +18,7 @@ export function StatisticsDomainTabs({
   onScopeChange: (scope: StatisticsScope) => void;
 }) {
   return (
-    <div className="statistics-domain-tabs" role="tablist" aria-label="统计业务域">
+    <SlidingPills className="statistics-domain-tabs" role="tablist" aria-label="统计业务域">
       {TABS.map((tab) => {
         const active = tab.scope === activeScope;
         return (
@@ -46,6 +47,6 @@ export function StatisticsDomainTabs({
           </button>
         );
       })}
-    </div>
+    </SlidingPills>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { ViewportPortal } from "@/components/viewport-portal";
 import type { FormEvent } from "react";
 import { useState } from "react";
 import { CustomSelect } from "@/components/custom-select";
@@ -74,7 +75,7 @@ export function ReminderDrawer({ reminder, assets, onClose, onSaved }: Props) {
     ...assets.map((asset) => ({ value: asset.id, label: asset.name }))
   ];
 
-  return (
+  return <ViewportPortal>
     <div className="record-drawer-backdrop">
       <aside ref={dialogRef} className="record-drawer-panel reminder-drawer-panel" role="dialog" aria-modal="true" aria-label={isEdit ? "编辑提醒" : "新建提醒"}>
         <header className="record-drawer-head">
@@ -113,5 +114,5 @@ export function ReminderDrawer({ reminder, assets, onClose, onSaved }: Props) {
         </footer>
       </aside>
     </div>
-  );
+  </ViewportPortal>;
 }

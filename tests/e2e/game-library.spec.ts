@@ -17,8 +17,8 @@ test.describe("游戏库用户旅程", () => {
     await expect(card).toContainText("Steam");
     await expect(card).toContainText("Switch");
     // 摘要区展示当前收藏 / 当前持有投入（active ownerships 含 DLC = 628）
-    await expect(page.locator(".game-library-summary")).toContainText("当前收藏");
-    await expect(page.locator(".game-library-summary")).toContainText("¥628");
+    await expect(page.locator(".game-library-overview-bar")).toContainText("当前收藏");
+    await expect(page.locator(".game-library-overview-bar")).toContainText("¥628");
   });
 
   test("愿望单视图：仅愿望单游戏展示", async ({ page }) => {
@@ -151,7 +151,8 @@ test.describe("游戏库用户旅程", () => {
     await api.post(`/api/games/${target.id}/ownerships`, { data: { platform: "Steam", mediaFormat: "DIGITAL", acquisitionType: "FREE_CLAIM" } });
 
     await page.goto(`/games/${source.id}`);
-    await page.getByRole("button", { name: "合并档案" }).click();
+    await page.locator(".game-detail-more-menu").getByRole("button", { name: "更多", exact: true }).click();
+    await page.getByRole("menuitem", { name: "合并档案" }).click();
     const picker = page.getByRole("dialog", { name: "选择合并目标" });
     await picker.locator('input[placeholder="输入游戏名称…"]').fill(`待合并目标 ${suffix}`);
     await picker.getByRole("button", { name: new RegExp(`待合并目标 ${suffix}`) }).click();

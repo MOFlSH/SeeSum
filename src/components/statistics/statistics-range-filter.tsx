@@ -1,5 +1,6 @@
 "use client";
 
+import { SlidingPills } from "@/components/sliding-pills";
 import { useState } from "react";
 import { DatePicker } from "@/components/date-picker";
 import type { StatisticsPreset } from "@/lib/statistics/types";
@@ -47,7 +48,7 @@ export function StatisticsRangeFilter({
 
   return (
     <div className="statistics-range-filter" role="group" aria-label="时间范围">
-      <div className="statistics-preset-tabs" role="tablist">
+      <SlidingPills className="statistics-preset-tabs" tone="solid" role="tablist">
         {PRESETS.map((item) => (
           <button
             key={item.key}
@@ -63,7 +64,7 @@ export function StatisticsRangeFilter({
             {item.label}
           </button>
         ))}
-      </div>
+      </SlidingPills>
 
       {activePreset === "custom" && (
         <div className="statistics-custom-range">

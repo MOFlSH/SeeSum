@@ -1,5 +1,6 @@
 "use client";
 
+import { ViewportPortal } from "@/components/viewport-portal";
 import { FormEvent, useState } from "react";
 import { CustomSelect } from "@/components/custom-select";
 import { Icon } from "@/components/icon";
@@ -65,7 +66,7 @@ export function GameWishDrawer({
     }
   }
 
-  return (
+  return <ViewportPortal>
     <div className="record-drawer-backdrop">
       <aside className="record-drawer-panel" role="dialog" aria-modal="true" aria-label="愿望单">
         <header className="record-drawer-head">
@@ -116,5 +117,5 @@ export function GameWishDrawer({
         </footer>
       </aside>
     </div>
-  );
+  </ViewportPortal>;
 }

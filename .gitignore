@@ -16,3 +16,5 @@ uploads/*
 test-results/
 playwright-report/
 .workbuddy/
+
+.DS_Store

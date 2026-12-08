@@ -1,5 +1,6 @@
 "use client";
 
+import { ViewportPortal } from "@/components/viewport-portal";
 import { Icon } from "@/components/icon";
 import { useDialogFocus } from "@/components/use-dialog-focus";
 import { SubscriptionForm } from "./subscription-form";
@@ -15,11 +16,11 @@ type Props = {
 export function SubscriptionDrawer({ asset, meta, onClose, onSaved }: Props) {
   const dialogRef = useDialogFocus<HTMLDivElement>({ onClose });
 
-  return (
+  return <ViewportPortal>
     <div ref={dialogRef} className="drawer" role="dialog" aria-modal="true" aria-label={asset ? "修改软件服务" : "新增软件服务"}>
       <div className="drawer-panel">
         <SubscriptionForm asset={asset} meta={meta} onClose={onClose} onSaved={onSaved} />
       </div>
     </div>
-  );
+  </ViewportPortal>;
 }

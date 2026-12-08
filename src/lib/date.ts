@@ -1,5 +1,14 @@
 export const DAY_MS = 86400000;
 
+/** Signed calendar-day difference for deadlines, without DST-length or time-of-day drift. */
+export function signedDaysBetween(start: Date | string, end: Date | string) {
+  const from = new Date(start);
+  const to = new Date(end);
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return null;
+  const calendarTime = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  return Math.round((calendarTime(to) - calendarTime(from)) / DAY_MS);
+}
+
 export function parseDate(value?: string | null) {
   if (!value) return null;
   const date = new Date(value);

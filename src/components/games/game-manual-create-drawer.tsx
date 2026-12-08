@@ -1,5 +1,6 @@
 "use client";
 
+import { ViewportPortal } from "@/components/viewport-portal";
 import { FormEvent, useState } from "react";
 import { DatePicker } from "@/components/date-picker";
 import { CustomSelect } from "@/components/custom-select";
@@ -145,7 +146,7 @@ export function GameManualCreateDrawer({
     }
   }
 
-  return (
+  return <ViewportPortal>
     <div className="record-drawer-backdrop">
       <aside ref={dialogRef} className="record-drawer-panel game-record-drawer-panel" role="dialog" aria-modal="true" aria-label="新增游戏">
         <header className="record-drawer-head">
@@ -242,5 +243,5 @@ export function GameManualCreateDrawer({
         </footer>
       </aside>
     </div>
-  );
+  </ViewportPortal>;
 }

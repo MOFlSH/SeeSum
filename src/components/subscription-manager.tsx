@@ -1,5 +1,6 @@
 "use client";
 
+import { SlidingPills } from "@/components/sliding-pills";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -382,9 +383,10 @@ export function SubscriptionManager() {
 
       <div className="toolbar-view-row">
         <span className="toolbar-result-count">共 {filteredAssets.length} 条记录</span>
-        <div className="segmented-control">
+        <SlidingPills className="segmented-control" role="group" aria-label="订阅视图">
           <button
             className={`segmented-btn ${view === "card" ? "active" : ""}`}
+            aria-pressed={view === "card"}
             onClick={() => setView("card")}
           >
             <Icon name="layout-grid" size={14} />
@@ -392,12 +394,13 @@ export function SubscriptionManager() {
           </button>
           <button
             className={`segmented-btn ${view === "list" ? "active" : ""}`}
+            aria-pressed={view === "list"}
             onClick={() => setView("list")}
           >
             <Icon name="list-check" size={14} />
             <span>列表</span>
           </button>
-        </div>
+        </SlidingPills>
       </div>
 
       {view === "card" ? (

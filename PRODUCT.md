@@ -55,7 +55,7 @@ SeeSum 的差异不在于"记账"本身，而在于把**实物、订阅、游戏
 - 时间线：按日期聚合购入、卖出、退役、丢失与游戏事件，支持筛选与搜索。
 - 提醒中心：系统生成的续费 / 保修事项与用户自建提醒，支持本地"已知悉"与持久化处理状态。
 - 组织：无限层级位置树、分类启用 / 禁用与迁移、标签分组与合并、软删除回收站。
-- 外观：四套主题（forest / soft-blue / cafe-beige / fresh-white）× 浅色 / 暗色模式。
+- 外观：八套主题（forest / soft-blue / cafe-beige / fresh-white / red-graphite / rose-pine / duotone-snow / catppuccin）× 浅色 / 暗色模式。
 - 数据：JSON 业务备份导出；全部数据本地存储。
 
 ### 约束与边界
@@ -86,7 +86,7 @@ SeeSum 的差异不在于"记账"本身，而在于把**实物、订阅、游戏
 
 ## Evidence on Hand
 
-- 实际产品实现：`src/app/`（页面与 API）、`src/components/`（交互组件）、`src/styles/`（四套主题与功能域样式）。
+- 实际产品实现：`src/app/`（页面与 API）、`src/components/`（交互组件）、`src/styles/`（八套主题与功能域样式）。
 - 产品与设计文档：`README.md`、`docs/wiki/`、`docs/` 下的功能 PRD 与审查报告、`CHANGELOG.md`。
 - 本地数据库与上传目录：`data/`、`uploads/`、`public/fonts/`（SF Pro / SF Mono 字体文件）。
 - **不存在**：用户评价、客户案例、媒体报道、价格页、商业授权声明。后续文案不得虚构这些内容。

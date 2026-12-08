@@ -1,5 +1,6 @@
 "use client";
 
+import { SlidingPills } from "@/components/sliding-pills";
 import { useState } from "react";
 import { ValueTrend } from "@/components/charts";
 import { currency } from "@/lib/format";
@@ -44,7 +45,7 @@ export function TrendChartCard({ domainTrends }: { domainTrends: DomainTrends })
         </div>
       </div>
       <div className="chart-card-toolbar">
-        <div className="range-pills" role="group" aria-label="趋势业务域">
+        <SlidingPills className="range-pills" tone="accent" role="group" aria-label="趋势业务域">
           {(Object.keys(DOMAIN_LABELS) as DomainKey[]).map((key) => (
             <button
               key={key}
@@ -57,8 +58,8 @@ export function TrendChartCard({ domainTrends }: { domainTrends: DomainTrends })
               {DOMAIN_LABELS[key].title.replace("新增投入", "").replace("实际支付", "")}
             </button>
           ))}
-        </div>
-        <div className="range-pills" role="group" aria-label="趋势时间范围">
+        </SlidingPills>
+        <SlidingPills className="range-pills" tone="accent" role="group" aria-label="趋势时间范围">
           <button
             type="button"
             className={`pill ${range === "thisYear" ? "green" : ""}`}
@@ -77,7 +78,7 @@ export function TrendChartCard({ domainTrends }: { domainTrends: DomainTrends })
           >
             全部
           </button>
-        </div>
+        </SlidingPills>
       </div>
       {activeData.length === 0 ? (
         <div className="dashboard-empty-state">

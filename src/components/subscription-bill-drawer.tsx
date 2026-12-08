@@ -1,5 +1,6 @@
 "use client";
 
+import { ViewportPortal } from "@/components/viewport-portal";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DatePicker, isoDate, todayDate } from "@/components/date-picker";
@@ -102,7 +103,7 @@ export function SubscriptionBillDrawer({
     }
   }
 
-  return (
+  return <ViewportPortal>
     <div className="record-drawer-backdrop">
       <aside className="record-drawer-panel" role="dialog" aria-modal="true" aria-label={title}>
         <header className="record-drawer-head">
@@ -231,5 +232,5 @@ export function SubscriptionBillDrawer({
         </footer>
       </aside>
     </div>
-  );
+  </ViewportPortal>;
 }

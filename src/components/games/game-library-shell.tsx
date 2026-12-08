@@ -1,5 +1,6 @@
 "use client";
 
+import { SlidingPills } from "@/components/sliding-pills";
 import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { Icon } from "@/components/icon";
@@ -333,7 +334,7 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
           </div>
         )}
         <div className="game-library-toolbar-secondary">
-          <div className="game-library-tabs segmented-control" role="tablist" aria-label="游戏库视图">
+          <SlidingPills className="game-library-tabs segmented-control" role="tablist" aria-label="游戏库视图">
             {TABS.map((tab) => (
               <button
                 key={tab.key}
@@ -346,17 +347,17 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
                 {tab.label}
               </button>
             ))}
-          </div>
+          </SlidingPills>
           <div className="game-library-secondary-actions">
             <CustomSelect name="sort" value={state.sort} onChange={(v) => patchState({ sort: v as GameListState["sort"] })} options={sortOptions} selectedLabelPrefix="排序：" />
-            <div className="segmented-control game-library-view-toggle" role="group" aria-label="视图切换">
+            <SlidingPills className="segmented-control game-library-view-toggle" role="group" aria-label="视图切换">
               <button type="button" aria-label="封面视图" aria-pressed={state.mode === "grid"} className={`segmented-btn ${state.mode === "grid" ? "active" : ""}`} onClick={() => patchState({ mode: "grid" })}>
                 <Icon name="layout-grid-line" size="tag" /><span>卡片</span>
               </button>
               <button type="button" aria-label="表格视图" aria-pressed={state.mode === "table"} className={`segmented-btn ${state.mode === "table" ? "active" : ""}`} onClick={() => patchState({ mode: "table" })}>
                 <Icon name="table-line" size="tag" /><span>列表</span>
               </button>
-            </div>
+            </SlidingPills>
           </div>
         </div>
       </div>

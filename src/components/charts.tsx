@@ -129,12 +129,12 @@ export function StackedStatusChart({ data }: { data: Record<string, string | num
             <stop offset="100%" stopColor={primaryChartColor} stopOpacity={0.08} />
           </linearGradient>
           <linearGradient id="retiredStatus" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="#f0c94b" stopOpacity={0.42} />
-            <stop offset="100%" stopColor="#f0c94b" stopOpacity={0.08} />
+            <stop offset="0%" stopColor="var(--status-retired)" stopOpacity={0.42} />
+            <stop offset="100%" stopColor="var(--status-retired)" stopOpacity={0.08} />
           </linearGradient>
           <linearGradient id="soldStatus" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="#a8aaa6" stopOpacity={0.42} />
-            <stop offset="100%" stopColor="#a8aaa6" stopOpacity={0.08} />
+            <stop offset="0%" stopColor="var(--status-sold)" stopOpacity={0.42} />
+            <stop offset="100%" stopColor="var(--status-sold)" stopOpacity={0.08} />
           </linearGradient>
         </defs>
         <CartesianGrid stroke={gridStroke} strokeDasharray="5 9" vertical={false} />
@@ -143,8 +143,8 @@ export function StackedStatusChart({ data }: { data: Record<string, string | num
         <Tooltip contentStyle={tooltipStyle} itemStyle={tooltipTextStyle} labelStyle={tooltipLabelStyle} wrapperStyle={tooltipWrapperStyle} formatter={currencyTooltip} />
         <Legend iconType="circle" content={<MutedLegend />} wrapperStyle={{ fontSize: 12, paddingTop: 4 }} />
         <Area type="monotone" dataKey="active" name="服役中" stackId="status" stroke={strongChartColor} strokeWidth={3} fill="url(#activeStatus)" />
-        <Area type="monotone" dataKey="retired" name="已退役" stackId="status" stroke="#f0c94b" strokeWidth={3} fill="url(#retiredStatus)" />
-        <Area type="monotone" dataKey="sold" name="已卖出" stackId="status" stroke="#a8aaa6" strokeWidth={3} fill="url(#soldStatus)" />
+        <Area type="monotone" dataKey="retired" name="已退役" stackId="status" stroke="var(--status-retired)" strokeWidth={3} fill="url(#retiredStatus)" />
+        <Area type="monotone" dataKey="sold" name="已卖出" stackId="status" stroke="var(--status-sold)" strokeWidth={3} fill="url(#soldStatus)" />
       </AreaChart>
     </ResponsiveContainer>
   );
@@ -170,7 +170,7 @@ export function RankBar({ data }: { data: { name: string; value: number }[] }) {
       <BarChart data={data} layout="vertical" margin={{ left: 24 }}>
         <CartesianGrid stroke={gridStroke} strokeDasharray="4 8" />
         <XAxis type="number" hide />
-        <YAxis dataKey="name" type="category" tickLine={false} axisLine={false} width={96} />
+        <YAxis dataKey="name" type="category" tickLine={false} axisLine={false} width={96} tick={axisTick} />
         <Tooltip contentStyle={tooltipStyle} itemStyle={tooltipTextStyle} labelStyle={tooltipLabelStyle} wrapperStyle={tooltipWrapperStyle} formatter={currencyTooltip} />
         <Bar dataKey="value" fill={primaryChartColor} radius={[0, 10, 10, 0]} />
       </BarChart>

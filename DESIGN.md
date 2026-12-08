@@ -159,7 +159,7 @@ SeeSum 的界面像一间只属于主人的安静陈列柜：灯光柔和，物�
 - 低饱和主色，全屏只在一个位置使用强主色（主操作或主指标）
 - 药丸形交互控件、柔和圆角容器、克制的中性文字层级
 - SF Pro Display 负责数字，SF Pro Text 负责界面，SF Mono 负责编号与元数据
-- 四套主题 × 浅色 / 暗色，全部通过语义 CSS 变量切换，不写死颜色
+- 八套主题 × 浅色 / 暗色，全部通过语义 CSS 变量切换，不写死颜色
 
 ## Colors
 
@@ -189,6 +189,16 @@ SeeSum 的界面像一间只属于主人的安静陈列柜：灯光柔和，物�
 - 丢失：`--status-lost`，与 `--danger` 同族的陶土色。
 
 **The Theme-Set Rule.** 每套主题必须成套覆盖表面色、文字色、控件色、描边、焦点环、图表色与状态色。只改 `--forest` 会得到一套"换了主色的森林绿"，而不是一套新主题。
+
+### Bear-inspired Themes
+
+- **石墨红**（`red-graphite`）：深石墨侧栏、纸白卡片、柔红强调；暗色使用炭灰表面与浅玫瑰红。危险操作保持陶土红，并配合文字与图标区分。
+- **玫瑰松**（`rose-pine`）：奶油白、灰玫瑰与松青；暗色使用深紫灰表面、浅玫瑰强调，以及青、紫、金等可分辨的图表分类色。
+- **双色雪**（`duotone-snow`）：深蓝灰侧栏与雪白内容区形成双色关系；暗色使用分层蓝灰表面与雾蓝强调。
+- **马卡龙**（`catppuccin`）：参考 Catppuccin Latte / Macchiato；浅色为冷雾白与蓝紫，暗色为深靛灰与柔紫，图表搭配薄荷、浅蓝、蜜桃与淡金色。
+- 新主题 token 位于 `src/styles/additional-themes.css`。石墨红、双色雪通过局部 sidebar token 确保深色导航在浅色模式下仍有清晰对比；手机导航抽屉复用同一配色。
+- 输入框、下拉与日期控件的焦点态使用 1px 主色边框与 2px 低透明度外圈；浅色外圈为主色的 10%，暗色为 14%，避免实色粗描边。
+- 参考 [Bear 主题系列](https://bear.app/faq/about-free-and-pro-themes-in-bear/) 与 [Rosé Pine 色板](https://rosepinetheme.com/palette/)，按 SeeSum 的数据与控件语义适配。
 
 **The No-Hardcoded-Green Rule.** 组件、CSS 与内联 style 一律使用语义变量。`#7fa36f`、`#437d2b`、`#f2f8eb` 这类森林绿硬编码值不得出现在实现里；需要新颜色时先扩展 token。
 

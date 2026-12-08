@@ -1,8 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { useSlidingIndicator } from "@/components/use-sliding-indicator";
+import { useSidebarMotion } from "@/components/use-sidebar-motion";
 import { Icon } from "@/components/icon";
 import { CommandPalette } from "@/components/command-palette";
 import { lockBodyScroll } from "@/lib/body-scroll-lock";
@@ -27,6 +30,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const mobileNavCloseRef = useRef<HTMLButtonElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
   const navListRef = useRef<HTMLElement>(null);
+  const navIndicatorRef = useSlidingIndicator(navListRef, ".nav-item.active");
+  const animateSidebarChange = useSidebarMotion(sidebarRef);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const pointer = () => { root.dataset.inputMethod = "pointer"; };
+    const keyboard = () => { root.dataset.inputMethod = "keyboard"; };
+    document.addEventListener("pointerdown", pointer, true);
+    document.addEventListener("keydown", keyboard, true);
+    return () => {
+      document.removeEventListener("pointerdown", pointer, true);
+      document.removeEventListener("keydown", keyboard, true);
+      delete root.dataset.inputMethod;
+    };
+  }, []);
 
   useEffect(() => {
     const syncSection = () => setSection(document.body.dataset.seesumSection ?? null);
@@ -57,17 +75,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     document.documentElement.dataset.sidebarCollapsed = String(initialPreference);
   }, []);
 
-  function toggleSidebar() {
-    setSidebarCollapsed((current) => {
-      const next = !current;
+  function toggleSidebar(event: React.MouseEvent<HTMLButtonElement>) {
+    const next = !sidebarCollapsed;
+    animateSidebarChange(() => {
       document.documentElement.dataset.sidebarCollapsed = String(next);
-      try {
-        window.localStorage.setItem(sidebarCollapsedStorageKey, String(next));
-      } catch {
-        // 当前会话仍保留切换结果，无法持久化不应阻塞导航。
-      }
-      return next;
-    });
+      setSidebarCollapsed(next);
+    }, event.detail > 0);
+    try {
+      window.localStorage.setItem(sidebarCollapsedStorageKey, String(next));
+    } catch {
+      // 当前会话仍保留切换结果，无法持久化不应阻塞导航。
+    }
   }
 
   useEffect(() => {
@@ -212,9 +230,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div className={`app-shell ${sidebarCollapsed ? "is-sidebar-collapsed" : ""}`} data-sidebar-collapsed={sidebarCollapsed ? "true" : "false"}>
       <a className="skip-link" href="#main-content">跳到主要内容</a>
       <aside ref={sidebarRef} className={`sidebar ${mobileNavOpen ? "is-open" : ""}`} id="primary-navigation" aria-label="主导航">
+        <span className="sidebar-surface" aria-hidden="true" />
         <div className="sidebar-header">
           <Link className="brand" href="/" aria-label="返回资产总览" title="返回资产总览">
-            <span className="brand-mark"><Icon name="sparkling" size={18} fill /></span>
+            <span className="brand-mark"><Image src="/seesum-icon.png" alt="" width={38} height={38} unoptimized /></span>
             <span className="brand-copy"><span className="brand-title">悉数</span><span className="brand-subtitle">SeeSum</span></span>
           </Link>
           <button
@@ -233,7 +252,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
         <CommandPalette />
-        <nav ref={navListRef} className="nav-list" id="primary-navigation-links" aria-label="主导航入口">
+        <nav ref={navListRef} className="nav-list moving-pills" id="primary-navigation-links" aria-label="主导航入口">
+          <span ref={navIndicatorRef} className="moving-pill-indicator" aria-hidden="true" />
           {navigationGroups.map((group) => (
             <section className="nav-group" key={group.id} aria-labelledby={`nav-group-${group.id}`}>
               <h2 className="nav-group-label" id={`nav-group-${group.id}`}>{group.label}</h2>
@@ -278,7 +298,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <main className="main-area" id="main-content" tabIndex={-1}>
         <div className="mobile-topbar">
           <Link className="mobile-topbar-brand" href="/" aria-label="返回资产总览">
-            <span className="brand-mark"><Icon name="sparkling" size={16} fill /></span>
+            <span className="brand-mark"><Image src="/seesum-icon.png" alt="" width={32} height={32} unoptimized /></span>
             <span className="mobile-topbar-brand-name">SeeSum</span>
           </Link>
           <button

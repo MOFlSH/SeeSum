@@ -1,5 +1,6 @@
 "use client";
 
+import { ViewportPortal } from "@/components/viewport-portal";
 import { useEffect, useMemo, useState } from "react";
 import { DatePicker, todayDate } from "@/components/date-picker";
 import { CustomSelect } from "@/components/custom-select";
@@ -269,7 +270,7 @@ export function GameImportDrawer({ onClose, onSaved }: { onClose: () => void; on
     [steamPreview, steamSelected]
   );
 
-  return (
+  return <ViewportPortal>
     <div className="record-drawer-backdrop">
       <aside className="record-drawer-panel game-record-drawer-panel" role="dialog" aria-modal="true" aria-label="导入游戏">
         <header className="record-drawer-head">
@@ -521,5 +522,5 @@ export function GameImportDrawer({ onClose, onSaved }: { onClose: () => void; on
         </footer>
       </aside>
     </div>
-  );
+  </ViewportPortal>;
 }

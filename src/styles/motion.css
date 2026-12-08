@@ -1,0 +1,87 @@
+/* Shared timings for state indication and occasional layout changes. */
+:root {
+  --motion-selection-duration: 180ms;
+  --motion-panel-duration: 260ms;
+  --motion-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --sidebar-expanded-width: 236px;
+  --sidebar-collapsed-width: 78px;
+}
+
+.moving-pills {
+  position: relative;
+  isolation: isolate;
+}
+
+.moving-pill-indicator {
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+  transform-origin: 0 0;
+  background: var(--control-surface);
+  box-shadow: var(--control-shadow);
+}
+
+.moving-pills > :not(.moving-pill-indicator) { position: relative; z-index: 1; }
+.nav-list.moving-pills > .nav-group { z-index: auto; }
+.nav-list.moving-pills .nav-item { z-index: 1; }
+.moving-pills[data-pill-tone] > button { z-index: auto; }
+.moving-pills[data-pill-tone] > .moving-pill-indicator { z-index: 1; }
+.moving-pill-content { position: relative; z-index: 2; align-items: center; justify-content: center; gap: inherit; }
+.moving-pills[data-pill-tone="accent"] > .moving-pill-indicator,
+.nav-list > .moving-pill-indicator { background: var(--forest-soft); box-shadow: none; }
+.moving-pills[data-pill-tone="solid"] > .moving-pill-indicator { background: var(--forest); box-shadow: none; }
+.statistics-domain-tabs > .moving-pill-indicator { background: var(--surface); }
+html[data-mode="dark"] .asset-detail-tab-list > .moving-pill-indicator {
+  background: color-mix(in srgb, var(--forest) 18%, var(--surface-muted-strong));
+}
+
+/* Preserve each control's text, border and focus styles; the shared shape supplies its fill. */
+.moving-pills[data-motion-ready="true"] > :is(button, a):is(.active, [aria-selected="true"], [aria-pressed="true"]),
+.nav-list[data-motion-ready="true"] .nav-item.active {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.moving-pills > button {
+  transition: color var(--motion-selection-duration) var(--motion-ease-out),
+    border-color var(--motion-selection-duration) var(--motion-ease-out);
+}
+.nav-list[data-motion-ready="true"] .nav-item { transition-property: color; }
+
+html[data-input-method="keyboard"] :is(.moving-pills > button, .sidebar, .mobile-nav-backdrop) { transition: none; }
+html[data-input-method="keyboard"] .route-transition { animation: none; }
+
+.sidebar-surface { display: none; }
+
+@media (min-width: 768px) {
+  .sidebar { background: transparent; isolation: isolate; }
+  .sidebar-surface {
+    display: block;
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: -1;
+    width: var(--sidebar-expanded-width);
+    background: var(--sidebar);
+    clip-path: inset(0 0 0 0);
+    pointer-events: none;
+  }
+  html[data-sidebar-collapsed="true"] .sidebar-surface,
+  .app-shell.is-sidebar-collapsed .sidebar-surface {
+    clip-path: inset(0 calc(var(--sidebar-expanded-width) - var(--sidebar-collapsed-width)) 0 0);
+  }
+  .app-shell[data-sidebar-moving="true"] { overflow-x: clip; }
+  .app-shell[data-sidebar-moving="true"] .sidebar { border-right-color: transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --motion-selection-duration: 0ms; --motion-panel-duration: 0ms; }
+  .moving-pills > button, .sidebar, .mobile-nav-backdrop { transition: none; }
+}
+
+@media (forced-colors: active) {
+  .moving-pill-indicator { background: Highlight !important; box-shadow: none; forced-color-adjust: none; }
+  .moving-pills[data-motion-ready="true"] > :is(button, a):is(.active, [aria-selected="true"], [aria-pressed="true"]),
+  .nav-list[data-motion-ready="true"] .nav-item.active { color: HighlightText; }
+}

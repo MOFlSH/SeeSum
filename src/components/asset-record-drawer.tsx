@@ -1,5 +1,6 @@
 "use client";
 
+import { ViewportPortal } from "@/components/viewport-portal";
 import { FormEvent, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DatePicker, isoDate, todayDate } from "@/components/date-picker";
@@ -104,7 +105,7 @@ export function AssetRecordDrawer({ assetId, assetName, mode, initial, onClose, 
     router.refresh();
   }
 
-  return (
+  return <ViewportPortal>
     <div className="record-drawer-backdrop">
       <aside className="record-drawer-panel" role="dialog" aria-modal="true" aria-label={title}>
         <header className="record-drawer-head">
@@ -311,7 +312,7 @@ export function AssetRecordDrawer({ assetId, assetName, mode, initial, onClose, 
         </footer>
       </aside>
     </div>
-  );
+  </ViewportPortal>;
 }
 
 export function AssetRecordControls({ assetId, assetName, mode, record }: { assetId: string; assetName: string; mode: RecordMode; record: MaintenanceRecord | AddOn }) {

@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
-  <title>SeeSum</title>
-  <rect width="64" height="64" rx="18" fill="#dfeada"/>
-  <path d="M32 12 36.6 27.4 52 32l-15.4 4.6L32 52l-4.6-15.4L12 32l15.4-4.6L32 12Z" fill="#1c3a13"/>
-  <path d="m48 9 1.9 5.1L55 16l-5.1 1.9L48 23l-1.9-5.1L41 16l5.1-1.9L48 9Z" fill="#1c3a13"/>
-</svg>

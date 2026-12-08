@@ -2220,3 +2220,51 @@ html[data-mode="dark"] .insight-section {
     flex-wrap: wrap;
   }
 }
+
+/* 首页近期事项：按时效组织，历史保修默认折叠。 */
+.dashboard-recent-panel { padding: 24px; }
+.dashboard-recent-panel h2 { margin-bottom: 20px; }
+.dashboard-recent-panel h2:focus { outline: none; }
+.dashboard-recent-empty > p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
+.dashboard-recent-next { display: grid; gap: 6px; margin-top: 20px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.dashboard-recent-label { color: var(--muted); }
+.dashboard-recent-next > a { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--text); min-width: 0; }
+.dashboard-recent-next strong { font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.dashboard-recent-countdown { color: var(--forest); }
+.dashboard-recent-group + .dashboard-recent-group { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
+.dashboard-recent-group h3 { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; color: var(--muted); font-size: 12px; line-height: 18px; font-weight: 500; }
+.dashboard-recent-list { display: grid; }
+.dashboard-recent-item { min-width: 0; padding: 12px 0; }
+.dashboard-recent-item + .dashboard-recent-item { border-top: 1px solid var(--line); }
+.dashboard-recent-item:last-child { padding-bottom: 0; }
+.dashboard-recent-item-link { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--text); min-width: 0; }
+.dashboard-recent-item-link strong { font-size: 14px; line-height: 20px; font-weight: 500; overflow-wrap: anywhere; }
+.dashboard-recent-item-link > i { flex-shrink: 0; color: var(--weak); }
+.dashboard-recent-meta { display: flex; flex-wrap: wrap; column-gap: 10px; margin-top: 5px; color: var(--muted); font-size: 12px; line-height: 18px; }
+.dashboard-recent-kind { margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.dashboard-recent-item-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.dashboard-recent-item-actions:empty { display: none; }
+.dashboard-recent-item-actions button { min-height: 32px; padding: 4px 11px; border: 1px solid var(--control-line); border-radius: 999px; background: var(--control-surface); color: var(--body-text); font: inherit; font-size: 12px; cursor: pointer; }
+.dashboard-recent-item-actions button:hover { background: var(--forest-soft); color: var(--forest); }
+.dashboard-recent-item-actions button:disabled { cursor: wait; opacity: 0.6; }
+.dashboard-recent-history { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.dashboard-recent-history summary { display: flex; align-items: center; gap: 5px; min-height: 32px; list-style: none; color: var(--muted); font-size: 12px; cursor: pointer; }
+.dashboard-recent-history summary::-webkit-details-marker { display: none; }
+.dashboard-recent-history summary > i { margin-left: auto; }
+.dashboard-recent-history[open] summary > i { transform: rotate(180deg); }
+.dashboard-recent-history-list { display: grid; max-height: 240px; overflow: auto; margin-top: 8px; }
+.dashboard-recent-history-list a { display: grid; gap: 3px; padding: 10px 0; color: var(--muted); }
+.dashboard-recent-history-list a + a { border-top: 1px solid var(--line); }
+.dashboard-recent-history-list strong { color: var(--body-text); font-size: 13px; line-height: 18px; font-weight: 400; overflow-wrap: anywhere; }
+.dashboard-recent-history-list span { font-size: 12px; line-height: 18px; }
+.dashboard-recent-footer { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; column-gap: 14px; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
+.dashboard-recent-footer > * { min-height: 40px; }
+.dashboard-recent-footer button, .dashboard-recent-feedback button { padding: 0; border: 0; background: transparent; font: inherit; font-size: 13px; cursor: pointer; }
+.dashboard-recent-more { margin-top: 18px; min-height: 32px; }
+.dashboard-recent-feedback { margin: 10px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.dashboard-recent-feedback.error { color: var(--danger); }
+.dashboard-recent-feedback button { margin-left: 8px; }
+.dashboard-recent-panel a:focus-visible, .dashboard-recent-panel button:focus-visible, .dashboard-recent-panel summary:focus-visible { outline: 2px solid var(--forest); outline-offset: 3px; border-radius: 4px; }
+@media (max-width: 767px) {
+  .dashboard-recent-item-actions button, .dashboard-recent-history summary, .dashboard-recent-footer > * { min-height: 44px; }
+}

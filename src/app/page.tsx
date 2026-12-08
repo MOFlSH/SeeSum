@@ -7,6 +7,9 @@ import { Icon } from "@/components/icon";
 import { currency, statusLabel } from "@/lib/format";
 import { getDashboard } from "@/lib/metrics";
 
+// The dashboard depends on live local data and calendar-day deadlines.
+export const dynamic = "force-dynamic";
+
 export default async function DashboardPage() {
   const data = await getDashboard();
   const m = data.metrics;
@@ -196,14 +199,7 @@ export default async function DashboardPage() {
         </div>
       </section>
 
-      <aside className="insight-panel dashboard-insight-panel" aria-labelledby="dashboard-insight-title">
-        <h2 id="dashboard-insight-title">今日洞悉</h2>
-        {data.dashboardInsightItems.length === 0 ? (
-          <div className="insight-panel-empty">近 30 天没有即将续费或保修到期的事项。</div>
-        ) : (
-          <DashboardInsightsPanel items={data.dashboardInsightItems} />
-        )}
-      </aside>
+      <DashboardInsightsPanel {...data.dashboardRecentItems} assets={data.reminderAssets} />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { SlidingPills } from "@/components/sliding-pills";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -320,9 +321,10 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
               onChange={(val) => setSortKey(val as AssetSortKey)}
               options={assetSortOptions}
             />
-            <div className="segmented-control">
+            <SlidingPills className="segmented-control" role="group" aria-label="资产视图">
               <button
                 className={`segmented-btn ${view === "card" ? "active" : ""}`}
+                aria-pressed={view === "card"}
                 onClick={() => setView("card")}
               >
                 <Icon name="layout-grid" size={14} />
@@ -330,12 +332,13 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
               </button>
               <button
                 className={`segmented-btn ${view === "list" ? "active" : ""}`}
+                aria-pressed={view === "list"}
                 onClick={() => setView("list")}
               >
                 <Icon name="list-check" size={14} />
                 <span>列表</span>
               </button>
-            </div>
+            </SlidingPills>
           </div>
         </div>
       )}

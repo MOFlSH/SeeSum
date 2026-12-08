@@ -22,7 +22,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   var themeKey = "seesum-theme";
   var modeKey = "seesum-mode";
   var sidebarKey = "seesum-sidebar-collapsed";
-  var themes = { forest: true, "soft-blue": true, "cafe-beige": true, "fresh-white": true };
+  var themes = { forest: true, "soft-blue": true, "cafe-beige": true, "fresh-white": true, "red-graphite": true, "rose-pine": true, "duotone-snow": true, catppuccin: true };
   function normalizeTheme(value) {
     return themes[value] ? value : "forest";
   }

@@ -1,5 +1,6 @@
 "use client";
 
+import { ViewportPortal } from "@/components/viewport-portal";
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DatePicker, isoDate, todayDate } from "@/components/date-picker";
@@ -98,7 +99,7 @@ export function GameAddOnDrawer({
     }
   }
 
-  return (
+  return <ViewportPortal>
     <div className="record-drawer-backdrop">
       <aside ref={dialogRef} className="record-drawer-panel" role="dialog" aria-modal="true" aria-label="追加消费">
         <header className="record-drawer-head">
@@ -176,5 +177,5 @@ export function GameAddOnDrawer({
         </footer>
       </aside>
     </div>
-  );
+  </ViewportPortal>;
 }

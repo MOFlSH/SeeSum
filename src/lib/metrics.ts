@@ -1,33 +1,8 @@
-import { hasRenewalPlan, nextSubscriptionPayment } from "@/lib/subscription-state";
 import { prisma } from "@/lib/prisma";
-import type { DashboardInsightItem } from "@/lib/dashboard-insight-dismissal";
+import { buildDashboardRecentItems } from "@/lib/dashboard-recent-items";
 import { prismaStatisticsRepository } from "@/lib/statistics/repository";
 import { getStatisticsReport } from "@/lib/statistics/service";
 import type { DomainStatistics, SeriesPoint, StatisticsFilters, StatisticsScope } from "@/lib/statistics/types";
-
-const DAY = 86400000;
-const UPCOMING_WINDOW_DAYS = 30;
-
-function startOfToday() {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return today;
-}
-
-function daysUntil(value: Date, today = startOfToday()) {
-  const target = new Date(value);
-  target.setHours(0, 0, 0, 0);
-  return Math.ceil((target.getTime() - today.getTime()) / DAY);
-}
-
-function dateKey(value: Date) {
-  const year = value.getFullYear();
-  const month = String(value.getMonth() + 1).padStart(2, "0");
-  const day = String(value.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-type DashboardAsset = Awaited<ReturnType<typeof loadDashboardAssets>>[number];
 
 async function loadDashboardAssets() {
   return prisma.asset.findMany({
@@ -67,6 +42,7 @@ async function loadDashboardSubscriptions() {
       purchaseDate: true,
       isSubscription: true,
       billingCycle: true,
+      serviceExpiresAt: true,
       nextRenewalDate: true,
       renewalMode: true,
       autoRenew: true,
@@ -77,6 +53,15 @@ async function loadDashboardSubscriptions() {
         select: { amount: true, billDate: true, status: true }
       }
     }
+  });
+}
+
+async function loadDashboardReminders() {
+  return prisma.reminder.findMany({
+    where: { status: "OPEN", type: { in: ["CUSTOM", "MAINTENANCE"] } },
+    orderBy: { date: "asc" },
+    select: { id: true, title: true, type: true, status: true, date: true, assetId: true,
+      asset: { select: { id: true, name: true, deletedAt: true } } }
   });
 }
 
@@ -119,7 +104,6 @@ async function loadHighValueAssets() {
 export async function getDashboard() {
   const repository = prismaStatisticsRepository;
   const now = new Date();
-  const today = startOfToday();
   const toUTC = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const yearFromUTC = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
   const earliestEvent = await repository.earliestEventDate();
@@ -137,14 +121,15 @@ export async function getDashboard() {
     return { scope, preset: "all", from, to: toUTC, comparison: "none" };
   };
 
-  const [yearReport, allReport, monthSubscriptionReport, recentAssets, highValueAssets, dashboardAssets, dashboardSubscriptions] = await Promise.all([
+  const [yearReport, allReport, monthSubscriptionReport, recentAssets, highValueAssets, dashboardAssets, dashboardSubscriptions, dashboardReminders] = await Promise.all([
     getStatisticsReport(yearFilters("overview"), { repository, now }),
     getStatisticsReport(allFilters("overview"), { repository, now }),
     getStatisticsReport(yearFilters("subscriptions"), { repository, now }),
     loadRecentAssets(),
     loadHighValueAssets(),
     loadDashboardAssets(),
-    loadDashboardSubscriptions()
+    loadDashboardSubscriptions(),
+    loadDashboardReminders()
   ]);
 
   const overview = yearReport.overview!;
@@ -206,76 +191,19 @@ export async function getDashboard() {
     }
   };
 
-  // 提醒编排（保留原有逻辑）
-  const actionableSubscriptions = dashboardSubscriptions.filter(asset => hasRenewalPlan(asset, now)).map(asset => {
-    const payment = nextSubscriptionPayment(asset, asset.subscriptionBills);
-    return { ...asset, nextRenewalDate: payment.date ? new Date(payment.date) : null, renewalPrice: payment.amount };
-  }).filter(asset => asset.nextRenewalDate);
-  const upcomingRenewals = actionableSubscriptions
-    .map((asset) => ({
-      id: `renewal-${asset.id}`,
-      assetId: asset.id,
-      title: asset.name,
-      type: "即将续费" as const,
-      amount: asset.renewalPrice ?? undefined,
-      date: dateKey(asset.nextRenewalDate!),
-      daysRemaining: daysUntil(asset.nextRenewalDate!, today),
-      href: `/assets/${asset.id}`
-    }))
-    .filter((item) => item.daysRemaining >= 0 && item.daysRemaining <= UPCOMING_WINDOW_DAYS)
-    .sort((a, b) => a.date.localeCompare(b.date));
-  const expiringWarranties = dashboardAssets
-    .filter((asset) => asset.status === "ACTIVE" && asset.warrantyExpireDate)
-    .map((asset) => ({
-      id: `warranty-${asset.id}`,
-      assetId: asset.id,
-      title: asset.name,
-      type: "保修到期" as const,
-      date: dateKey(asset.warrantyExpireDate!),
-      daysRemaining: daysUntil(asset.warrantyExpireDate!, today),
-      href: `/assets/${asset.id}`
-    }))
-    .filter((item) => item.daysRemaining >= 0 && item.daysRemaining <= UPCOMING_WINDOW_DAYS)
-    .sort((a, b) => a.date.localeCompare(b.date));
-  const overdueRenewals = actionableSubscriptions
-    .map((asset) => ({
-      id: `overdue-renewal-${asset.id}`,
-      assetId: asset.id,
-      title: asset.name,
-      type: "续费逾期" as const,
-      amount: asset.renewalPrice ?? undefined,
-      date: dateKey(asset.nextRenewalDate!),
-      daysRemaining: daysUntil(asset.nextRenewalDate!, today),
-      href: `/assets/${asset.id}`
-    }))
-    .filter((item) => item.daysRemaining < 0)
-    .sort((a, b) => a.date.localeCompare(b.date));
-  const overdueWarranties = dashboardAssets
-    .filter((asset) => asset.status === "ACTIVE" && asset.warrantyExpireDate)
-    .map((asset) => ({
-      id: `overdue-warranty-${asset.id}`,
-      assetId: asset.id,
-      title: asset.name,
-      type: "保修逾期" as const,
-      date: dateKey(asset.warrantyExpireDate!),
-      daysRemaining: daysUntil(asset.warrantyExpireDate!, today),
-      href: `/assets/${asset.id}`
-    }))
-    .filter((item) => item.daysRemaining < 0)
-    .sort((a, b) => a.date.localeCompare(b.date));
-  const dashboardInsightItems: DashboardInsightItem[] = [
-    ...upcomingRenewals,
-    ...expiringWarranties,
-    ...overdueRenewals,
-    ...overdueWarranties
-  ];
+  const dashboardRecentItems = buildDashboardRecentItems({
+    assets: dashboardAssets, subscriptions: dashboardSubscriptions, reminders: dashboardReminders, now
+  });
+  const reminderAssets = [...dashboardAssets, ...dashboardSubscriptions].map(({ id, name }) => ({ id, name }));
 
   return {
     metrics,
     categoryDistribution,
     highValueAssets,
     recentAssets,
-    dashboardInsightItems,
+    dashboardInsightItems: dashboardRecentItems.items,
+    dashboardRecentItems,
+    reminderAssets,
     domainTrends
   };
 }

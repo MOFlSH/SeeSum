@@ -670,7 +670,7 @@ html[data-mode="dark"] {
 /* App Shell */
 .app-shell {
   display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-expanded-width) minmax(0, 1fr);
   min-height: 100vh;
   min-height: 100dvh;
 }
@@ -719,8 +719,14 @@ html[data-mode="dark"] {
   width: 38px;
   height: 38px;
   border-radius: 999px;
-  background: var(--brand-mark);
-  color: var(--forest);
+  background: transparent;
+}
+
+.brand-mark img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 .brand-title { color: var(--text); font-size: 16px; font-weight: 500; }
@@ -735,30 +741,11 @@ html[data-mode="dark"] {
   display: grid;
   align-content: start;
   flex: 1 1 auto;
-  gap: 12px;
+  gap: 16px;
   min-height: 0;
   min-width: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--muted) 30%, transparent) transparent;
-}
-
-.nav-list::-webkit-scrollbar {
-  width: 7px;
-}
-
-.nav-list::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.nav-list::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--muted) 26%, transparent);
-}
-
-.nav-list::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--forest) 42%, transparent);
 }
 
 .nav-group {
@@ -766,12 +753,12 @@ html[data-mode="dark"] {
 }
 
 .nav-group + .nav-group {
-  padding-top: 6px;
+  padding-top: 10px;
   border-top: 1px solid var(--line);
 }
 
 .nav-group-label {
-  margin: 0 8px 2px;
+  margin: 0 8px 6px;
   color: var(--muted);
   font-size: 11px;
   font-weight: 500;
@@ -781,7 +768,7 @@ html[data-mode="dark"] {
 
 .nav-group-items {
   display: grid;
-  gap: 2px;
+  gap: 4px;
 }
 
 .sidebar-collapse-toggle {
@@ -1031,14 +1018,14 @@ kbd {
   display: flex;
   align-items: center;
   gap: 9px;
-  min-height: 34px;
-  padding: 7px 14px;
+  min-height: 38px;
+  padding: 9px 14px;
   border-radius: 999px;
   color: var(--nav-text);
   font-size: 14px;
   font-weight: 400;
   line-height: 20px;
-  transition: 0.16s ease;
+  transition: background-color 0.16s ease, color 0.16s ease;
 }
 
 .nav-item:hover, .nav-item.active {
@@ -1069,17 +1056,9 @@ kbd {
 }
 
 @media (min-width: 768px) {
-  .app-shell,
-  .sidebar,
-  .brand,
-  .nav-item,
-  .sidebar-collapse-toggle {
-    transition: width 180ms ease, padding 180ms ease, gap 180ms ease, background 0.16s ease, color 0.16s ease;
-  }
-
   html[data-sidebar-collapsed="true"] .app-shell,
   .app-shell.is-sidebar-collapsed {
-    grid-template-columns: 78px minmax(0, 1fr);
+    grid-template-columns: var(--sidebar-collapsed-width) minmax(0, 1fr);
   }
 
   html[data-sidebar-collapsed="true"] .sidebar,
@@ -1177,12 +1156,12 @@ kbd {
 .route-transition {
   position: relative;
   width: 100%;
-  animation: seesum-route-enter 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: seesum-route-enter 240ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 @keyframes seesum-route-enter {
-  from { opacity: 0; top: 7px; }
-  to { opacity: 1; top: 0; }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 @keyframes seesum-backdrop-enter {

@@ -1,5 +1,6 @@
 "use client";
 
+import { ViewportPortal } from "@/components/viewport-portal";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
@@ -92,7 +93,7 @@ export function GameMergeDrawer({
     }
   }
 
-  return (
+  return <ViewportPortal>
     <div className="record-drawer-backdrop">
       <aside className="record-drawer-panel" role="dialog" aria-modal="true" aria-label="合并游戏档案">
         <header className="record-drawer-head">
@@ -158,5 +159,5 @@ export function GameMergeDrawer({
         </footer>
       </aside>
     </div>
-  );
+  </ViewportPortal>;
 }

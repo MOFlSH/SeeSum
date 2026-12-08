@@ -1269,7 +1269,7 @@ html[data-mode="dark"] .subscription-stat-mini-card.upcoming-sub {
 .drawer {
   position: fixed;
   inset: 0;
-  z-index: 10;
+  z-index: 1300;
   display: grid;
   place-items: end;
   background: rgba(17, 20, 15, 0.22);
@@ -1962,11 +1962,6 @@ html[data-mode="dark"] .timeline-game-cover {
   border: 1px solid var(--line);
   border-radius: 13px;
   background: var(--surface-muted);
-}
-
-.refined-overview-layout .asset-overview-side > .asset-detail-section:first-child {
-  position: sticky;
-  top: 20px;
 }
 
 .detail-missing-info {
@@ -2765,7 +2760,7 @@ html[data-mode="dark"] .asset-detail-tab.active {
 .record-drawer-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 30;
+  z-index: 1300;
   display: grid;
   justify-content: end;
   background: var(--scrim);
@@ -4495,10 +4490,6 @@ input[type="checkbox"].danger:checked {
 
   .refined-overview-layout {
     grid-template-columns: 1fr;
-  }
-
-  .refined-overview-layout .asset-overview-side > .asset-detail-section:first-child {
-    position: static;
   }
 
   .refined-subscription-hero {
