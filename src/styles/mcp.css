@@ -5,10 +5,16 @@
 .mcp-settings pre { margin: 12px 0 20px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-muted); color: var(--text); overflow-x: auto; max-width: 100%; font-size: 13px; line-height: 1.6; }
 .mcp-settings code { font-family: var(--font-mono), monospace; }
 .mcp-endpoint { overflow-wrap: anywhere; color: var(--body-text); }
+.mcp-token-row { align-items: flex-start; }
 .mcp-token-label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
-.mcp-token-row { display: flex; gap: 12px; }
-.mcp-token-row .input { flex: 1; min-width: 0; }
-.mcp-token-row .btn { flex-shrink: 0; }
+.mcp-token-value { display: block; max-width: 100%; margin-top: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; user-select: all; }
+.mcp-token-value.muted { color: var(--weak); letter-spacing: 1px; user-select: none; }
+.mcp-row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; flex: 0 0 auto; }
+.mcp-enable { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 10px; border-top: 1px solid var(--line); }
+.mcp-enable p { margin: 0; max-width: 560px; font-size: 13px; }
+.mcp-confirm { display: grid; gap: 10px; margin: 4px 0 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-muted); }
+.mcp-confirm p { margin: 0; font-size: 13px; color: var(--body-text); }
+.mcp-confirm-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .mcp-settings .mcp-help { font-size: 13px; }
 .mcp-settings .mcp-message { color: var(--text); min-height: 24px; margin-bottom: 0; }
 .mcp-config-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 20px; }
@@ -16,5 +22,8 @@
 .mcp-examples { padding-left: 20px; margin: 0 0 16px; line-height: 1.8; color: var(--body-text); }
 @media (max-width: 600px) {
   .mcp-token-row { flex-direction: column; }
+  .mcp-row-actions { justify-content: flex-start; }
+  .mcp-enable { flex-direction: column; align-items: flex-start; }
+  .mcp-config-head { flex-wrap: wrap; }
   .mcp-settings .settings-section-head { flex-wrap: wrap; }
 }

@@ -48,6 +48,13 @@ export const listAssetsSchema = z.object({
   limit: z.number().int().min(1).max(100).default(20)
 }).strict();
 
+export const listSubscriptionsSchema = z.object({
+  search: z.string().max(200).optional(),
+  subStatus: z.enum(["trialing", "active", "paused", "cancelled", "expired", "lifetime"]).optional(),
+  offset: z.number().int().min(0).max(100000).default(0),
+  limit: z.number().int().min(1).max(100).default(20)
+}).strict();
+
 export const imageUploadSchema = z.object({
   assetId: assetIdSchema,
   base64: z.string().max(14 * 1024 * 1024).optional().describe("图片的纯 base64 内容，不带 data: 前缀"),

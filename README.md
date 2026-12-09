@@ -118,9 +118,9 @@ SeeSum（悉数）是一款为个人用户设计的本地优先资产管理应�
 
 可通过支持 MCP 的 AI agent 用自然语言新增、局部修改实物资产，识别订单截图，并将 agent 处理后的透明图片保存为附件或封面。
 
-- 入口：**设置 → AI 与 MCP**（`/settings/mcp`）；
+- 入口：**设置 → AI 与 MCP**（`/settings/mcp`），在页面中一键开启并生成令牌，无需手改配置文件；
 - 支持 HTTP 与本地 stdio 接入；
-- 提供令牌认证、只读模式、修改预览与并发冲突检查；
+- 提供令牌认证与轮换、只读模式、资产总览、订阅读取、修改预览与并发冲突检查；
 - 识图与抠图由接入的 agent 完成，SeeSum 不内置大模型，也不需要配置模型 API Key。
 
 启用步骤、客户端配置与工具说明见 [MCP 接入文档](docs/MCP.md)。
@@ -253,8 +253,8 @@ $env:NODE_VERSION="25-alpine"; docker compose up --build -d
 | 变量 | 用途 | 必需 |
 | :--- | :--- | :--- |
 | `DATABASE_URL` | SQLite 连接串，默认 `file:./data/seesum.db` | 否 |
-| `SEESUM_MCP_TOKEN` | MCP 访问令牌，至少 32 字符 | 启用 MCP 时必需 |
-| `SEESUM_MCP_READ_ONLY` | 将 MCP 限制为只读模式 | 否 |
+| `SEESUM_MCP_TOKEN` | MCP 访问令牌，至少 32 字符；也可在设置页生成 | 否 |
+| `SEESUM_MCP_READ_ONLY` | 将 MCP 限制为只读模式；设置页开关优先 | 否 |
 | `SEESUM_MCP_ALLOWED_ORIGINS` | 允许的 MCP 来源，逗号分隔 | 否 |
 | `STEAM_WEB_API_KEY` | Steam Web API（库导入） | 否 |
 | `RAWG_API_KEY` | RAWG 搜索 | 否 |

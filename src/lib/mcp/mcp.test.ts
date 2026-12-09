@@ -17,6 +17,7 @@ let db: typeof import("../prisma").prisma;
 let service: typeof import("./asset-service");
 let images: typeof import("./images");
 let routes: typeof import("../../app/api/mcp/route");
+let configService: typeof import("./config");
 const uploads: string[] = [];
 const originalDatabase = process.env.DATABASE_URL;
 const originalToken = process.env.SEESUM_MCP_TOKEN;
@@ -33,6 +34,7 @@ before(async () => {
   service = await import("./asset-service");
   images = await import("./images");
   routes = await import("../../app/api/mcp/route");
+  configService = await import("./config");
 });
 
 after(async () => {
@@ -45,20 +47,76 @@ after(async () => {
 });
 
 test("MCP rejects unauthenticated callers and untrusted origins/hosts", () => {
-  const env = { SEESUM_MCP_TOKEN: token };
+  const config = { token };
+  const allowedEnv = { SEESUM_MCP_ALLOWED_ORIGINS: "https://assets.example" };
   const request = (url = "http://127.0.0.1:9668/api/mcp", headers = {}) => new Request(url, { headers: { Authorization: `Bearer ${token}`, ...headers } });
-  assert.equal(authorizeMcpRequest(request(), {})?.status, 503);
-  assert.equal(authorizeMcpRequest(request(), env), null);
-  assert.equal(authorizeMcpRequest(request(undefined, { Authorization: "Bearer wrong" }), env)?.status, 401);
-  assert.equal(authorizeMcpRequest(request(undefined, { Origin: "https://evil.example" }), env)?.status, 403);
-  assert.equal(authorizeMcpRequest(request("http://evil.example/api/mcp"), env)?.status, 403);
-  assert.equal(authorizeMcpRequest(request("https://assets.example/api/mcp"), { ...env, SEESUM_MCP_ALLOWED_ORIGINS: "https://assets.example" }), null);
+  assert.equal(authorizeMcpRequest(request(), { token: null })?.status, 503);
+  assert.equal(authorizeMcpRequest(request(), { token: "too-short" })?.status, 503);
+  assert.equal(authorizeMcpRequest(request(), config), null);
+  assert.equal(authorizeMcpRequest(request(undefined, { Authorization: "Bearer wrong" }), config)?.status, 401);
+  assert.equal(authorizeMcpRequest(request(undefined, { Origin: "https://evil.example" }), config)?.status, 403);
+  assert.equal(authorizeMcpRequest(request("http://evil.example/api/mcp"), config)?.status, 403);
+  assert.equal(authorizeMcpRequest(request("https://assets.example/api/mcp"), config, allowedEnv), null);
 });
 
 test("MCP schemas reject impossible dates, unknown fields, invalid money and duplicate tags", () => {
   for (const fields of [{ name: "x", price: -1 }, { name: "x", purchaseDate: "2026-02-30" }, { name: "x", purchaseDate: "2026-13-01" }, { name: "x", isSubscription: true }, { name: "x", tagIds: ["one", "one"] }]) assert.equal(createAssetSchema.safeParse({ fields }).success, false);
   assert.equal(updateAssetSchema.safeParse({ assetId: "x", expectedUpdatedAt: new Date().toISOString(), changes: {} }).success, false);
   assert.equal(createAssetSchema.parse({ fields: { name: "x", price: 0, purchaseDate: "2024-02-29" } }).dryRun, true);
+});
+
+test("MCP can be enabled, made read-only, rotated and disabled from settings without env edits", async () => {
+  const noEnv = {};
+  assert.equal((await configService.getMcpSettingsView(noEnv)).enabled, false);
+  assert.equal((await configService.getMcpSettingsView(noEnv)).source, "none");
+
+  const enabled = await configService.enableMcp({ readOnly: true });
+  assert.equal(enabled.token.length, 64);
+  const view = await configService.getMcpSettingsView(noEnv);
+  assert.deepEqual({ enabled: view.enabled, readOnly: view.readOnly, source: view.source }, { enabled: true, readOnly: true, source: "ui" });
+  assert.equal(await configService.revealMcpToken(noEnv), enabled.token);
+
+  const resolved = await configService.resolveMcpConfig(noEnv);
+  assert.equal(authorizeMcpRequest(new Request("http://127.0.0.1:9668/api/mcp", { headers: { Authorization: `Bearer ${enabled.token}` } }), resolved), null);
+
+  await configService.setMcpReadOnly(false, noEnv);
+  assert.equal((await configService.resolveMcpConfig(noEnv)).readOnly, false);
+
+  const rotated = await configService.rotateMcpToken();
+  assert.notEqual(rotated, enabled.token);
+  assert.equal((await configService.resolveMcpConfig(noEnv)).token, rotated);
+  assert.equal(authorizeMcpRequest(new Request("http://127.0.0.1:9668/api/mcp", { headers: { Authorization: `Bearer ${enabled.token}` } }), await configService.resolveMcpConfig(noEnv))?.status, 401);
+
+  await configService.disableMcp();
+  assert.equal((await configService.getMcpSettingsView(noEnv)).enabled, false);
+
+  // env 配置继续兼容，也继续作为 UI 配置清除后的回退。
+  const envView = await configService.getMcpSettingsView({ SEESUM_MCP_TOKEN: token });
+  assert.deepEqual({ enabled: envView.enabled, source: envView.source }, { enabled: true, source: "env" });
+});
+
+test("MCP settings API enables, reveals and stops MCP", async () => {
+  const settingsRoute = await import("../../app/api/settings/mcp/route");
+  const call = (body: unknown) => settingsRoute.POST(new Request("http://127.0.0.1:9668/api/settings/mcp", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+  }));
+
+  const enabled = await call({ action: "enable", readOnly: true });
+  assert.equal(enabled.status, 200);
+  const enabledBody = await enabled.json() as { settings: { enabled: boolean; readOnly: boolean; source: string }; token: string };
+  assert.deepEqual({ enabled: enabledBody.settings.enabled, readOnly: enabledBody.settings.readOnly, source: enabledBody.settings.source }, { enabled: true, readOnly: true, source: "ui" });
+  assert.equal(typeof enabledBody.token, "string");
+
+  const revealed = await (await call({ action: "reveal" })).json() as { token: string };
+  assert.equal(revealed.token, enabledBody.token);
+
+  assert.equal((await call({ action: "set-read-only" })).status, 400);
+  assert.equal((await call({ action: "unknown-action" })).status, 400);
+  assert.equal((await settingsRoute.GET()).status, 200);
+
+  await call({ action: "disable" });
+  const stopped = await configService.getMcpSettingsView({});
+  assert.equal(stopped.enabled, false);
 });
 
 test("asset previews, partial writes, conflicts and trash preserve data and cost rules", async () => {
@@ -146,10 +204,26 @@ test("SDK HTTP and stdio clients initialize, discover tools, edit assets and upl
   const stdio = new Client({ name: "stdio-test", version: "1" });
   try {
     await http.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
-    assert.equal((await http.listTools()).tools.length, 8);
+    assert.equal((await http.listTools()).tools.length, 11);
     assert.equal((await http.listResources()).resources[0].uri, "seesum://guide/assets");
     assert.equal((await http.listPrompts()).prompts[0].name, "manage-asset");
     assert.ok((await http.getPrompt({ name: "manage-asset", arguments: { request: "添加照片中的相机" } })).messages.length);
+    const subscription = await db.asset.create({ data: {
+      assetCode: "SUB-MCP", name: "MCP 订阅", isSubscription: true, price: 30, billingCycle: "MONTHLY",
+      subStatus: "active", purchaseDate: new Date("2025-01-01T00:00:00.000Z"), nextRenewalDate: new Date("2026-01-01T00:00:00.000Z")
+    } });
+    const subscriptionList = await http.callTool({ name: "seesum_list_subscriptions", arguments: { search: "MCP 订阅" } });
+    assert.equal(subscriptionList.isError, undefined);
+    assert.equal((subscriptionList.structuredContent as { total: number }).total, 1);
+    const subscriptionDetail = await http.callTool({ name: "seesum_get_subscription", arguments: { subscriptionId: subscription.id } });
+    assert.equal(subscriptionDetail.isError, undefined);
+    assert.equal((subscriptionDetail.structuredContent as { monthlyEquivalent: number }).monthlyEquivalent, 30);
+    const overview = await http.callTool({ name: "seesum_get_overview", arguments: {} });
+    assert.equal(overview.isError, undefined);
+    const overviewBody = overview.structuredContent as { assets: { total: number }; subscriptions: { activeCount: number; monthlyEquivalent: number } };
+    assert.ok(overviewBody.assets.total >= 1);
+    assert.ok(overviewBody.subscriptions.activeCount >= 1);
+    assert.equal(overviewBody.subscriptions.monthlyEquivalent, 30);
     const created = await http.callTool({ name: "seesum_create_asset", arguments: { fields: { name: "HTTP 创建", price: 42 }, dryRun: false } });
     assert.equal(created.isError, undefined);
     const asset = created.structuredContent as { id: string; updatedAt: string };
@@ -164,7 +238,9 @@ test("SDK HTTP and stdio clients initialize, discover tools, edit assets and upl
     const image = await http.callTool({ name: "seesum_read_image", arguments: { assetId: asset.id } });
     assert.equal((image.content as { type: string }[])[0].type, "image");
     process.env.SEESUM_MCP_READ_ONLY = "true";
-    assert.equal((await http.listTools()).tools.length, 4);
+    assert.equal((await http.listTools()).tools.length, 7);
+    const overviewReadOnly = await http.callTool({ name: "seesum_get_overview", arguments: {} });
+    assert.equal(overviewReadOnly.isError, undefined);
     const blocked = await http.callTool({ name: "seesum_create_asset", arguments: { fields: { name: "禁止写入" }, dryRun: false } });
     assert.equal(blocked.isError, true);
     assert.ok(!(await stdio.listTools()).tools.some((tool) => tool.name === "seesum_upload_local_image"));

@@ -6,25 +6,29 @@ SeeSum 提供 `/api/mcp`，采用官方 TypeScript SDK 的无状态 Streamable H
 
 ## 启用
 
-1. 安装依赖：`npm install`（首次使用项目请运行 `npm run setup`）。
-2. 生成随机令牌：
+1. 运行 SeeSum（首次使用项目请先 `npm run setup`）。
+2. 打开「设置 → AI 与 MCP」，选择是否启用只读模式，点击「开启 MCP」。
+3. 页面会自动生成 64 位随机访问令牌，并提供 HTTP / stdio 客户端配置。令牌保存在本地 SQLite（AES-GCM 加密，默认只显示掩码），可以随时「显示令牌」、复制配置或「重新生成」。
+4. 将配置添加到 AI 客户端即可。
 
-   ```sh
-   node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
-   ```
+开启、切换只读模式、轮换令牌和停用都会立即生效，不需要重启 SeeSum。停用会清除设置页中的配置；如果环境变量仍配置了 `SEESUM_MCP_TOKEN`，MCP 会继续按该变量生效。重新生成令牌后旧令牌立即失效。
 
-3. 在项目根目录 `.env.local` 中添加以下配置，使用上一步生成的真实令牌：
+未开启时 MCP 返回 503。所有 MCP 请求必须携带 `Authorization: Bearer <token>`，错误令牌返回 401。
 
-   ```dotenv
-   SEESUM_MCP_TOKEN=替换为至少32字符的随机令牌
-   SEESUM_MCP_READ_ONLY=false
-   ```
+### 使用环境变量（可选）
 
-4. 重启 SeeSum：`npm run dev:open`。打开「设置 → AI 与 MCP」，输入同一令牌测试连接并复制客户端配置。令牌输入只存在于页面内存，不会写入浏览器本地存储。
+既有的 `.env.local` 配置继续有效，设置页保存的配置优先于环境变量。适合 Docker 或希望完全由部署环境管理的场景：
 
-未配置令牌或长度小于 32 时，MCP 返回 503。所有 MCP 请求必须携带 `Authorization: Bearer <token>`，错误令牌返回 401。修改令牌后重启服务即可撤销旧令牌。
+```sh
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
 
-Docker Compose 部署时，把这些变量放进 Compose 使用的 `.env`（不是 Next.js 的 `.env.local`）或启动命令的环境，再运行 `docker compose up -d --build`。Compose 已传递三个 `SEESUM_MCP_*` 配置。默认地址为 `http://127.0.0.1:3000/api/mcp`，请以实际映射端口为准。
+```dotenv
+SEESUM_MCP_TOKEN=替换为至少32字符的随机令牌
+SEESUM_MCP_READ_ONLY=false
+```
+
+令牌长度小于 32 视为未配置，修改环境变量后需要重启服务。Docker Compose 部署时，把这些变量放进 Compose 使用的 `.env`（不是 Next.js 的 `.env.local`）或启动命令的环境，再运行 `docker compose up -d --build`。Compose 已传递三个 `SEESUM_MCP_*` 配置。默认地址为 `http://127.0.0.1:3000/api/mcp`，请以实际映射端口为准。设置页生成的令牌保存在 SQLite 数据卷中，容器重建后仍然有效。
 
 ## HTTP 客户端
 
@@ -86,6 +90,9 @@ Docker 部署优先使用 HTTP 连接。若在宿主机运行 stdio 桥接，应
 | `seesum_list_assets` | 分页搜索资产名称、编号和序列号，可按状态、分类和位置过滤；每页最多 100 条 |
 | `seesum_get_asset` | 读取资产字段、分类/位置/标签、成本合计与最近 50 条附件索引 |
 | `seesum_get_metadata` | 获取可用分类、位置树与标签的真实 ID |
+| `seesum_get_overview` | 读取资产与订阅总览：数量、状态、总投入、卖出回收、净投入、分类分布与活跃订阅年化支出 |
+| `seesum_list_subscriptions` | 分页列出订阅服务，可按名称搜索或订阅状态筛选，返回状态、下次续费与年化/月化估算 |
+| `seesum_get_subscription` | 读取单个订阅的详情、最近 24 条账单、下次付款与累计已付 |
 | `seesum_read_image` | 返回 MCP 图片内容；传 attachmentId 读取原始附件，不传则读取当前封面 |
 | `seesum_create_asset` | 从已核对的信息创建资产，默认只预览 |
 | `seesum_update_asset` | 局部修改资产，默认只预览，必须提供 expectedUpdatedAt |
@@ -93,9 +100,9 @@ Docker 部署优先使用 HTTP 连接。若在宿主机运行 stdio 桥接，应
 | `seesum_trash_asset` | 默认预览，实际操作将资产移入回收站 |
 | `seesum_upload_local_image` | 仅本地 stdio 桥接可用，上传本地图片文件 |
 
-另提供 `seesum://guide/assets` 工作流资源和 `manage-asset` 提示模板。MCP 实物资产工具不查询或修改订阅和游戏；订阅账单及周期规则继续由已有 SubscriptionService 管理。
+另提供 `seesum://guide/assets` 工作流资源和 `manage-asset` 提示模板。订阅工具只读，成本口径复用 `estimateSubscriptionCosts` 与订阅状态规则；订阅写入和游戏管理仍需在对应页面完成。
 
-`SEESUM_MCP_READ_ONLY=true` 时只暴露前四个读取工具；写入及本地文件上传工具不可用。**只读仍允许读取资产图片。**
+`SEESUM_MCP_READ_ONLY=true` 或设置页开启只读时，只暴露 7 个读取工具；写入及本地文件上传工具不可用。**只读仍允许读取资产图片和订阅账单。**
 
 ## 对话流程
 
@@ -152,8 +159,10 @@ npm run test:unit
 MCP 测试使用 OS 临时目录中的独立 SQLite 数据库，验证预览、局部更新、成本口径、并发冲突、回收站/订阅保护、认证、只读模式、透明图片和真实 SDK 的 HTTP / stdio 调用；不会写入日常使用的数据库。
 
 - 路由：`src/app/api/mcp/route.ts`
-- 校验、资产服务、图片、认证、工具注册：`src/lib/mcp/`
+- 运行时配置（设置页持久化 + env 回退）：`src/lib/mcp/config.ts`
+- 设置接口：`src/app/api/settings/mcp/route.ts`
+- 校验、资产服务、订阅读取、总览、图片、认证、工具注册：`src/lib/mcp/`
 - 本地桥接：`scripts/mcp-stdio.mjs`
-- 设置：`/settings/mcp`
+- 设置页：`/settings/mcp`
 
 协议参考：[MCP TypeScript SDK 服务端文档](https://ts.sdk.modelcontextprotocol.io/server)。本实现不使用旧版 HTTP+SSE 传输。

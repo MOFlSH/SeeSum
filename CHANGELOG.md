@@ -4,6 +4,14 @@
 
 ---
 
+## [未发布]
+
+### 🔌 AI 与 MCP
+- **设置页直接开启**：在「设置 → AI 与 MCP」生成、显示、复制、轮换和停用访问令牌，切换只读模式，无需编辑 `.env.local` 或重启服务；环境变量配置继续兼容，页面配置优先。
+- **令牌安全存储**：MCP 令牌保存到本地 SQLite（AES-GCM 加密，默认掩码展示），轮换后旧令牌立即失效。
+- **只读能力扩展**：新增 `seesum_get_overview`、`seesum_list_subscriptions`、`seesum_get_subscription`，agent 可读取资产总览、订阅状态与账单成本。
+- 同步更新 MCP 文档、README 与单元测试。
+
 ## [2.0.0] - 2026-12-09
 
 SeeSum 2.0 以游戏库 v2 为核心，补齐追加消费的生命周期、封面管理与平台元数据，并重写 README。
