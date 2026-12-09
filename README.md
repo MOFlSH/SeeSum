@@ -1,158 +1,335 @@
 # 悉数 SeeSum
 
 <p align="center">
-  <strong>桌面优先的个人实物全周期资产与订阅管理系统</strong>
+  <strong>桌面优先的个人资产陈列与持有成本追踪系统</strong><br />
+  实物资产 · 订阅服务 · 游戏库，放进同一套生命周期语言
 </p>
 
-SeeSum 是一款为注重生活质感、数字化消费及实物收藏的个人量身定制的资产全周期追踪管理 Web 应用。设计审美克制，复刻高雅的浅暖灰背景、白色悬浮卡片、低饱和森林绿的护眼自然质感，彻底告别传统臃肿粗糙的后台报表式设计。
+<p align="center">
+  <img src="docs/images/readme-dashboard.webp" alt="SeeSum 资产总览界面" width="100%" />
+</p>
 
-帮助您算清每一件物品与服务的真实持有成本（日均成本/使用寿命），引导科学理性的消费与断舍离。
-
----
-
-## AI agent 与 MCP
-
-可通过支持 MCP 的 AI agent 使用自然语言新增、局部修改实物资产，识别订单截图，并将 agent 抠图后的透明图片保存为附件或封面。支持 HTTP 与本地 stdio 接入，提供令牌认证、只读模式、修改预览和并发冲突检查。识图与抠图由接入的 agent 完成。
-
-入口：**设置 → AI 与 MCP**（`/settings/mcp`）。启用步骤、客户端配置和工具说明见 [MCP 接入文档](docs/MCP.md)。
-
-## 🌟 核心特性
-
-- 📦 **实物资产全周期追踪**：支持一键录入实物，记录购买渠道、状态、存放位置、订单号、序列号及保修期限。
-- 📅 **软件服务订阅管理**：独立解耦的订阅面板，自定义账单周期、自动续费标志、下一次续费时间，并提供贴心的续费到期提醒。
-- 🛠️ **增值维护与附加项**：可分别录入附加耗材/周边（Add-ons）及维护/保修记录（Maintenance），支持独立开关控制是否计入资产总投入成本。
-- 🕰️ **资产时间线回顾**：新增 `/timeline` 资产生命周期时间线，按日期聚合购入、卖出、退役、丢失事件。支持时间范围、事件类型、分类、状态、排序与资产名称搜索筛选，卡片可直达资产详情。
-- 📍 **树状层级位置空间管理**：支持无限层级的物理位置分类（如“家里 / 书房 / 书桌”），在资产列表页支持“包含子位置”深度筛选，智能联级追踪所有下级存放空间内的资产。
-- 🏷️ **分类与标签独立管理**：提供功能强大的分类与标签大盘（Taxonomy Manager）。支持分类禁用/启用，删除分类时一键迁移资产；支持标签多维度分组（使用频率、使用场景等）与无缝合并。
-- 🎨 **全局高保真自定义下拉菜单**：彻底告别原生粗糙的 `<select>` 下拉框，自主封装了 `CustomSelect` 与 `LocationTreeSelect`。适配 SeeSum 的森林绿圆角美学，支持平滑淡入动画、表单原生 `FormData` 提交、树形空格排版、禁用状态保护及防遮挡定位。
-- 🪙 **全局价格精度与取整控制**：新增全局“价格四舍五入取整”设置（保留两位小数 vs. 四舍五入到整元），采用同构 Cookie 机制（`seesum_currency_rounding`）读取偏好，无缝支持 RSC 与客户端水合，杜绝 Hydration Mismatch。
-- 📊 **日均成本对数剖析（等距对数趋势图）**：
-  - **日均成本 = 总投入 / 已持有天数**，比单纯的购买价更能反应真实使用价值。
-  - 首创 **自适应等距对数坐标轴（Logarithmic Scale）** 趋势图，规避线性坐标轴在首日“断崖下跌”后后续曲线平直无波的通病，真实流畅地渲染每一天的摊薄曲线。
-  - 内嵌式右下角目标金额标注线，精准直观呈现距离“用回本”还有多远。
-- 🎯 **双向目标设定**：支持以「目标持有成本（金额，如 ¥10/天）」或「目标使用寿命（期限，如 3年）」双向动态设定使用目标。支持类型切换时智能重置与单位自适应（元/天、年等）。
-- 🧭 **资产排序与分组视图**：资产列表支持按购买日期、添加时间、价格、日均成本与分类分组查看，当前资产金额统计会排除已卖出与丢失资产，减少总览误差。
-- 🗑️ **安全回收站**：彻底防止误删，支持资产的暂存、一键还原与彻底清空。
-- 🗃️ **多媒体附件预览**：资产发票、照片、说明书等多附件卡片式预览与在线直链查看。
-- 💾 **本地离线运行与 Docker 部署**：全部数据驻留在本地 SQLite 数据库中，安全无隐私泄露风险。支持一键导出和本地备份。
+<p align="center">
+  <sub>界面截图使用演示数据；实际数据全部保存在本机 SQLite 与本地附件目录中。</sub>
+</p>
 
 ---
 
-## 🛠️ 技术栈
+## 这是什么
 
-- **框架**：[Next.js 15 (App Router)](https://nextjs.org/) + TypeScript + React 19
-- **数据库 ORM**：[Prisma](https://www.prisma.io/)
-- **存储**：SQLite (本地轻量关系型数据库)
-- **图表**：Recharts (定制化 Log 对数比例图表)
-- **样式**：Vanilla CSS (原生现代样式，极致性能与完全掌控)
-- **部署**：Docker / Docker Compose
+SeeSum（悉数）是一款为个人用户设计的本地优先资产管理应用。它把三块通常分散在不同工具里的内容整理到同一个界面：
+
+- **实物资产**：从购入、使用、维护、附加投入到退役、卖出或丢失的完整生命周期；
+- **订阅服务**：账单周期、续费日期、实际已支付与周期支出估算；
+- **游戏库**：游戏档案、多平台持有版本、追加消费与愿望单。
+
+核心价值不是"记账"，而是回答一个更具体的问题：**这件东西用回本了吗？** 通过总投入、净成本、日均成本、目标进度和状态分布，SeeSum 让每一件物品与服务的真实持有成本变得可比较、可回看。
+
+设计上保持克制：浅暖灰背景、白色悬浮卡片、低饱和森林绿、细边框与弱阴影。它更像一间安静的陈列柜，而不是传统后台报表。
+
+> **本地优先**是产品机制的一部分：数据库、附件、备份都留在你自己的机器上，不依赖云端账号。
 
 ---
 
-## 🚀 快速本地运行
+## 核心功能
 
-### 0. 系统要求
+### 资产总览与统计分析
 
-- **正式支持 Node.js**：`20.19+`（20 系列）、`22.12+`（22 系列）或 `24+`；具体已验证的更高版本见下方兼容性说明。
-- **推荐**：Node.js 24 LTS（`.nvmrc` / `.node-version` 默认 `24`，仅表示推荐开发版本）。
+- 当前持有购入金额、当前持有总投入、在用资产日均成本与持有件数；
+- 服役中 / 已退役 / 已卖出 / 丢失状态分布；
+- 实物、订阅、游戏分域趋势与分类占比；
+- `/insights` 提供时间范围、对比周期与分域统计视图，支持趋势、排行和摘要；
+- 所有统计只读取实际使用字段，聚合尽量下推到数据库。
+
+### 实物资产
+
+- 名称、分类、标签、位置、购买渠道、订单号、序列号、保修期限；
+- 封面、图片与发票等多媒体附件；
+- 购买 / 卖出 / 退役 / 丢失日期与状态流转；
+- 排序、筛选、分类分组与分页；
+- 最近新增、高价值资产与回收站。
+
+### 持有成本与目标
+
+- **总投入成本** = 原始购买价 + 计入成本的附加项 + 计入成本的维护费用；
+- 已卖出资产的真实成本会扣除卖出价格；
+- **日均成本 = 总投入 / 已持有天数**，比单看购买价更接近真实使用价值；
+- 附带等距对数趋势图，避免线性坐标在首日后迅速走平；
+- 支持「目标持有成本（元/天）」与「目标使用寿命（年/月/天）」双向目标。
+
+### 维护与附加项
+
+- `MaintenanceRecord` 记录维修、保养、保修等费用；
+- `AddOn` 记录耗材、配件、周边等追加投入；
+- 两者各自提供「是否计入成本」开关，独立影响总投入；
+- 记录变更后自动刷新详情页指标与成本摘要。
+
+### 订阅服务
+
+- 与实物资产共用数据模型，通过 `isSubscription` 区分；
+- 支持月付、季付、半年付、年付、自定义周期与一次性买断；
+- 维护下次续费日期、自动续费标志与订阅状态；
+- 独立账单记录，新增账单后自动推算下一次续费日期；
+- 年化 / 月化支出统一由 `estimateSubscriptionCosts(...)` 计算；
+- 首页、订阅列表、订阅详情与提醒中心使用同一套成本口径。
+
+### 游戏库
+
+- **档案 + 多持有版本**模型：一个游戏档案可挂多个平台 / 载体版本；
+- 支持 Steam / Switch / PS5 / PS4 / Xbox / Epic / GOG / App Store 等平台；
+- 区分数字版、卡带、光盘，以及购买、免费领取、赠送、订阅、借用等获得方式；
+- 支持卖出、归还、结束访问权等生命周期操作；
+- 追加消费（DLC 等）挂靠在具体持有版本下；
+- 独立愿望单，转购入时保存目标价快照；
+- Steam 库导入预览、RAWG / IGDB / Steam 搜索候选与手动建档；
+- 支持档案合并：逐字段选择保留内容，并显式处理双方愿望单；
+- Switch 支持按 Title ID 刮削元数据，并通过本地 TitleDB 索引按名称匹配；
+- 封面下载与本地缓存，按远程地址生成稳定文件名；
+- 统计口径统一使用人民币实际支付金额，不记录游玩时长，也不计算"每小时成本"。
+
+### 时间线与提醒
+
+- `/timeline` 按日期聚合购入、卖出、退役、丢失与游戏事件；
+- 支持时间范围、事件类型、分类、状态、排序与名称搜索；
+- `/reminders` 汇总系统生成的续费 / 保修事项与用户主动创建的提醒；
+- 首页「近期事项」只展示客观、明确、时间敏感的事项，最多 4 条；
+- 系统到期事项支持本地「已知悉」，用户提醒的处理状态通过 API 持久化。
+
+### 整理与数据
+
+- 无限层级的位置树，支持"包含子位置"深度筛选；
+- 分类启用 / 禁用、删除时迁移资产；
+- 标签分组、使用频率统计与合并；
+- 软删除回收站，支持一键还原与彻底清空；
+- JSON 业务备份导出（附件只保留索引，不包含文件本身）。
+
+### 外观与主题
+
+- 八套低饱和主题：forest、soft-blue、cafe-beige、fresh-white、red-graphite、rose-pine、duotone-snow、catppuccin；
+- 每套主题均支持浅色 / 暗色模式；
+- 所有颜色通过 CSS 语义变量维护，图表、tooltip、状态标签、抽屉与空状态保持同一套语言；
+- 侧栏折叠、选中胶囊、页面入场等动效尊重 `prefers-reduced-motion`。
+
+### AI agent 与 MCP
+
+可通过支持 MCP 的 AI agent 用自然语言新增、局部修改实物资产，识别订单截图，并将 agent 处理后的透明图片保存为附件或封面。
+
+- 入口：**设置 → AI 与 MCP**（`/settings/mcp`）；
+- 支持 HTTP 与本地 stdio 接入；
+- 提供令牌认证、只读模式、修改预览与并发冲突检查；
+- 识图与抠图由接入的 agent 完成，SeeSum 不内置大模型，也不需要配置模型 API Key。
+
+启用步骤、客户端配置与工具说明见 [MCP 接入文档](docs/MCP.md)。
+
+---
+
+## 技术栈
+
+| 层级 | 选择 |
+| :--- | :--- |
+| 框架 | [Next.js 15 App Router](https://nextjs.org/) + React 19 + TypeScript 5 |
+| 数据层 | [Prisma 7](https://www.prisma.io/) + `@prisma/adapter-better-sqlite3` |
+| 数据库 | SQLite（本地文件，默认 `data/seesum.db`） |
+| 图表 | [Recharts](https://recharts.org/)（颜色全部来自 CSS 变量） |
+| 图标 | [RemixIcon](https://remixicon.com/) |
+| 校验 | [Zod](https://zod.dev/) |
+| 图片处理 | [sharp](https://sharp.pixelplumbing.com/) |
+| AI 接入 | [Model Context Protocol SDK](https://modelcontextprotocol.io/) |
+| 样式 | 原生 CSS + CSS 自定义属性，无 UI 组件库 |
+| 测试 | Node.js `node:test` + `tsx`，关键流程使用 Playwright |
+| 部署 | 本地运行 / Docker / Docker Compose |
+
+---
+
+## 快速开始
+
+### 环境要求
+
+- **Node.js**：`20.19+`（20 系列）、`22.12+`（22 系列）或 `24+`；推荐 **Node.js 24 LTS**。
 - **npm**：随 Node.js 安装。
+- **操作系统**：Windows / macOS / Linux。
 
-> 项目使用 `better-sqlite3` 原生模块。**切换 Node.js 大版本后，请运行 `npm run setup` 或 `npm run repair:native`**，让原生模块按当前 Node.js ABI 重新编译；直接复用旧 `node_modules` 会报 `ERR_DLOPEN_FAILED`。
+> 项目使用 `better-sqlite3` 原生模块。**切换 Node.js 大版本后**，请运行 `npm run setup` 或 `npm run repair:native` 重新编译；直接复用旧 `node_modules` 可能报 `ERR_DLOPEN_FAILED`。
 
-### 1. 安装依赖与环境初始化
+### 1. 安装依赖并初始化数据库
+
 ```bash
 npm run setup
 ```
-该命令会自动检查 Node 版本、安装全部 npm 依赖、校验/修复原生模块并初始化本地 SQLite 数据库。
 
-### 2. 初始化与更新表结构（当修改 Schema 时）
-```bash
-# 生成 Prisma Client
-npm run db:generate
-# 同步更新本地 SQLite 表结构
-npm run db:push
-```
+该命令会依次执行：校验 Node 版本 → 安装依赖 → 检查 / 修复原生模块 → 生成 Prisma Client → 初始化 SQLite 表结构 → 灌入种子数据。
 
-### 2.1 版本与原生模块检查
-```bash
-# 检查 Node.js 是否在支持范围内
-npm run check:node
-# 检查 better-sqlite3 原生模块 ABI 是否匹配当前 Node.js
-npm run check:native
-# 用当前 Node.js 重新编译/修复原生模块
-npm run repair:native
-```
+### 2. 启动开发服务器
 
-### 3. 本地开发服务器
 ```bash
 npm run dev:open
 ```
-启动脚本会使用 `9668` 端口，并自动打开：[http://127.0.0.1:9668](http://127.0.0.1:9668)
 
-也可以按系统直接运行根目录下的一键脚本：
+启动脚本会使用 `9668` 端口并自动打开 [http://127.0.0.1:9668](http://127.0.0.1:9668)。
 
-- Windows 双击：`start-seesum.cmd`
-- Windows 静默启动：双击 `start-seesum-silent.vbs`
-- PowerShell：`.\start-seesum.ps1`
-- macOS / Linux：`sh start-seesum.sh`
+也可以直接运行：
 
-### 4. 生产构建与类型检查
 ```bash
-# 类型检查
-npx tsc --noEmit
-# 编译生产包
-npm run build
+npm run dev   # 7334 端口，不自动打开浏览器
 ```
+
+### 3. 一键启动脚本
+
+| 系统 | 脚本 |
+| :--- | :--- |
+| Windows | 双击 `start-seesum.cmd` |
+| Windows（静默） | 双击 `start-seesum-silent.vbs` |
+| PowerShell | `.\start-seesum.ps1` |
+| macOS / Linux | `sh start-seesum.sh` |
+
+### 4. 修改数据库结构
+
+```bash
+# 生成 Prisma Client
+npm run db:generate
+
+# 同步本地 SQLite 表结构
+npm run db:push
+
+# 重新灌入种子数据
+npm run db:seed
+```
+
+修改 `prisma/schema.prisma` 时，需要同步更新 `prisma/init-db.cjs` 与 `prisma/init-db.ts` 中的建表与补丁语句。
+
+### 5. 类型检查与生产构建
+
+```bash
+npx tsc --noEmit
+npm run build
+npm start
+```
+
+> 如果正在使用 `next dev` 访问页面，请避免同时执行 `npm run build`。构建会刷新 `.next`，可能导致开发服务器当前引用的 CSS 路径失效；重启开发服务即可恢复。
+
+### 6. 测试
+
+```bash
+npm test          # Node 版本 + 原生模块 + 脚本测试 + 单元测试
+npm run test:unit # src/**/*.test.ts 与 tests/*.test.ts
+npm run test:e2e  # Playwright 端到端测试（隔离 E2E 数据库）
+```
+
+单元测试使用 Node.js 内置 `node:test` 与 `tsx`，不依赖 Vitest / Jest。E2E 测试会先重建 `data/seesum-e2e.db`，不会读写真实业务数据库。
 
 ---
 
-## 🐳 Docker 一键部署
+## Docker 部署
 
-在项目根目录下，直接使用 Docker Compose 启动容器：
 ```bash
 docker compose up --build -d
 ```
-启动后，容器内部的 SQLite 数据将保存在宿主机根目录下的 `data/`，附件将保存在 `uploads/` 中，便于日常无感备份。
 
-Docker 镜像默认使用 **Node 24 LTS**（`node:24-alpine`）作为基线。需要切换其他已验证的 Node 版本时，通过 `NODE_VERSION` 构建参数指定：
+- 容器内服务监听 `3000` 端口；
+- `data/` 挂载到宿主机，保存 SQLite 数据；
+- `uploads/` 挂载到宿主机，保存附件与封面；
+- 默认镜像基线为 `node:24-alpine`。
+
+需要切换已验证的 Node 版本时，通过 `NODE_VERSION` 构建参数指定：
+
 ```bash
-# 例如切换到 Node 25（Windows PowerShell 语法）
-$env:NODE_VERSION="25-alpine"; docker compose up --build -d
 # macOS / Linux
 NODE_VERSION=25-alpine docker compose up --build -d
+
+# Windows PowerShell
+$env:NODE_VERSION="25-alpine"; docker compose up --build -d
 ```
 
-## 🛠️ 故障排查
+---
 
-| 现象 | 解决 |
+## 配置
+
+### 环境变量
+
+| 变量 | 用途 | 必需 |
+| :--- | :--- | :--- |
+| `DATABASE_URL` | SQLite 连接串，默认 `file:./data/seesum.db` | 否 |
+| `SEESUM_MCP_TOKEN` | MCP 访问令牌，至少 32 字符 | 启用 MCP 时必需 |
+| `SEESUM_MCP_READ_ONLY` | 将 MCP 限制为只读模式 | 否 |
+| `SEESUM_MCP_ALLOWED_ORIGINS` | 允许的 MCP 来源，逗号分隔 | 否 |
+| `STEAM_WEB_API_KEY` | Steam Web API（库导入） | 否 |
+| `RAWG_API_KEY` | RAWG 搜索 | 否 |
+| `IGDB_CLIENT_ID` / `IGDB_CLIENT_SECRET` | IGDB 搜索 | 否 |
+| `SEESUM_SECRET_KEY` | 三方密钥的 AES-GCM 加密密钥 | 否，缺省自动生成本地密钥文件 |
+| `NLIB_API_BASE` | nlib 服务地址 | 否 |
+| `SWITCH_TITLE_DB_BASE` / `SWITCH_TITLE_DB_URLS` | Switch TitleDB 索引数据源 | 否 |
+
+游戏数据源也可以在 **设置 → 游戏数据源**（`/settings/game-integrations`）中配置，页面保存的配置优先于环境变量。
+
+### 数据存储
+
+```text
+data/
+├── seesum.db          # 业务数据库
+├── backups/           # 备份文件
+├── cache/             # TitleDB 等缓存
+└── worktrees/         # 本地工作副本
+
+uploads/               # 附件、封面与游戏图片
+```
+
+`data/` 与 `uploads/` 都不应提交到 Git。JSON 备份包含业务数据与附件索引，但**不包含附件文件本身**；完整备份需要同时保留 `uploads/`。
+
+### 安全边界
+
+SeeSum 面向**单用户本地部署**，当前没有账号体系、权限控制或多用户协作。默认假定运行在可信的个人设备或受控网络中，不要把未经额外防护的实例直接暴露到公网。
+
+---
+
+## 项目结构
+
+```text
+SeeSum/
+├── prisma/                  Prisma Schema、SQLite 初始化脚本、种子数据
+├── public/                  静态资源与字体
+├── scripts/                 启动、环境检查、MCP stdio 桥接等脚本
+├── src/
+│   ├── app/                 App Router 页面与 API 路由
+│   ├── components/          客户端组件与交互 Hook
+│   ├── lib/                 业务服务、成本计算、统计与工具函数
+│   └── styles/              主题、组件与功能域样式
+├── tests/                   跨模块单元测试与 Playwright E2E
+├── docs/                    产品、设计、Wiki 与功能文档
+├── uploads/                 用户附件与图片
+├── Dockerfile
+├── docker-compose.yml
+└── package.json
+```
+
+主要页面：
+
+| 路径 | 说明 |
 | :--- | :--- |
-| `EBADENGINE` | 当前 Node.js 低于支持下限（20.19.0 / 22.12.0）。运行 `node --version` 确认，并切换到支持范围内的版本（推荐 24 LTS）。 |
-| `ERR_DLOPEN_FAILED` / `NODE_MODULE_VERSION` | `better-sqlite3` 原生模块与当前 Node.js ABI 不匹配（常见于切换大版本后复用旧 `node_modules`）。运行 `npm run repair:native`（`dev:open` 与 `setup` 会自动尝试）。 |
-| 修复后仍失败 | 在项目根目录手动删除 `node_modules` 后重新 `npm run setup`。**此操作不会影响 `data/` 与 `uploads/`**。 |
-| Docker 启动空白 | 检查 `data/` 目录权限、是否被 `.gitkeep` 覆盖；或尝试 `docker compose up --build` 重新构建。 |
+| `/` | 资产总览 |
+| `/assets` | 实物资产列表与详情 |
+| `/subscriptions` | 订阅服务与账单 |
+| `/games` | 游戏库、版本与愿望单 |
+| `/insights` | 统计分析 |
+| `/timeline` | 资产时间线 |
+| `/reminders` | 提醒中心 |
+| `/locations` | 位置树管理 |
+| `/taxonomy` | 分类与标签 |
+| `/trash` | 回收站 |
+| `/settings` | 主题、币种、数据源、MCP 与备份 |
 
 ---
 
-## 🎨 界面视觉约定
+## 文档
 
-SeeSum 拥有一套经过深思熟虑、自洽的极简视觉规范：
-- **背景**：浅暖灰色 (`var(--snow)`、`#fffffb`、`#f8f9f4` 等)。
-- **卡片**：白色圆角卡片，配合极细边框 (`1px solid var(--line)`) 和极弱深林绿半透明阴影，避免传统黑白阴影的肮脏感。
-- **主色调**：低饱和度森林绿 (`var(--forest)`、`#6f8f62` 等)，提供优雅自然的质感。
-- **排版**：优先使用优雅的圆角等线体，对数字采用精细自适应渲染。
-
----
-
-## 🧾 当前版本亮点
-
-### v1.3.0
-- 新增资产时间线页面与首页、侧边栏入口，可回顾购入、卖出、退役、丢失等关键生命周期节点。
-- 优化资产列表排序、分类分组、当前资产金额统计与订阅删除流程，订阅服务删除改为进入回收站。
-- 修正日均成本与卖出资产真实成本口径，图表 tooltip 与金额展示统一格式化，避免长小数暴露。
-- 强化 SeeSum 自定义下拉规范，筛选栏和表单下拉优先使用 `CustomSelect`。
+- [代码 Wiki](docs/wiki/00-index.md)：架构、数据模型、模块、API、样式、测试与部署；
+- [MCP 接入](docs/MCP.md)：HTTP / stdio 配置、工具说明与安全边界；
+- [产品定义](PRODUCT.md)：用户、定位、能力边界与品牌语气；
+- [设计规范](DESIGN.md)：视觉语言、组件与主题约定；
+- [开发约定](AGENTS.md)：当前项目的工程与交互规范；
+- [变更日志](CHANGELOG.md)：版本演进与修复记录。
 
 ---
 
-## 📄 授权协议
+## 授权协议
 
-本项目基于 MIT 协议开源。
+本项目基于 [MIT](https://opensource.org/licenses/MIT) 协议开源。
