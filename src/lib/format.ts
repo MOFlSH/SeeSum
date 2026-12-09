@@ -1,4 +1,4 @@
-import { daysBetween as calendarDaysBetween, endDateForStatus, inclusiveDays } from "@/lib/date";
+import { daysBetween as calendarDaysBetween, endDateForStatus, inclusiveDays, signedDaysBetween } from "@/lib/date";
 import { assetCostBreakdown } from "@/lib/cost-utils";
 
 export const statusLabel: Record<string, string> = {
@@ -131,11 +131,7 @@ export function assetEndDate(asset: { status: string; soldDate?: Date | string |
   return endDateForStatus(asset);
 }
 
-/**
- * 列表、时间线与详情页共用同一套成本口径：
- * 总投入（购买价 + 计入成本的附加项 + 维护）扣除卖出回收后，按已持有天数摊薄。
- */
-export function dailyCost(asset: {
+type DailyCostAsset = {
   price: number;
   purchaseDate?: Date | string | null;
   status: string;
@@ -146,8 +142,29 @@ export function dailyCost(asset: {
   costTotals?: import("./cost-utils").AssetCostTotals;
   addOns?: { amount: number; includeInCost: boolean }[];
   maintenanceRecords?: { cost: number; includeInCost: boolean }[];
-}) {
+};
+
+/**
+ * 卡片、列表、详情与时间线共用的持有天数（含首尾两天）。
+ * 缺少购买日期或结束日期时返回 null，调用方显示“待补充”而不是按 1 天计算。
+ */
+export function assetHeldDays(asset: Pick<DailyCostAsset, "purchaseDate" | "status" | "soldDate" | "retiredDate" | "lostDate">) {
+  if (!asset.purchaseDate) return null;
   const end = assetEndDate(asset);
+  if (!end) return null;
+  // 历史脏数据（结束日期早于购买日期）不参与日均计算，等待用户修正。
+  if ((signedDaysBetween(asset.purchaseDate, end) ?? 0) < 0) return null;
+  return inclusiveDays(asset.purchaseDate, end);
+}
+
+/**
+ * 列表、时间线与详情页共用同一套成本口径：
+ * 总投入（购买价 + 计入成本的附加项 + 维护）扣除卖出回收后，按已持有天数摊薄。
+ * 无法确定持有期时返回 null，避免把未知日期当成“持有 1 天”放大日均成本。
+ */
+export function dailyCost(asset: DailyCostAsset): number | null {
+  const heldDays = assetHeldDays(asset);
+  if (heldDays === null) return null;
   const breakdown = assetCostBreakdown({
     price: asset.price,
     costTotals: asset.costTotals,
@@ -156,5 +173,6 @@ export function dailyCost(asset: {
     addOns: asset.addOns,
     maintenanceRecords: asset.maintenanceRecords
   });
-  return breakdown.realCost / inclusiveDays(asset.purchaseDate, end);
+  // 保留真实成本口径：卖出盈利时日均成本为负值，用于表达实际回收超过投入。
+  return breakdown.realCost / heldDays;
 }

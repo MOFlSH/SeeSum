@@ -82,10 +82,27 @@ test("已卖出资产不进入当前持有，但卖出金额进入期间回收",
 
 test("在用资产日均成本按逐资产真实成本除以持有天数后求和", () => {
   const stats = build();
-  // A: 1300 / inclusiveDays(01-01, 03-31=90) ≈ 14.44；E: 300 / 1 = 300（无日期兜底 1 天）
+  // A: 1300 / inclusiveDays(01-01, 03-31=90) ≈ 14.44；E 缺少购买日期，不计入日均汇总。
   const value = metric(stats, "active-daily-cost").value;
   assert.ok(value !== null);
-  assert.equal(Math.round(value * 100) / 100, 314.44);
+  assert.equal(Math.round(value * 100) / 100, 14.44);
+});
+
+test("未来购买日期不进入日均成本汇总", () => {
+  const future: AssetStatisticRow = {
+    ...fixtureAssets[0],
+    id: "asset-future",
+    name: "未来购买资产",
+    price: 5000,
+    purchaseDate: iso("2027-01-01"),
+    status: "ACTIVE",
+    soldDate: null,
+    soldPrice: null,
+    retiredDate: null,
+    lostDate: null
+  };
+  const stats = build({ assets: [future], addOns: [], maintenance: [] });
+  assert.equal(metric(stats, "active-daily-cost").value, 0);
 });
 
 test("状态趋势按件数输出并包含 LOST 系列", () => {

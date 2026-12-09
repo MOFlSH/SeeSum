@@ -23,6 +23,7 @@ export function AssetDetailActions({ assetId, asset, meta, uploadOnly = false }:
   const coverInputRef = useRef<HTMLInputElement>(null);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
+  const recordTriggerRef = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [recordDrawer, setRecordDrawer] = useState<"maintenance" | "addon" | null>(null);
@@ -212,7 +213,7 @@ export function AssetDetailActions({ assetId, asset, meta, uploadOnly = false }:
               <Icon name="pencil" size="card" />编辑资产
             </button>
             <div className="asset-action-menu">
-              <button className="btn secondary" aria-expanded={openMenu === "add"} aria-haspopup="menu" onClick={() => setOpenMenu(openMenu === "add" ? null : "add")} type="button"><Icon name="add" size="card" />添加记录</button>
+              <button ref={recordTriggerRef} className="btn secondary" aria-expanded={openMenu === "add"} aria-haspopup="menu" onClick={() => setOpenMenu(openMenu === "add" ? null : "add")} type="button"><Icon name="add" size="card" />添加记录</button>
               {openMenu === "add" && <div className="asset-action-menu-panel" role="menu">
                 <button className="asset-action-menu-item" onClick={() => { setOpenMenu(null); setRecordDrawer("maintenance"); }} role="menuitem" type="button"><Icon name="tools" size="card" />添加维护记录</button>
                 <button className="asset-action-menu-item" onClick={() => { setOpenMenu(null); setRecordDrawer("addon"); }} role="menuitem" type="button"><Icon name="price-tag-3" size="card" />添加附加项</button>
@@ -238,7 +239,7 @@ export function AssetDetailActions({ assetId, asset, meta, uploadOnly = false }:
         )
       )}
       {recordDrawer && asset && (
-        <AssetRecordDrawer assetId={assetId} assetName={asset.name} mode={recordDrawer} onClose={() => setRecordDrawer(null)} onSaved={showToast} />
+        <AssetRecordDrawer assetId={assetId} assetName={asset.name} mode={recordDrawer} returnFocusRef={recordTriggerRef} onClose={() => setRecordDrawer(null)} onSaved={showToast} />
       )}
       {urlDrawerOpen && (
         <div className="record-drawer-backdrop">

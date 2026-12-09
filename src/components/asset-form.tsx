@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import type { CSSProperties } from "react";
-import { DatePicker, isoDate } from "@/components/date-picker";
+import type { CSSProperties, FormEvent, RefObject } from "react";
+import { DatePicker, isoDate, todayDate } from "@/components/date-picker";
 import { LocationTreeSelect } from "@/components/location-tree-select";
 import { CustomSelect } from "@/components/custom-select";
 import { targetDailyCostFromGoal } from "@/lib/daily-cost-analysis";
+import { lifecycleDateField, lifecycleDateLabels, signedDaysBetween } from "@/lib/date";
 import type { Asset, Category, Location, Tag } from "@/lib/types";
 import { Icon } from "@/components/icon";
 
@@ -22,9 +23,12 @@ type Props = {
   onSaved: () => void;
   focusTargetGoal?: boolean;
   initialCategoryId?: string;
+  /** 由抽屉持有，用于比较未保存修改。 */
+  formRef?: RefObject<HTMLFormElement | null>;
+  onBusyChange?: (busy: boolean) => void;
 };
 
-export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = false, initialCategoryId = "" }: Props) {
+export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = false, initialCategoryId = "", formRef, onBusyChange }: Props) {
   const fieldIdPrefix = useId();
   const contextualCategoryId = meta.categories.some((category) => category.id === initialCategoryId && category.name !== "软件服务" && category.isEnabled)
     ? initialCategoryId
@@ -36,6 +40,7 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
   const [targetUnit, setTargetUnit] = useState<string>(initialTargetUnit);
   const [targetValue, setTargetValue] = useState<string | number>(initialTargetValue);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [localTags, setLocalTags] = useState<Tag[]>(meta.tags);
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>(asset?.tags.map((item) => item.tag.id) ?? []);
@@ -69,6 +74,10 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
   }, [focusTargetGoal]);
 
   useEffect(() => {
+    onBusyChange?.(saving);
+  }, [onBusyChange, saving]);
+
+  useEffect(() => {
     setLocalTags(meta.tags);
     setSelectedTagIds(asset?.tags.map((item) => item.tag.id) ?? []);
     setLocationId(asset?.location?.id ?? "");
@@ -81,6 +90,11 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
     groups[group] = [...(groups[group] ?? []), tag];
     return groups;
   }, {});
+
+  // 新切换为已结束状态时默认今天；历史已结束但缺日期的记录保持空白，提示用户明确补充。
+  function lifecycleDefault(field: "retiredDate" | "soldDate" | "lostDate", value: string) {
+    return isoDate(asset?.[field]) || (asset?.status === value ? "" : todayDate());
+  }
 
   function toggleTag(tagId: string) {
     setSelectedTagIds((ids) => ids.includes(tagId) ? ids.filter((id) => id !== tagId) : [...ids, tagId]);
@@ -105,8 +119,26 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
     setQuickTagName("");
   }
 
-  async function submit(formData: FormData) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    // React 19 的 form action 会在 action 完成后自动重置非受控字段，
+    // 保存失败时也会清空输入。这里用 onSubmit + preventDefault 自己控制提交，
+    // 让失败后用户可以直接在原输入上重试。
+    event.preventDefault();
+    if (savingRef.current) return;
+    const formData = new FormData(event.currentTarget);
     const payload = Object.fromEntries(formData.entries()) as Record<string, string>;
+    const nextStatus = payload.status || "ACTIVE";
+    const lifecycleField = lifecycleDateField(nextStatus);
+    if (lifecycleField && !payload[lifecycleField]) {
+      setError(`请补充${lifecycleDateLabels[nextStatus]}`);
+      return;
+    }
+    if (payload.purchaseDate && lifecycleField && payload[lifecycleField]) {
+      if ((signedDaysBetween(payload.purchaseDate, payload[lifecycleField]) ?? 0) < 0) {
+        setError("结束日期不能早于购买日期");
+        return;
+      }
+    }
     const tagIds = formData.getAll("tagIds").map(String);
     const body = {
       ...payload,
@@ -125,6 +157,7 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
       })
     };
     
+    savingRef.current = true;
     setSaving(true);
     setError(null);
     try {
@@ -141,12 +174,13 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
     } catch (e) {
       setError(e instanceof Error ? e.message : "保存失败，请重试");
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
 
   return (
-    <form action={submit} className="asset-drawer-form" aria-describedby={error ? errorId : undefined}>
+    <form ref={formRef} onSubmit={handleSubmit} className="asset-drawer-form" aria-describedby={error ? errorId : undefined}>
       {/* Sticky Header inside form */}
       <div className="drawer-header-sticky">
         <div>
@@ -281,11 +315,11 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
             </div>
           )}
           {status === "RETIRED" && (
-            <DatePicker label="退役日期" name="retiredDate" defaultValue={isoDate(asset?.retiredDate)} />
+            <DatePicker label="退役日期" name="retiredDate" defaultValue={lifecycleDefault("retiredDate", "RETIRED")} required />
           )}
           {status === "SOLD" && (
             <>
-              <DatePicker label="卖出日期" name="soldDate" defaultValue={isoDate(asset?.soldDate)} />
+              <DatePicker label="卖出日期" name="soldDate" defaultValue={lifecycleDefault("soldDate", "SOLD")} required />
               <div className="field">
                 <label htmlFor={`${fieldIdPrefix}-sold-price`}>卖出价格</label>
                 <input id={`${fieldIdPrefix}-sold-price`} className="input" name="soldPrice" type="number" step="0.01" defaultValue={asset?.soldPrice ?? ""} />
@@ -293,7 +327,7 @@ export function AssetForm({ asset, meta, onClose, onSaved, focusTargetGoal = fal
             </>
           )}
           {status === "LOST" && (
-            <DatePicker label="丢失日期" name="lostDate" defaultValue={isoDate(asset?.lostDate)} />
+            <DatePicker label="丢失日期" name="lostDate" defaultValue={lifecycleDefault("lostDate", "LOST")} required />
           )}
         </div>
       </div>

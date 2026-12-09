@@ -8,11 +8,11 @@ import { DailyCostAnalysisSection } from "@/components/daily-cost-analysis";
 import { Icon } from "@/components/icon";
 import { DetailMissingInfo } from "@/components/detail-missing-info";
 import { assetCostBreakdown } from "@/lib/cost-utils";
-import { analysisEndDate, targetDailyCostFromGoal } from "@/lib/daily-cost-analysis";
-import { inclusiveDays } from "@/lib/date";
+import { targetDailyCostFromGoal } from "@/lib/daily-cost-analysis";
+import { lifecycleDateLabels } from "@/lib/date";
 import { locationFullPath } from "@/lib/locations";
 import { prisma } from "@/lib/prisma";
-import { currency, dateText, statusLabel } from "@/lib/format";
+import { assetHeldDays, currency, dateText, statusLabel } from "@/lib/format";
 import { toPlain } from "@/lib/serialize";
 import type { Asset, Category, Location, Tag } from "@/lib/types";
 import { getAssetDetail } from "@/lib/asset-detail-service";
@@ -100,14 +100,22 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
   const totalCost = costBreakdown.totalInvested;
   const realCost = costBreakdown.realCost;
   const dailyCostBasis = asset.status === "SOLD" ? realCost : totalCost;
-  const heldDays = inclusiveDays(asset.purchaseDate, analysisEndDate(asset));
-  const dailyAverage = dailyCostBasis / heldDays;
+  // 目标进度不接受负成本，但日均成本仍按真实成本 / 持有天数展示（卖出盈利时为负）。
+  const targetCostBasis = Math.max(0, dailyCostBasis);
+  // 与卡片共用同一持有天数；无法确定日期时保持 null，页面显示“待补充”而不是按 1 天计算。
+  const heldDays = assetHeldDays(asset);
+  const dailyAverage = heldDays === null ? null : dailyCostBasis / heldDays;
+  const heldPeriodHint = !asset.purchaseDate
+    ? "待补充购买日期"
+    : heldDays === null
+      ? asset.status === "ACTIVE" ? "日期待核对" : `待补充${lifecycleDateLabels[asset.status] ?? "结束日期"}`
+      : null;
   const targetDailyCost = targetDailyCostFromGoal({
     targetType: asset.targetType,
     targetValue: asset.targetValue,
     targetUnit: asset.targetUnit,
     targetDailyCost: asset.targetDailyCost === null ? null : Number(asset.targetDailyCost),
-    totalCost: dailyCostBasis
+    totalCost: targetCostBasis
   });
   const warrantyValue = isSubscription ? remainingText(asset.nextRenewalDate) : warrantyText(asset.warrantyExpireDate);
   const warrantyLabel = isSubscription ? "续费剩余" : "保修剩余";
@@ -395,13 +403,13 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
         </div>
         <div className="card metric-card refined-metric-card">
           <div className="refined-metric-label"><span><Icon name="funds" size="tag" /></span><div className="metric-label">日均成本</div></div>
-          <div className="metric-value">{currency(dailyAverage)}</div>
-          <p>{asset.status === "SOLD" ? "真实成本 ÷ " + heldDays + " 天" : "总投入成本 ÷ " + heldDays + " 天"}</p>
+          <div className="metric-value">{dailyAverage === null ? "—" : currency(dailyAverage)}</div>
+          <p>{heldPeriodHint ?? (asset.status === "SOLD" ? "真实成本 ÷ " + heldDays + " 天" : "总投入成本 ÷ " + heldDays + " 天")}</p>
         </div>
         <div className="card metric-card refined-metric-card">
           <div className="refined-metric-label"><span><Icon name="calendar-check" size="tag" /></span><div className="metric-label">持有天数</div></div>
-          <div className="metric-value">{heldDays}<span> 天</span></div>
-          <p>{asset.status === "SOLD" && asset.soldDate ? `${safeDate(asset.purchaseDate)} - ${safeDate(asset.soldDate)}` : `自 ${safeDate(asset.purchaseDate)} 起`}</p>
+          <div className="metric-value">{heldDays === null ? "—" : <>{heldDays}<span> 天</span></>}</div>
+          <p>{heldPeriodHint ?? (asset.status === "SOLD" && asset.soldDate ? `${safeDate(asset.purchaseDate)} - ${safeDate(asset.soldDate)}` : `自 ${safeDate(asset.purchaseDate)} 起`)}</p>
         </div>
         <div className="card metric-card refined-metric-card">
           <div className="refined-metric-label"><span><Icon name="shield-check" size="tag" /></span><div className="metric-label">{warrantyLabel}</div></div>

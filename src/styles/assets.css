@@ -1231,6 +1231,19 @@ html[data-mode="dark"] .subscription-stat-mini-card.upcoming-sub {
 .pill.green { background: var(--forest-soft); color: var(--forest); }
 .pill.danger { background: #f1d7d0; color: var(--danger); }
 
+/* 列表视图在窄屏只让表格自身横向滚动，不能把整页 scrollWidth 撑开。 */
+.asset-table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.asset-table-scroll .table {
+  min-width: 820px;
+}
+
 .table {
   width: 100%;
   border-collapse: collapse;
@@ -4731,4 +4744,33 @@ input[type="checkbox"].danger:checked {
   .subscription-overview-bar .overview-bar-main { flex-direction: column; align-items: stretch; gap: 18px; }
   .subscription-overview-bar .overview-bar-secondary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .subscription-overview-bar .overview-bar-stat-item { min-width: 0; }
+}
+
+/* 记录状态变动时的轻量抽屉：只补充日期/卖出价格，不改动主表单版式。 */
+.status-drawer-panel {
+  width: min(440px, calc(100vw - 32px));
+}
+
+.status-drawer-panel > .asset-drawer-form {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 24px;
+}
+
+.status-drawer-note {
+  margin: -4px 0 18px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.toolbar-result-page {
+  color: var(--weak);
+}
+
+@media (max-width: 480px) {
+  .status-drawer-panel {
+    width: calc(100vw - 24px);
+    max-width: calc(100vw - 24px);
+  }
 }

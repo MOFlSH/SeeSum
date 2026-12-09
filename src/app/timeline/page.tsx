@@ -6,7 +6,8 @@ import { GameCover } from "@/components/games/game-cover";
 import { GamePlatformBadge } from "@/components/games/game-platform-badge";
 import { Icon } from "@/components/icon";
 import { TimelineFilterToolbar } from "@/components/timeline-filter-toolbar";
-import { currency, dailyCost, dateText, daysBetween, gamePlayStatusLabel, statusLabel } from "@/lib/format";
+import { inclusiveDays } from "@/lib/date";
+import { currency, dailyCost, dateText, gamePlayStatusLabel, statusLabel } from "@/lib/format";
 import {
   timelineAmountMetric,
   timelineEventTypeLabel,
@@ -130,7 +131,8 @@ export default async function TimelinePage({
 
                     const assetEvent = event as TimelineEvent;
                     const asset = assetEvent.asset;
-                    const usedDays = daysBetween(asset.purchaseDate, timelineUsageEndDate(assetEvent));
+                    const usedDays = asset.purchaseDate ? inclusiveDays(asset.purchaseDate, timelineUsageEndDate(assetEvent)) : null;
+                    const costPerDay = dailyCost(asset);
                     const amountMetric = timelineAmountMetric(assetEvent);
                     return (
                       <Link className={`timeline-event-card ${eventClassName[event.type]}`} href={`/assets/${asset.id}`} key={event.id}>
@@ -151,9 +153,9 @@ export default async function TimelinePage({
                           )}
                         </div>
                         <div className="timeline-event-stats">
-                          <span><em>日均成本</em><strong>{currency(dailyCost(asset))} / 天</strong></span>
+                          <span><em>日均成本</em><strong>{costPerDay === null ? "—" : `${currency(costPerDay)} / 天`}</strong></span>
                           <span><em>{amountMetric.label}</em><strong>{currency(amountMetric.value)}</strong></span>
-                          <span><em>已使用</em><strong>{usedDays} 天</strong></span>
+                          <span><em>已使用</em><strong>{usedDays === null ? "待补充购买日期" : `${usedDays} 天`}</strong></span>
                         </div>
                       </Link>
                     );

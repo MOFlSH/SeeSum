@@ -36,6 +36,7 @@ type DatePickerProps = {
   error?: string;
   placeholder?: string;
   required?: boolean;
+  autoFocus?: boolean;
   onChange?: (value: string) => void;
 };
 
@@ -54,7 +55,7 @@ const dateFieldLabels: Record<string, string> = {
   lostDate: "丢失日期"
 };
 
-export function DatePicker({ ariaLabel, label, name, value, defaultValue = "", error, placeholder, required, onChange }: DatePickerProps) {
+export function DatePicker({ ariaLabel, label, name, value, defaultValue = "", error, placeholder, required, autoFocus, onChange }: DatePickerProps) {
   const fieldId = useId();
   const [internalValue, setInternalValue] = useState(defaultValue);
   const [open, setOpen] = useState(false);
@@ -168,6 +169,8 @@ export function DatePicker({ ariaLabel, label, name, value, defaultValue = "", e
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-required={required}
+        autoFocus={autoFocus}
+        data-dialog-autofocus={autoFocus ? "" : undefined}
         onClick={() => { setOpen(!open); if (open) setMonthPickerOpen(false); }}
         type="button"
       >

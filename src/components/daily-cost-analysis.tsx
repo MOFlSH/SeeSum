@@ -128,8 +128,12 @@ export function TargetCostProgressCard({ analysis, onOpen }: { analysis: ReturnT
           </div>
           <div className="target-progress-track"><span style={{ width: `${analysis.progress ?? 0}%` }} /></div>
           <div className="target-cost-foot">
-            {analysis.achieved ? <strong>已达成目标</strong> : <span>预计达成：{analysis.targetDate ? longDate(analysis.targetDate) : "-"}</span>}
-            <span>{analysis.remainingDays === 0 ? "还剩 0 天" : `还剩 ${analysis.remainingDays} 天`}</span>
+            {analysis.ended
+              ? <strong>{analysis.achieved ? "已达成目标" : `资产${analysis.endedLabel}`}</strong>
+              : analysis.achieved
+                ? <strong>已达成目标</strong>
+                : <span>预计达成：{analysis.targetDate ? longDate(analysis.targetDate) : "-"}</span>}
+            <span>{analysis.ended ? `实际持有 ${analysis.heldDays} 天` : `还剩 ${analysis.remainingDays} 天`}</span>
           </div>
         </>
       ) : (
@@ -153,11 +157,20 @@ export function DailyCostAnalysisSection(props: Props) {
   }
 
   if (analysis.reason) {
+    const reasonText = analysis.reason === "missingPurchaseDate"
+      ? "需要补充购买日期后才能计算日均成本。"
+      : analysis.reason === "missingEndDate"
+        ? `需要补充${analysis.missingDateLabel}后才能计算日均成本。`
+        : analysis.reason === "invalidDate"
+          ? "日期顺序异常，请核对购买日期与结束日期。"
+          : analysis.reason === "recoveredCost"
+            ? "卖出回收已覆盖全部投入，日均成本为负值。"
+            : "该资产暂无可摊薄的投入成本。";
     return (
       <section className="card daily-cost-analysis-section">
         <div className="daily-cost-empty">
           <Icon name="line-chart" size={24} />
-          <strong>{analysis.reason === "missingPurchaseDate" ? "需要填写购买日期后才能计算日均成本。" : "需要填写价格后才能计算日均成本。"}</strong>
+          <strong>{reasonText}</strong>
         </div>
       </section>
     );

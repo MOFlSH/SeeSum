@@ -10,7 +10,7 @@
  * - 日均成本 = 逐资产真实成本 ÷ inclusiveDays(购买日期, 生命周期结束日) 后求和；
  * - 回收率 = soldPrice / 总投入。
  */
-import { inclusiveDays } from "@/lib/date";
+import { inclusiveDays, signedDaysBetween } from "@/lib/date";
 import type {
   AssetAddOnStatisticRow,
   AssetMaintenanceStatisticRow,
@@ -86,11 +86,11 @@ function createAssetCostLookup(addOns: AssetAddOnStatisticRow[], maintenance: As
   };
 }
 
-/** 生命周期结束日：SOLD → soldDate，RETIRED → retiredDate，LOST → lostDate，否则到 at */
-function lifecycleEnd(asset: AssetStatisticRow, at: Date): Date {
-  if (asset.status === "SOLD" && asset.soldDate) return asset.soldDate;
-  if (asset.status === "RETIRED" && asset.retiredDate) return asset.retiredDate;
-  if (asset.status === "LOST" && asset.lostDate) return asset.lostDate;
+/** 生命周期结束日：SOLD → soldDate，RETIRED → retiredDate，LOST → lostDate，否则到 at。缺失日期返回 null。 */
+function lifecycleEnd(asset: AssetStatisticRow, at: Date): Date | null {
+  if (asset.status === "SOLD") return asset.soldDate ?? null;
+  if (asset.status === "RETIRED") return asset.retiredDate ?? null;
+  if (asset.status === "LOST") return asset.lostDate ?? null;
   return at;
 }
 
@@ -113,9 +113,14 @@ function activeDailyCost(at: Date, assets: AssetStatisticRow[], costAt: AssetCos
   return assets
     .filter((a) => a.status === "ACTIVE" && !isDeletedBy(a, at))
     .reduce((sum, a) => {
+      // 缺少购买日期或购买日期晚于统计时点时无法摊薄；跳过而不是按 1 天放大到汇总里。
+      if (!a.purchaseDate) return sum;
+      if ((signedDaysBetween(a.purchaseDate, at) ?? 0) < 0) return sum;
+      const end = lifecycleEnd(a, at);
+      if (!end) return sum;
       const total = costAt(a, at);
-      const real = assetRealCost(a, total);
-      const days = inclusiveDays(a.purchaseDate, lifecycleEnd(a, at));
+      const real = Math.max(0, assetRealCost(a, total));
+      const days = inclusiveDays(a.purchaseDate, end);
       return sum + real / days;
     }, 0);
 }

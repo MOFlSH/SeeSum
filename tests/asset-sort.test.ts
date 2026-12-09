@@ -59,7 +59,8 @@ test("sortAssets supports added date, purchase date, price, and daily cost direc
     ["price-desc", ["camera", "watch", "keyboard", "mouse"]],
     ["price-asc", ["mouse", "keyboard", "watch", "camera"]],
     ["daily-desc", ["camera", "keyboard", "watch", "mouse"]],
-    ["daily-asc", ["mouse", "watch", "keyboard", "camera"]]
+    // 无法计算日均的 mouse 在升序和降序都排在有效值之后。
+    ["daily-asc", ["watch", "keyboard", "camera", "mouse"]]
   ];
 
   for (const [sortKey, expected] of cases) {

@@ -6,16 +6,18 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { MouseEvent as ReactMouseEvent } from "react";
 import { AssetCover } from "@/components/asset-cover";
+import { AssetStatusDrawer } from "@/components/asset-status-drawer";
 import { Icon } from "@/components/icon";
 import { LocationTreeSelect } from "@/components/location-tree-select";
 import { CustomSelect } from "@/components/custom-select";
 import { Skeleton } from "@/components/skeleton";
 import { assetSortOptions, groupAssetsByCategory, sortAssets, type AssetSortKey } from "@/lib/asset-sort";
-import { currentAssetAmount, totalInvestedCost } from "@/lib/cost-utils";
-import { targetDailyCostFromGoal } from "@/lib/daily-cost-analysis";
-import { inclusiveDays } from "@/lib/date";
-import { currency, dailyCost, dateText, statusLabel, daysBetween, assetEndDate } from "@/lib/format";
+import { assetCostBreakdown, currentAssetAmount } from "@/lib/cost-utils";
+import { buildTargetProgress } from "@/lib/daily-cost-analysis";
+import { lifecycleDateLabels } from "@/lib/date";
+import { currency, dailyCost, dateText, statusLabel, assetHeldDays } from "@/lib/format";
 import { abortRequest, isAbortError } from "@/lib/request-abort";
 import { useContextMenu } from "@/lib/use-context-menu";
 import type { Asset, AssetListResponse, Category, Location, Tag } from "@/lib/types";
@@ -24,36 +26,25 @@ const AssetDrawer = dynamic(() => import("@/components/asset-drawer").then((mod)
 const SubscriptionDrawer = dynamic(() => import("@/components/subscription-drawer").then((mod) => mod.SubscriptionDrawer), { loading: () => null });
 
 function getTargetProgress(asset: Asset) {
-  if (!asset.purchaseDate) return null;
-  const end = assetEndDate(asset);
-  const heldDays = inclusiveDays(asset.purchaseDate, end);
-  // 目标进度与日均成本使用同一份总投入，避免卡片与详情页对不上。
-  const totalCost = totalInvestedCost({
+  // 与详情页共用成本基数和目标算法：已卖出时按扣除卖出价后的真实成本计算。
+  const breakdown = assetCostBreakdown({
     price: asset.price,
     costTotals: asset.costTotals,
+    status: asset.status,
+    soldPrice: asset.soldPrice,
     addOns: asset.addOns,
     maintenanceRecords: asset.maintenanceRecords
   });
-  const targetDailyCost = targetDailyCostFromGoal({
-    targetType: asset.targetType,
-    targetValue: asset.targetValue,
-    targetUnit: asset.targetUnit,
-    targetDailyCost: asset.targetDailyCost,
-    totalCost
-  });
-  const targetDays = targetDailyCost ? Math.ceil(totalCost / targetDailyCost) : 0;
-  
-  if (targetDays <= 0) return null;
-  
-  const percentage = Math.min(100, Math.max(0, (heldDays / targetDays) * 100));
-  const remainingDays = Math.max(0, Math.ceil(targetDays - heldDays));
-  
-  return {
-    percentage,
-    remainingDays,
-    targetDays,
-    heldDays
-  };
+  return buildTargetProgress({ ...asset, totalCost: breakdown.realCost });
+}
+
+function heldDaysText(asset: Asset) {
+  if (!asset.purchaseDate) return "待补充购买日期";
+  const heldDays = assetHeldDays(asset);
+  if (heldDays === null) {
+    return asset.status === "ACTIVE" ? "日期待核对" : `待补充${lifecycleDateLabels[asset.status] ?? "结束日期"}`;
+  }
+  return `${heldDays} 天`;
 }
 
 export function AssetManager({ subscription = false, deleted = false }: { subscription?: boolean; deleted?: boolean }) {
@@ -65,6 +56,8 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [listSummary, setListSummary] = useState<AssetListResponse["summary"] | null>(null);
+  const [statusCounts, setStatusCounts] = useState<AssetListResponse["statusCounts"] | null>(null);
+  const [statusChange, setStatusChange] = useState<{ asset: Asset; status: "RETIRED" | "SOLD" | "LOST" } | null>(null);
   const loadVersion = useRef(0);
   const [meta, setMeta] = useState<{ categories: Category[]; tags: Tag[]; locations: Location[] }>({ categories: [], tags: [], locations: [] });
   const [view, setView] = useState<"card" | "list">("card");
@@ -82,7 +75,12 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
   const [confirmDelete, setConfirmDelete] = useState<Asset | null>(null);
   const [toast, setToast] = useState<{ message: string; undo?: () => void } | null>(null);
   const toastTimer = useRef(0);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   const contextMenu = useContextMenu();
+
+  function rememberCardMenuTrigger(event: ReactMouseEvent<HTMLElement>) {
+    returnFocusRef.current = event.currentTarget.closest(".asset-card")?.querySelector<HTMLElement>(".asset-card-menu-btn") ?? null;
+  }
 
   useEffect(() => () => { window.clearTimeout(toastTimer.current); loadVersion.current++; }, []);
 
@@ -130,10 +128,11 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
       const result: AssetListResponse | Asset[] = await assetRes.json();
       if (signal?.aborted || version !== loadVersion.current) return;
       if (Array.isArray(result)) {
-        setAssets(result); setTotal(result.length); setListSummary(null);
+        setAssets(result); setTotal(result.length); setListSummary(null); setStatusCounts(null);
       } else {
         if (!Array.isArray(result.items)) throw new Error("资产数据格式无效");
-        setAssets(result.items); setTotal(result.total); setListSummary(result.summary); setPage(result.page);
+        setAssets(result.items); setTotal(result.total); setListSummary(result.summary);
+        setStatusCounts(result.statusCounts ?? null); setPage(result.page);
       }
     } catch (error) {
       if (isAbortError(error, signal) || version !== loadVersion.current) return;
@@ -170,8 +169,8 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
     const activeAssets = assets.filter((asset) => asset.status === "ACTIVE");
     return {
       amount: assets.reduce((sum, asset) => sum + currentAssetAmount(asset), 0),
-      // 与首页「在用资产日均成本」同一口径：只累加仍在服役的资产。
-      daily: activeAssets.reduce((sum, asset) => sum + dailyCost(asset), 0),
+      // 与首页「在用资产日均成本」同一口径：只累加仍在服役且能确定持有期的资产。
+      daily: activeAssets.reduce((sum, asset) => sum + (dailyCost(asset) ?? 0), 0),
       activeCount: activeAssets.length
     };
   }, [assets]);
@@ -194,9 +193,10 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
     [groupedAssets, groupedView, sortedAssets]);
   const tableItems = cardItems;
 
-  const activeCount = listSummary?.activeCount ?? localSummary.activeCount;
-  const retiredCount = listSummary?.retiredCount ?? assets.filter(a => a.status === "RETIRED").length;
-  const soldCount = listSummary?.soldCount ?? assets.filter(a => a.status === "SOLD").length;
+  // 状态入口计数来自接口：保留搜索/分类/标签/位置条件，但不包含当前 status 条件。
+  const activeCount = statusCounts?.ACTIVE ?? assets.filter(a => a.status === "ACTIVE").length;
+  const retiredCount = statusCounts?.RETIRED ?? assets.filter(a => a.status === "RETIRED").length;
+  const soldCount = statusCounts?.SOLD ?? assets.filter(a => a.status === "SOLD").length;
 
   async function patchAsset(asset: Asset, action: string) {
     const removes = (action === "trash" && !deleted) || (action === "restore" && deleted);
@@ -348,7 +348,10 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
 
       {!deleted && (
         <div className="toolbar-view-row">
-          <span className="toolbar-result-count">共 {assets.length} 条记录</span>
+          <span className="toolbar-result-count">
+            共 {total} 条记录
+            {total > assets.length && <span className="toolbar-result-page"> · 本页 {assets.length} 条</span>}
+          </span>
           <div className="toolbar-view-actions">
             <CustomSelect
               value={sortKey}
@@ -391,7 +394,7 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
             }
             const { asset } = item;
             const targetProgress = getTargetProgress(asset);
-            const totalDays = daysBetween(asset.purchaseDate, assetEndDate(asset));
+            const costPerDay = dailyCost(asset);
             
             return (
               <article 
@@ -482,24 +485,49 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
                       <>
                         <button 
                           className="asset-dropdown-item" role="menuitem" 
-                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); setEditing(asset); setOpen(true); contextMenu.close(); }}
+                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); rememberCardMenuTrigger(e); setEditing(asset); setOpen(true); contextMenu.close(); }}
                         >
                           <Icon name="pencil" size={13} />
                           <span>编辑资产</span>
                         </button>
-                        <button 
-                          className="asset-dropdown-item" role="menuitem" 
-                          onClick={(e) => { 
-                            e.preventDefault(); 
-                            e.stopPropagation(); 
-                            const newStatus = asset.status === "ACTIVE" ? "RETIRED" : "ACTIVE";
-                            contextMenu.close();
-                            updateStatus(asset, newStatus);
-                          }}
-                        >
-                          <Icon name={asset.status === "ACTIVE" ? "pause" : "play"} size={13} />
-                          <span>{asset.status === "ACTIVE" ? "设为已退役" : "恢复服役中"}</span>
-                        </button>
+                        {asset.status === "ACTIVE" ? (
+                          <>
+                            <button
+                              className="asset-dropdown-item" role="menuitem"
+                              onClick={(e) => { e.preventDefault(); e.stopPropagation(); rememberCardMenuTrigger(e); contextMenu.close(); setStatusChange({ asset, status: "RETIRED" }); }}
+                            >
+                              <Icon name="pause" size={13} />
+                              <span>设为已退役</span>
+                            </button>
+                            <button
+                              className="asset-dropdown-item" role="menuitem"
+                              onClick={(e) => { e.preventDefault(); e.stopPropagation(); rememberCardMenuTrigger(e); contextMenu.close(); setStatusChange({ asset, status: "SOLD" }); }}
+                            >
+                              <Icon name="shopping-cart-2" size={13} />
+                              <span>记录卖出</span>
+                            </button>
+                            <button
+                              className="asset-dropdown-item" role="menuitem"
+                              onClick={(e) => { e.preventDefault(); e.stopPropagation(); rememberCardMenuTrigger(e); contextMenu.close(); setStatusChange({ asset, status: "LOST" }); }}
+                            >
+                              <Icon name="error-warning" size={13} />
+                              <span>记录丢失</span>
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            className="asset-dropdown-item" role="menuitem"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              contextMenu.close();
+                              updateStatus(asset, "ACTIVE");
+                            }}
+                          >
+                            <Icon name="play" size={13} />
+                            <span>恢复服役中</span>
+                          </button>
+                        )}
                         <button 
                           className="asset-dropdown-item delete" role="menuitem" 
                           onClick={(e) => { e.preventDefault(); e.stopPropagation(); patchAsset(asset, "trash"); contextMenu.close(); }}
@@ -518,15 +546,15 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
                   
                   <div className="asset-card-meta-row">
                     <span className="asset-card-purchase-info">
-                      {currency(asset.price)} · {totalDays}天
+                      {currency(asset.price)} · {heldDaysText(asset)}
                       {asset.location?.name && ` · ${asset.location.name}`}
                     </span>
                   </div>
                   
                   <div className="asset-card-cost-row">
                     <span className="asset-card-cost-value">
-                      {currency(dailyCost(asset))}
-                      <span className="asset-card-cost-unit"> /天</span>
+                      {costPerDay === null ? "—" : currency(costPerDay)}
+                      {costPerDay !== null && <span className="asset-card-cost-unit"> /天</span>}
                     </span>
                   </div>
 
@@ -540,7 +568,11 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
                         </div>
                       </div>
                       <div className="asset-card-progress-label">
-                        还剩 {targetProgress.remainingDays} 天
+                        {targetProgress.ended
+                          ? targetProgress.percentage >= 100
+                            ? "已达成目标"
+                            : `已结束 · 持有 ${targetProgress.heldDays} 天`
+                          : `还剩 ${targetProgress.remainingDays} 天`}
                       </div>
                     </div>
                   )}
@@ -568,8 +600,9 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
       ) : (
         <div className="card">
           <h2 className="visually-hidden">{title}列表</h2>
-          <table className="table">
-            <thead><tr><th>资产</th><th>分类</th><th>状态</th><th>价格</th><th>购买日期</th><th>位置</th><th>日均</th><th>操作</th></tr></thead>
+          <div className="asset-table-scroll">
+            <table className="table">
+              <thead><tr><th>资产</th><th>分类</th><th>状态</th><th>价格</th><th>购买日期</th><th>位置</th><th>日均</th><th>操作</th></tr></thead>
             <tbody>
               {tableItems.map((item) => {
                 if (item.kind === "group") {
@@ -583,6 +616,7 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
                   );
                 }
                 const { asset } = item;
+                const costPerDay = dailyCost(asset);
                 return (
                   <tr key={asset.id}>
                     <td>
@@ -594,15 +628,16 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
                     <td>{asset.category?.name ?? "-"}</td>
                     <td><span className="pill">{statusLabel[asset.status]}</span></td>
                     <td>{currency(asset.price)}</td>
-                    <td>{dateText(asset.purchaseDate)}</td>
+                    <td>{asset.purchaseDate ? dateText(asset.purchaseDate) : "待补充"}</td>
                     <td>{asset.location?.name ?? "-"}</td>
-                    <td>{currency(dailyCost(asset))}</td>
+                    <td>{costPerDay === null ? "—" : currency(costPerDay)}</td>
                     <td><button className="btn secondary" onClick={() => deleted ? patchAsset(asset, "restore") : (setEditing(asset), setOpen(true))}>{deleted ? "恢复" : "编辑"}</button></td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
+          </div>
         </div>
       )}
       {loading && (
@@ -651,8 +686,21 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
         subscription ? (
           <SubscriptionDrawer asset={editing} meta={meta} onClose={() => setOpen(false)} onSaved={() => { setOpen(false); void loadRef.current(); }} />
         ) : (
-          <AssetDrawer asset={editing} meta={meta} initialCategoryId={initialCategoryId} onClose={() => setOpen(false)} onSaved={() => { setOpen(false); void loadRef.current(); }} />
+          <AssetDrawer asset={editing} meta={meta} initialCategoryId={initialCategoryId} returnFocusRef={returnFocusRef} onClose={() => setOpen(false)} onSaved={() => { setOpen(false); void loadRef.current(); }} />
         )
+      )}
+      {statusChange && (
+        <AssetStatusDrawer
+          asset={statusChange.asset}
+          status={statusChange.status}
+          returnFocusRef={returnFocusRef}
+          onClose={() => setStatusChange(null)}
+          onSaved={() => {
+            showToast(`「${statusChange.asset.name}」已设为${statusLabel[statusChange.status]}`);
+            setStatusChange(null);
+            void loadRef.current();
+          }}
+        />
       )}
       {confirmDelete && (
         <div className="confirm-dialog-backdrop" onMouseDown={() => setConfirmDelete(null)}>

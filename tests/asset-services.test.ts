@@ -83,7 +83,8 @@ test("状态、目标和封面 PATCH 保留删除状态保护，回收与恢复�
   await service.patch("a", { action: "targetDailyCost", targetDailyCost: "3" });
   assert.equal((await db.asset.findUniqueOrThrow({ where: { id: "a" } })).targetValue, 3);
   await service.patch("a", { action: "targetDailyCost", targetDailyCost: null });
-  await service.patch("a", { action: "status", status: "RETIRED" });
+  await service.patch("a", { action: "status", status: "RETIRED", retiredDate: "2026-02-01" });
+  assert.equal((await db.asset.findUniqueOrThrow({ where: { id: "a" } })).retiredDate?.toISOString().slice(0, 10), "2026-02-01");
   await service.patch("a", { action: "cover", coverImage: "/uploads/example.png" });
   await service.patch("a", { action: "trash" });
   await service.patch("a", { action: "trash" });
@@ -93,6 +94,42 @@ test("状态、目标和封面 PATCH 保留删除状态保护，回收与恢复�
   await service.patch("a", { action: "restore" });
   assert.equal((await db.asset.findUniqueOrThrow({ where: { id: "a" } })).deletedAt, null);
   assert.equal(mapAssetWriteError(new Error("secret details")).body.error, "保存失败，请稍后重试");
+});
+
+test("状态快捷操作写入结束日期、拒绝倒挂日期并保留原结束日期", async () => {
+  await db.asset.update({ where: { id: "a" }, data: { purchaseDate: new Date("2026-01-01") } });
+
+  // 已结束状态缺少对应日期时明确拒绝，不把今天伪装成历史结束日。
+  await assert.rejects(service.patch("a", { action: "status", status: "RETIRED" }), /退役日期/);
+  await assert.rejects(service.patch("a", { action: "status", status: "RETIRED", retiredDate: "2025-12-31" }), /不能早于购买日期/);
+
+  await service.patch("a", { action: "status", status: "SOLD", soldDate: "2026-01-10", soldPrice: 800 });
+  const sold = await db.asset.findUniqueOrThrow({ where: { id: "a" } });
+  assert.equal(sold.soldPrice, 800);
+  assert.equal(sold.soldDate?.toISOString().slice(0, 10), "2026-01-10");
+
+  // 重复同一状态且不传日期/价格时，原结束日期和卖出价都保持不变。
+  await service.patch("a", { action: "status", status: "SOLD" });
+  const repeated = await db.asset.findUniqueOrThrow({ where: { id: "a" } });
+  assert.equal(repeated.soldDate?.toISOString().slice(0, 10), "2026-01-10");
+  assert.equal(repeated.soldPrice, 800);
+
+  // 显式 null 才表示清空卖出价。
+  await service.patch("a", { action: "status", status: "SOLD", soldPrice: null });
+  assert.equal((await db.asset.findUniqueOrThrow({ where: { id: "a" } })).soldPrice, null);
+
+  // 0 元卖出是合法值，不能被当作未填写。
+  await service.patch("a", { action: "status", status: "SOLD", soldPrice: 0 });
+  assert.equal((await db.asset.findUniqueOrThrow({ where: { id: "a" } })).soldPrice, 0);
+
+  // 整份新增/编辑同样执行状态日期和先后顺序校验。
+  await assert.rejects(service.create({ name: "Sold without date", price: 10, status: "SOLD" }), /卖出日期/);
+  await assert.rejects(service.update("b", {
+    name: "Bad dates", price: 10, status: "SOLD", purchaseDate: "2026-01-01", soldDate: "2025-12-31"
+  }), /不能早于购买日期/);
+  const created = await service.create({ name: "Sold for zero", price: 100, status: "SOLD", purchaseDate: "2026-01-01", soldDate: "2026-01-10", soldPrice: 0 });
+  assert.equal(created.soldPrice, 0);
+  assert.equal(created.soldDate?.toISOString().slice(0, 10), "2026-01-10");
 });
 
 test("订阅详情只读取一次主实体，DTO 口径一致且不重复携带账单", async () => {

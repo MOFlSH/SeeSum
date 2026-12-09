@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import type { RefObject } from "react";
 
 const focusableSelector = [
   "a[href]",
@@ -13,10 +14,12 @@ const focusableSelector = [
 
 type Options = {
   onClose: () => void;
+  /** 弹层由菜单项等会卸载的元素打开时，显式指定关闭后要恢复焦点的触发按钮。 */
+  returnFocus?: RefObject<HTMLElement | null>;
 };
 
 /** 为抽屉保留触发焦点，并让 Escape/Tab 始终在当前弹层内工作。 */
-export function useDialogFocus<T extends HTMLElement>({ onClose }: Options) {
+export function useDialogFocus<T extends HTMLElement>({ onClose, returnFocus }: Options) {
   const dialogRef = useRef<T | null>(null);
   const onCloseRef = useRef(onClose);
 
@@ -29,9 +32,12 @@ export function useDialogFocus<T extends HTMLElement>({ onClose }: Options) {
     if (!dialog) return;
     const activeDialog = dialog;
 
-    const previousFocus = document.activeElement instanceof HTMLElement && document.activeElement !== document.body
-      ? document.activeElement
-      : null;
+    const preferredFocus = returnFocus?.current;
+    const previousFocus = preferredFocus?.isConnected
+      ? preferredFocus
+      : document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+        ? document.activeElement
+        : null;
     const getFocusable = () => Array.from(activeDialog.querySelectorAll<HTMLElement>(focusableSelector));
     const initialFocus = window.setTimeout(() => {
       const target = activeDialog.querySelector<HTMLElement>("[data-dialog-autofocus]") ?? getFocusable()[0];
@@ -41,6 +47,13 @@ export function useDialogFocus<T extends HTMLElement>({ onClose }: Options) {
     function handleKeyDown(event: KeyboardEvent) {
       // DatePicker and CustomSelect close their own popover first.
       if (event.defaultPrevented) return;
+
+      // 嵌套的确认框自己管理焦点；底层抽屉暂停 Tab/Esc 约束。
+      const target = event.target;
+      if (target instanceof Element) {
+        const layer = target.closest("[data-dialog-layer]");
+        if (layer && layer !== activeDialog) return;
+      }
 
       if (event.key === "Escape") {
         event.preventDefault();

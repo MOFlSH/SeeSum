@@ -2268,3 +2268,56 @@ html[data-mode="dark"] .insight-section {
 @media (max-width: 767px) {
   .dashboard-recent-item-actions button, .dashboard-recent-history summary, .dashboard-recent-footer > * { min-height: 44px; }
 }
+
+/* 窄屏摘要条：金额与次级指标纵向排布，状态入口自动换行，避免文字被挤成竖排。 */
+@media (max-width: 900px) {
+  .overview-bar-main {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+  }
+
+  .overview-bar-secondary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding-bottom: 0;
+  }
+
+  .overview-bar-stat-item {
+    min-width: 0;
+  }
+
+  .overview-bar-label {
+    white-space: nowrap;
+  }
+
+  .overview-bar-status {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .overview-bar-status-item {
+    flex: 0 0 auto;
+  }
+
+  .overview-bar-status-text {
+    white-space: nowrap;
+  }
+
+  .overview-bar-number {
+    font-size: clamp(24px, 7vw, 30px);
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 420px) {
+  .overview-bar-card {
+    padding: 18px;
+    border-radius: 20px;
+  }
+
+  .overview-bar-secondary {
+    gap: 10px;
+  }
+}

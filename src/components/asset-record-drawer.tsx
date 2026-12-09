@@ -1,8 +1,12 @@
 "use client";
 
 import { ViewportPortal } from "@/components/viewport-portal";
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useCallback, useMemo, useRef, useState } from "react";
+import type { RefObject } from "react";
 import { useRouter } from "next/navigation";
+import { useDialogFocus } from "@/components/use-dialog-focus";
+import { useFormDirty } from "@/components/use-form-dirty";
+import { UnsavedChangesDialog } from "@/components/unsaved-changes-dialog";
 import { DatePicker, isoDate, todayDate } from "@/components/date-picker";
 import { Icon } from "@/components/icon";
 import type { AddOn, MaintenanceRecord } from "@/lib/types";
@@ -19,9 +23,10 @@ type DrawerProps = {
   initial?: MaintenanceRecord | AddOn | null;
   onClose: () => void;
   onSaved?: (message: string) => void;
+  returnFocusRef?: RefObject<HTMLElement | null>;
 };
 
-export function AssetRecordDrawer({ assetId, assetName, mode, initial, onClose, onSaved }: DrawerProps) {
+export function AssetRecordDrawer({ assetId, assetName, mode, initial, onClose, onSaved, returnFocusRef }: DrawerProps) {
   const router = useRouter();
   const isEdit = Boolean(initial);
   const isMaintenance = mode === "maintenance";
@@ -36,6 +41,24 @@ export function AssetRecordDrawer({ assetId, assetName, mode, initial, onClose, 
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const isDirty = useFormDirty(formRef);
+
+  const requestClose = useCallback(() => {
+    if (saving) return;
+    if (confirmClose) {
+      setConfirmClose(false);
+      return;
+    }
+    if (isDirty()) {
+      setConfirmClose(true);
+      return;
+    }
+    onClose();
+  }, [confirmClose, isDirty, onClose, saving]);
+
+  const dialogRef = useDialogFocus<HTMLElement>({ onClose: requestClose, returnFocus: returnFocusRef });
 
   const title = isMaintenance ? `${isEdit ? "编辑" : "添加"}维护记录` : `${isEdit ? "编辑" : "添加"}附加项`;
   const subtitle = assetName;
@@ -55,6 +78,7 @@ export function AssetRecordDrawer({ assetId, assetName, mode, initial, onClose, 
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
     const data = new FormData(event.currentTarget);
     const nextErrors: Record<string, string> = {};
     const amount = Number(cost || 0);
@@ -111,19 +135,25 @@ export function AssetRecordDrawer({ assetId, assetName, mode, initial, onClose, 
   }
 
   return <ViewportPortal>
-    <div className="record-drawer-backdrop">
-      <aside className="record-drawer-panel" role="dialog" aria-modal="true" aria-label={title}>
+    <div
+      className="record-drawer-backdrop"
+      onMouseDown={(event) => { if (event.target === event.currentTarget) requestClose(); }}
+    >
+      <aside ref={dialogRef} className="record-drawer-panel" role="dialog" aria-modal="true" aria-label={title}>
         <header className="record-drawer-head">
           <div>
             <h2>{title}</h2>
             <p>{subtitle}</p>
           </div>
-          <button className="record-icon-btn" onClick={onClose} type="button" aria-label="关闭">
+          <button className="record-icon-btn" onClick={requestClose} type="button" aria-label="关闭">
             <Icon name="close" size="card" />
           </button>
         </header>
 
-        <form className="asset-drawer-form" id={formId} onSubmit={submit} style={{ flex: 1, overflowY: "auto", minHeight: 0, padding: "20px 24px" }}>
+        <form ref={formRef} className="asset-drawer-form" id={formId} onSubmit={submit} style={{ flex: 1, overflowY: "auto", minHeight: 0, padding: "20px 24px" }}>
+          {/* 类型按钮和开关不是原生表单控件，补 hidden input 让未保存检测覆盖它们。 */}
+          <input type="hidden" name="type" value={type} />
+          <input type="hidden" name="includeInCost" value={includeInCost ? "true" : "false"} />
           {isMaintenance ? (
             <>
               {/* Group 1: 维护配置 */}
@@ -134,8 +164,8 @@ export function AssetRecordDrawer({ assetId, assetName, mode, initial, onClose, 
                 </h3>
                 <div className="form-grid">
                   <div className="field full">
-                    <label>维护类型</label>
-                    <div className="addon-chip-grid" role="radiogroup" aria-label="维护类型">
+                    <label id={`${formId}-type`}>维护类型</label>
+                    <div className="addon-chip-grid" role="radiogroup" aria-labelledby={`${formId}-type`}>
                       {chips.map((item) => (
                         <button className={`addon-chip ${type === item ? "active" : ""}`} key={item} onClick={() => setType(item)} type="button" role="radio" aria-checked={type === item}>
                           {item}
@@ -145,10 +175,10 @@ export function AssetRecordDrawer({ assetId, assetName, mode, initial, onClose, 
                     {errors.type && <span className="record-error">{errors.type}</span>}
                   </div>
                   <div className="field">
-                    <label>费用</label>
+                    <label htmlFor={`${formId}-cost`}>费用</label>
                     <div className="record-money-input">
-                      <span>¥</span>
-                      <input name="cost" type="number" step="0.01" min="0" value={cost} onChange={(event) => onCostChange(event.target.value)} />
+                      <span aria-hidden="true">¥</span>
+                      <input id={`${formId}-cost`} name="cost" type="number" step="0.01" min="0" value={cost} onChange={(event) => onCostChange(event.target.value)} data-dialog-autofocus />
                     </div>
                     <span className="field-hint">支持小数，保存后会更新资产总投入成本。</span>
                     {errors.cost && <span className="record-error">{errors.cost}</span>}
@@ -160,8 +190,8 @@ export function AssetRecordDrawer({ assetId, assetName, mode, initial, onClose, 
                         <span className="seesum-switch-desc">开启后，该金额会计入资产总成本与日均成本计算。</span>
                       </div>
                       <label className="seesum-switch">
-                        <input checked={includeInCost} onChange={(event) => setIncludeInCost(event.target.checked)} type="checkbox" />
-                        <span className="seesum-switch-slider"></span>
+                        <input aria-label="计入资产总投入成本" checked={includeInCost} onChange={(event) => setIncludeInCost(event.target.checked)} type="checkbox" />
+                        <span className="seesum-switch-slider" aria-hidden="true"></span>
                       </label>
                     </div>
                   </div>
@@ -183,12 +213,12 @@ export function AssetRecordDrawer({ assetId, assetName, mode, initial, onClose, 
                     value={recordDate}
                   />
                   <div className="field">
-                    <label>服务商 / 地点</label>
-                    <input className="input" name="provider" defaultValue={maintenance?.provider ?? ""} placeholder="例如 Apple Store / 家中" />
+                    <label htmlFor={`${formId}-provider`}>服务商 / 地点</label>
+                    <input id={`${formId}-provider`} className="input" name="provider" defaultValue={maintenance?.provider ?? ""} placeholder="例如 Apple Store / 家中" />
                   </div>
                   <div className="field full">
-                    <label>说明</label>
-                    <textarea className="textarea" name="description" defaultValue={maintenance?.description ?? ""} placeholder="补充记录背景、处理结果或使用感受" />
+                    <label htmlFor={`${formId}-description`}>说明</label>
+                    <textarea id={`${formId}-description`} className="textarea" name="description" defaultValue={maintenance?.description ?? ""} placeholder="补充记录背景、处理结果或使用感受" />
                   </div>
                 </div>
               </div>
@@ -203,8 +233,8 @@ export function AssetRecordDrawer({ assetId, assetName, mode, initial, onClose, 
                 </h3>
                 <div className="form-grid">
                   <div className="field full">
-                    <label>附加项类型</label>
-                    <div className="addon-chip-grid" role="radiogroup" aria-label="附加项类型">
+                    <label id={`${formId}-type`}>附加项类型</label>
+                    <div className="addon-chip-grid" role="radiogroup" aria-labelledby={`${formId}-type`}>
                       {chips.map((item) => (
                         <button className={`addon-chip ${type === item ? "active" : ""}`} key={item} onClick={() => setType(item)} type="button" role="radio" aria-checked={type === item}>
                           {item}
@@ -214,8 +244,8 @@ export function AssetRecordDrawer({ assetId, assetName, mode, initial, onClose, 
                     {errors.type && <span className="record-error">{errors.type}</span>}
                   </div>
                   <div className="field full">
-                    <label>名称</label>
-                    <input className="input" name="name" defaultValue={addon?.name ?? ""} placeholder="例如 MagSafe 保护套" />
+                    <label htmlFor={`${formId}-name`}>名称</label>
+                    <input id={`${formId}-name`} className="input" name="name" defaultValue={addon?.name ?? ""} placeholder="例如 MagSafe 保护套" data-dialog-autofocus />
                     {errors.name && <span className="record-error">{errors.name}</span>}
                   </div>
                 </div>
@@ -236,10 +266,10 @@ export function AssetRecordDrawer({ assetId, assetName, mode, initial, onClose, 
                     value={recordDate}
                   />
                   <div className="field">
-                    <label>金额</label>
+                    <label htmlFor={`${formId}-amount`}>金额</label>
                     <div className="record-money-input">
-                      <span>¥</span>
-                      <input name="amount" type="number" step="0.01" min="0" value={cost} onChange={(event) => onCostChange(event.target.value)} />
+                      <span aria-hidden="true">¥</span>
+                      <input id={`${formId}-amount`} name="amount" type="number" step="0.01" min="0" value={cost} onChange={(event) => onCostChange(event.target.value)} />
                     </div>
                     <span className="field-hint">支持小数，保存后会更新资产总投入成本。</span>
                     {errors.amount && <span className="record-error">{errors.amount}</span>}
@@ -251,8 +281,8 @@ export function AssetRecordDrawer({ assetId, assetName, mode, initial, onClose, 
                         <span className="seesum-switch-desc">开启后，该金额会计入资产总成本与日均成本计算。</span>
                       </div>
                       <label className="seesum-switch">
-                        <input checked={includeInCost} onChange={(event) => setIncludeInCost(event.target.checked)} type="checkbox" />
-                        <span className="seesum-switch-slider"></span>
+                        <input aria-label="计入资产总投入成本" checked={includeInCost} onChange={(event) => setIncludeInCost(event.target.checked)} type="checkbox" />
+                        <span className="seesum-switch-slider" aria-hidden="true"></span>
                       </label>
                     </div>
                   </div>
@@ -267,12 +297,12 @@ export function AssetRecordDrawer({ assetId, assetName, mode, initial, onClose, 
                 </h3>
                 <div className="form-grid">
                   <div className="field">
-                    <label>购买渠道</label>
-                    <input className="input" name="purchaseChannel" defaultValue={addon?.purchaseChannel ?? ""} placeholder="例如 Apple Store" />
+                    <label htmlFor={`${formId}-channel`}>购买渠道</label>
+                    <input id={`${formId}-channel`} className="input" name="purchaseChannel" defaultValue={addon?.purchaseChannel ?? ""} placeholder="例如 Apple Store" />
                   </div>
                   <div className="field">
-                    <label>订单号</label>
-                    <input className="input" name="orderNumber" defaultValue={addon?.orderNumber ?? ""} />
+                    <label htmlFor={`${formId}-order`}>订单号</label>
+                    <input id={`${formId}-order`} className="input" name="orderNumber" defaultValue={addon?.orderNumber ?? ""} />
                   </div>
                 </div>
               </div>
@@ -285,8 +315,8 @@ export function AssetRecordDrawer({ assetId, assetName, mode, initial, onClose, 
                 </h3>
                 <div className="form-grid">
                   <div className="field full">
-                    <label>说明</label>
-                    <textarea className="textarea" name="description" defaultValue={addon?.description ?? ""} placeholder="补充记录背景、处理结果或使用感受" />
+                    <label htmlFor={`${formId}-description`}>说明</label>
+                    <textarea id={`${formId}-description`} className="textarea" name="description" defaultValue={addon?.description ?? ""} placeholder="补充记录背景、处理结果或使用感受" />
                   </div>
                 </div>
               </div>
@@ -312,16 +342,18 @@ export function AssetRecordDrawer({ assetId, assetName, mode, initial, onClose, 
         </form>
 
         <footer className="record-drawer-footer">
-          <button className="btn secondary" onClick={onClose} type="button">取消</button>
+          <button className="btn secondary" disabled={saving} onClick={requestClose} type="button">取消</button>
           <button className="btn" disabled={saving} form={formId} type="submit">{saving ? "保存中" : isMaintenance ? "保存记录" : "保存附加项"}</button>
         </footer>
       </aside>
+      {confirmClose && <UnsavedChangesDialog onKeepEditing={() => setConfirmClose(false)} onDiscard={onClose} />}
     </div>
   </ViewportPortal>;
 }
 
 export function AssetRecordControls({ assetId, assetName, mode, record }: { assetId: string; assetName: string; mode: RecordMode; record: MaintenanceRecord | AddOn }) {
   const router = useRouter();
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState(false);
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false);
@@ -348,10 +380,10 @@ export function AssetRecordControls({ assetId, assetName, mode, record }: { asse
   return (
     <>
       <div className="record-inline-actions">
-        <button onClick={() => setEditing(true)} type="button">编辑</button>
+        <button ref={triggerRef} onClick={() => setEditing(true)} type="button">编辑</button>
         <button className="danger" disabled={busy} onClick={() => setConfirmOpen(true)} type="button">删除</button>
       </div>
-      {editing && <AssetRecordDrawer assetId={assetId} assetName={assetName} mode={mode} initial={record} onClose={() => setEditing(false)} onSaved={(message) => { setToast(message); window.setTimeout(() => setToast(""), 1800); }} />}
+      {editing && <AssetRecordDrawer assetId={assetId} assetName={assetName} mode={mode} initial={record} returnFocusRef={triggerRef} onClose={() => setEditing(false)} onSaved={(message) => { setToast(message); window.setTimeout(() => setToast(""), 1800); }} />}
       {confirmOpen && (
         <div className="confirm-dialog-backdrop" onMouseDown={() => !busy && setConfirmOpen(false)}>
           <section className="confirm-dialog" onMouseDown={(event) => event.stopPropagation()} role="alertdialog" aria-modal="true" aria-label={`确认删除${label}`}>
@@ -375,9 +407,10 @@ export function AssetRecordControls({ assetId, assetName, mode, record }: { asse
 
 export function AddRecordButton({ assetId, assetName, mode }: { assetId: string; assetName: string; mode: RecordMode }) {
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <button className="btn btn-compact" onClick={() => setOpen(true)} type="button">
+      <button ref={triggerRef} className="btn btn-compact" onClick={() => setOpen(true)} type="button">
         <Icon name="add" size="tag" />添加{mode === "addon" ? "附加项" : "维护记录"}
       </button>
       {open && (
@@ -385,6 +418,7 @@ export function AddRecordButton({ assetId, assetName, mode }: { assetId: string;
           assetId={assetId}
           assetName={assetName}
           mode={mode}
+          returnFocusRef={triggerRef}
           onClose={() => setOpen(false)}
         />
       )}

@@ -58,10 +58,19 @@ function compareText(a: string, b: string) {
   return a.localeCompare(b, "zh-CN");
 }
 
-function sortableDailyCost(asset: SortableAsset) {
-  if (!asset.purchaseDate) return 0;
+function sortableDailyCost(asset: SortableAsset): number | null {
   const value = dailyCost(asset);
-  return Number.isFinite(value) ? value : 0;
+  return value !== null && Number.isFinite(value) ? value : null;
+}
+
+/** 无法计算日均的记录始终排在有效值之后，升序降序都一样。 */
+function compareDailyCost(a: SortableAsset, b: SortableAsset, direction: 1 | -1) {
+  const left = sortableDailyCost(a);
+  const right = sortableDailyCost(b);
+  if (left === null && right === null) return 0;
+  if (left === null) return 1;
+  if (right === null) return -1;
+  return (left - right) * direction;
 }
 
 function compareBy<T extends SortableAsset>(a: T, b: T, sortKey: AssetSortKey) {
@@ -77,9 +86,9 @@ function compareBy<T extends SortableAsset>(a: T, b: T, sortKey: AssetSortKey) {
     case "price-asc":
       return a.price - b.price || compareText(a.name, b.name);
     case "daily-desc":
-      return sortableDailyCost(b) - sortableDailyCost(a) || compareText(a.name, b.name);
+      return compareDailyCost(a, b, -1) || compareText(a.name, b.name);
     case "daily-asc":
-      return sortableDailyCost(a) - sortableDailyCost(b) || compareText(a.name, b.name);
+      return compareDailyCost(a, b, 1) || compareText(a.name, b.name);
     case "purchase-desc":
     case "category":
     default:

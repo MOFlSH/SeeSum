@@ -155,4 +155,6 @@ export type AssetListResponse = {
   pageSize: number;
   total: number;
   summary: { amount: number; daily: number; activeCount: number; retiredCount: number; soldCount: number };
+  /** 只排除 status 条件后的状态入口计数，用于顶部状态按钮。 */
+  statusCounts?: { ACTIVE: number; RETIRED: number; SOLD: number; LOST: number };
 };

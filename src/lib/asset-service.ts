@@ -2,7 +2,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { resolveIncludeInCost, syncAddOnIncludeFlags, totalInvestedCost } from "./cost-utils";
-import { parseDate } from "./date";
+import { lifecycleDateField, lifecycleDateLabels, parseDate, signedDaysBetween } from "./date";
 import { targetDailyCostFromGoal } from "./daily-cost-analysis";
 import { prisma } from "./prisma";
 
@@ -54,6 +54,32 @@ export const assetDetailInclude = {
   attachments: { orderBy: { createdAt: "desc" } }, reminders: { orderBy: { date: "asc" } },
 } as const;
 
+type LifecycleDates = {
+  status: string;
+  purchaseDate?: Date | null;
+  soldDate?: Date | null;
+  retiredDate?: Date | null;
+  lostDate?: Date | null;
+};
+
+/**
+ * 状态与生命周期日期必须成套：已结束状态要有对应日期，且任何结束日期都不能早于购买日期。
+ * 对历史缺失日期的记录不做自动补写，由编辑面板提示用户补充。
+ */
+function validateLifecycleDates(input: LifecycleDates) {
+  for (const field of ["soldDate", "retiredDate", "lostDate"] as const) {
+    const value = input[field];
+    if (!value || !input.purchaseDate) continue;
+    if ((signedDaysBetween(input.purchaseDate, value) ?? 0) < 0) {
+      throw new AssetWriteError("结束日期不能早于购买日期", 400);
+    }
+  }
+  const field = lifecycleDateField(input.status);
+  if (field && !input[field]) {
+    throw new AssetWriteError(`请补充${lifecycleDateLabels[input.status]}`, 400);
+  }
+}
+
 function assetData(input: z.infer<typeof fullAssetSchema>, totalCost: number) {
   const { tagIds: _tags, ...data } = input;
   return { ...data, isSubscription: false,
@@ -69,7 +95,9 @@ async function validateAssetReferences(tx: Prisma.TransactionClient, input: z.in
 const patchSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("trash") }),
   z.object({ action: z.literal("restore") }),
-  z.object({ action: z.literal("status"), status: z.enum(["ACTIVE", "RETIRED", "SOLD", "LOST"]) }),
+  z.object({ action: z.literal("status"), status: z.enum(["ACTIVE", "RETIRED", "SOLD", "LOST"]),
+    // soldPrice 必须区分“未传（保持原值）”和“显式 null（清空）”，不能经 preprocess 把缺省值变成 null。
+    soldDate: recordDate, soldPrice: optionalMoney.optional(), retiredDate: recordDate, lostDate: recordDate }),
   z.object({ action: z.literal("targetDailyCost"), targetDailyCost: target }),
   z.object({ action: z.literal("cover"), coverImage: z.string().nullable().transform(value => value || null) }),
   maintenanceSchema.extend({ action: z.literal("maintenance") }),
@@ -108,6 +136,7 @@ export function createAssetService(db: PrismaClient = prisma) {
   return {
     async create(input: unknown) {
       const parsed = createAssetSchema.parse(input);
+      validateLifecycleDates(parsed);
       const { maintenanceRecords, addOns, ...fields } = parsed;
       const totalCost = totalInvestedCost({ price: fields.price,
         addOns: addOns.map(row => ({ amount: row.amount, includeInCost: resolveIncludeInCost(row) })),
@@ -125,6 +154,7 @@ export function createAssetService(db: PrismaClient = prisma) {
     },
     async update(id: string, input: unknown) {
       const parsed = fullAssetSchema.parse(input);
+      validateLifecycleDates(parsed);
       return db.$transaction(async tx => {
         const current = await tx.asset.findFirst({ where: { id, deletedAt: null }, select: { isSubscription: true } });
         if (!current) throw new AssetWriteError("资产不存在或已移入回收站");
@@ -157,10 +187,30 @@ export function createAssetService(db: PrismaClient = prisma) {
           if (!asset) throw new AssetWriteError("资产不存在");
           return asset;
         }
-        const update: Prisma.AssetUpdateManyMutationInput = data.action === "status" ? { status: data.status }
-          : data.action === "cover" ? { coverImage: data.coverImage }
-          : data.targetDailyCost === null ? { targetDailyCost: null, targetType: null, targetValue: null, targetUnit: null }
-          : { targetDailyCost: data.targetDailyCost, targetType: "DAILY_COST", targetValue: data.targetDailyCost, targetUnit: "DAY" };
+        let update: Prisma.AssetUpdateManyMutationInput;
+        if (data.action === "status") {
+          const current = await tx.asset.findFirst({ where: { id, deletedAt: null }, select: {
+            status: true, purchaseDate: true, soldDate: true, retiredDate: true, lostDate: true, soldPrice: true
+          } });
+          if (!current) throw new AssetWriteError("资产不存在或已移入回收站");
+          update = { status: data.status };
+          const field = lifecycleDateField(data.status);
+          if (field) {
+            // 未显式提供日期时沿用已有日期；重复执行同一操作不会把原结束日期改写成今天。
+            const resolved = data[field] ?? current[field] ?? null;
+            if (!resolved) throw new AssetWriteError(`请补充${lifecycleDateLabels[data.status]}`, 400);
+            if (current.purchaseDate && (signedDaysBetween(current.purchaseDate, resolved) ?? 0) < 0) {
+              throw new AssetWriteError("结束日期不能早于购买日期", 400);
+            }
+            update[field] = resolved;
+            if (data.status === "SOLD") update.soldPrice = data.soldPrice === undefined ? current.soldPrice : data.soldPrice;
+          }
+        } else if (data.action === "cover") {
+          update = { coverImage: data.coverImage };
+        } else {
+          update = data.targetDailyCost === null ? { targetDailyCost: null, targetType: null, targetValue: null, targetUnit: null }
+            : { targetDailyCost: data.targetDailyCost, targetType: "DAILY_COST", targetValue: data.targetDailyCost, targetUnit: "DAY" };
+        }
         const result = await tx.asset.updateMany({ where: { id, deletedAt: null }, data: update });
         if (!result.count) throw new AssetWriteError("资产不存在或已移入回收站");
         return tx.asset.findUniqueOrThrow({ where: { id } });

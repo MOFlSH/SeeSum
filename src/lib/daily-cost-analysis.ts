@@ -1,5 +1,5 @@
-import { endDateForStatus, inclusiveDays } from "@/lib/date";
-import { dateText } from "@/lib/format";
+import { endDateForStatus, inclusiveDays, lifecycleDateLabels, signedDaysBetween } from "@/lib/date";
+import { dateText, statusLabel } from "@/lib/format";
 
 const DAY = 86400000;
 
@@ -75,22 +75,84 @@ export function targetDailyCostFromGoal(input: TargetGoalInput) {
   return numeric(input.targetDailyCost);
 }
 
-export function buildDailyCostAnalysis(input: AnalysisInput) {
-  if (!input.purchaseDate) return { reason: "missingPurchaseDate" as const };
-  if (input.totalCost <= 0) return { reason: "missingCost" as const };
+export type TargetProgress = {
+  heldDays: number;
+  targetDays: number;
+  percentage: number;
+  remainingDays: number;
+  achieved: boolean;
+  ended: boolean;
+};
 
+/**
+ * 卡片进度条与详情页目标卡的唯一计算入口。
+ * 传入的 totalCost 应为该资产当前口径的成本基数（已卖出时是真实成本）。
+ */
+export function buildTargetProgress(input: {
+  purchaseDate?: Date | string | null;
+  status: string;
+  soldDate?: Date | string | null;
+  retiredDate?: Date | string | null;
+  lostDate?: Date | string | null;
+  totalCost: number;
+  targetType?: string | null;
+  targetValue?: number | string | null;
+  targetUnit?: string | null;
+  targetDailyCost?: number | string | null;
+}): TargetProgress | null {
+  if (!input.purchaseDate) return null;
   const end = analysisEndDate(input);
+  if (!end) return null;
+  if ((signedDaysBetween(input.purchaseDate, end) ?? 0) < 0) return null;
+  // 卖出盈利或零成本时没有可摊薄的成本，不展示负进度。
+  const totalCost = Math.max(0, input.totalCost);
+  if (totalCost <= 0) return null;
+
   const heldDays = inclusiveDays(input.purchaseDate, end);
-  const currentDailyCost = input.totalCost / heldDays;
+  const targetDailyCost = targetDailyCostFromGoal({ ...input, totalCost });
+  if (!targetDailyCost || !Number.isFinite(targetDailyCost) || targetDailyCost <= 0) return null;
+
+  const targetDays = Math.ceil(totalCost / targetDailyCost);
+  if (!Number.isFinite(targetDays) || targetDays <= 0) return null;
+
+  return {
+    heldDays,
+    targetDays,
+    percentage: Math.min(100, Math.max(0, (heldDays / targetDays) * 100)),
+    remainingDays: Math.max(0, Math.ceil(targetDays - heldDays)),
+    achieved: heldDays / targetDays >= 1,
+    ended: input.status !== "ACTIVE"
+  };
+}
+
+export function buildDailyCostAnalysis(input: AnalysisInput) {
+  if (!input.purchaseDate) return { reason: "missingPurchaseDate" as const, status: input.status };
+  const end = analysisEndDate(input);
+  if (!end) {
+    return {
+      reason: "missingEndDate" as const,
+      status: input.status,
+      missingDateLabel: lifecycleDateLabels[input.status] ?? "结束日期"
+    };
+  }
+  if ((signedDaysBetween(input.purchaseDate, end) ?? 0) < 0) return { reason: "invalidDate" as const, status: input.status };
+  const totalCost = input.totalCost;
+  if (totalCost < 0) return { reason: "recoveredCost" as const, status: input.status };
+  if (totalCost === 0) return { reason: "missingCost" as const, status: input.status };
+
+  const heldDays = inclusiveDays(input.purchaseDate, end);
+  const currentDailyCost = totalCost / heldDays;
   const targetDailyCost = input.targetDailyCost && input.targetDailyCost > 0 ? input.targetDailyCost : null;
-  const targetDays = targetDailyCost ? Math.ceil(input.totalCost / targetDailyCost) : null;
-  const progress = targetDays ? Math.min((heldDays / targetDays) * 100, 100) : null;
-  const remainingDays = targetDays ? Math.max(targetDays - heldDays, 0) : null;
+  const progressInfo = buildTargetProgress({ ...input, totalCost });
+  const targetDays = progressInfo?.targetDays ?? null;
+  const progress = progressInfo?.percentage ?? null;
+  const remainingDays = progressInfo?.remainingDays ?? null;
   const achieved = targetDailyCost ? currentDailyCost <= targetDailyCost : false;
   const targetDate = targetDays ? new Date(new Date(input.purchaseDate).setHours(0, 0, 0, 0) + (targetDays - 1) * DAY) : null;
 
   return {
     reason: null,
+    status: input.status,
     heldDays,
     currentDailyCost,
     targetDailyCost,
@@ -98,8 +160,10 @@ export function buildDailyCostAnalysis(input: AnalysisInput) {
     progress,
     remainingDays,
     achieved,
+    ended: input.status !== "ACTIVE",
+    endedLabel: statusLabel[input.status] ?? "已结束",
     targetDate,
-    chartData: buildDailyCostChartData(input.purchaseDate, heldDays, input.totalCost, targetDailyCost)
+    chartData: buildDailyCostChartData(input.purchaseDate, heldDays, totalCost, targetDailyCost)
   };
 }
 
