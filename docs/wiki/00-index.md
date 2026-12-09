@@ -28,7 +28,7 @@
 ## 项目快照
 
 - **名称**: 悉数 SeeSum
-- **版本**: 0.1.0
+- **版本**: 2.0.0
 - **类型**: 私有前端/全栈 Web 应用 (Next.js App Router)
 - **主要语言**: TypeScript + React 19
 - **数据存储**: 本地 SQLite (`data/seesum.db` 默认) + 本地文件 `uploads/`
