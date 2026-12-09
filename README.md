@@ -13,6 +13,10 @@
   <sub>界面截图使用演示数据；实际数据全部保存在本机 SQLite 与本地附件目录中。</sub>
 </p>
 
+<p align="center">
+  <sub><strong>纯 AI vibe coding 项目</strong> · 产品构思、界面设计、代码与文档主要由 AI 协作完成，并在真实个人使用中持续迭代。</sub>
+</p>
+
 ---
 
 ## 这是什么
