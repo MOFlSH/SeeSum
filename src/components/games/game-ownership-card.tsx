@@ -10,6 +10,8 @@ import {
   currency
 } from "@/lib/format";
 import type { GameDTO, GameOwnershipDTO } from "@/lib/games/types";
+import { platformDisplayLabel } from "@/lib/games/platforms";
+import { GamePlatformBadge } from "@/components/games/game-platform-badge";
 import { GameOwnershipActions, type OwnershipActionMode } from "@/components/games/game-ownership-actions";
 import { GameOwnershipDrawer } from "@/components/games/game-ownership-drawer";
 
@@ -67,14 +69,14 @@ export function GameOwnershipCard({
     <div className={`game-ownership-card card ${ownership.ownershipStatus === "ACTIVE" ? "" : "muted"}`}>
       <div className="game-ownership-card-head">
         <div className="game-ownership-card-title">
-          <strong>{ownership.platform}</strong>
+          <strong><GamePlatformBadge platform={ownership.platform} fullName variant="text" /></strong>
           {ownership.editionName && <span className="pill">{ownership.editionName}</span>}
           <span className={`pill ${ownership.ownershipStatus === "ACTIVE" ? "green" : "gray"}`}>
             {gameOwnershipStatusLabel[ownership.ownershipStatus] ?? ownership.ownershipStatus}
           </span>
         </div>
         <div className="game-ownership-card-head-actions">
-          <button className="btn small" type="button" onClick={() => setEditOpen(true)} aria-label={`编辑持有版本：${ownership.platform}`}>
+          <button className="btn small" type="button" onClick={() => setEditOpen(true)} aria-label={`编辑持有版本：${platformDisplayLabel(ownership.platform)}`}>
             <Icon name="edit-line" size="tag" />编辑
           </button>
           {actionMode && (

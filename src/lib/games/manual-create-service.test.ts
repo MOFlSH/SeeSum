@@ -77,3 +77,35 @@ test("invalid child input is rejected before a catalog can be created", async ()
   );
   assert.equal(await prisma.game.count(), 0);
 });
+
+test("manual create validates platform and carrier before creating a catalog", async () => {
+  await assert.rejects(
+    service.create({
+      catalog: { title: "Invalid Combination" },
+      destination: "ownership",
+      ownership: {
+        platform: "Steam",
+        mediaFormat: "DISC",
+        acquisitionType: "FREE_CLAIM"
+      }
+    }),
+    /不兼容/
+  );
+  assert.equal(await prisma.game.count(), 0, "校验失败时不能留下半成品档案");
+});
+
+test("manual create rejects the internal collection sentinel as a platform", async () => {
+  await assert.rejects(
+    service.create({
+      catalog: { title: "Sentinel Platform" },
+      destination: "ownership",
+      ownership: {
+        platform: "__other__",
+        mediaFormat: "DIGITAL",
+        acquisitionType: "FREE_CLAIM"
+      }
+    }),
+    /内部筛选标识/
+  );
+  assert.equal(await prisma.game.count(), 0);
+});

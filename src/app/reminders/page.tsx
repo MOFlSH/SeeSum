@@ -1,3 +1,4 @@
+import { loadGameAddOnExpiryFacts } from "@/lib/games/add-on-expiry";
 import { ReminderCenterList } from "@/components/reminder-center-list";
 import { prisma } from "@/lib/prisma";
 import { buildReminderCenterItems } from "@/lib/reminder-center";
@@ -6,7 +7,8 @@ import type { ReminderAssetOption, ReminderManagementRecord, ReminderStatus } fr
 export const dynamic = "force-dynamic";
 
 export default async function RemindersPage() {
-  const [assets, reminders] = await Promise.all([
+  const [gameAddOns, assets, reminders] = await Promise.all([
+    loadGameAddOnExpiryFacts(),
     prisma.asset.findMany({
       where: { deletedAt: null },
       select: {
@@ -32,7 +34,7 @@ export default async function RemindersPage() {
       include: { asset: { select: { id: true, name: true } } }
     })
   ]);
-  const items = buildReminderCenterItems({ assets, reminders });
+  const items = buildReminderCenterItems({ assets, reminders, gameAddOns });
   const reminderAssets: ReminderAssetOption[] = assets.map((asset) => ({ id: asset.id, name: asset.name }));
   const managementReminders: ReminderManagementRecord[] = reminders.map((reminder) => ({
     id: reminder.id,

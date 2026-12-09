@@ -8,8 +8,14 @@ export type OwnershipCostInput = {
   purchaseDate: Date | string | null;
   createdAt: string;
   deletedAt?: Date | string | null;
-  addOns: Array<{ paidAmountCny: number; includeInCost: boolean; deletedAt?: Date | string | null }>;
+  addOns: Array<{ paidAmountCny: number; includeInCost: boolean; deletedAt?: Date | string | null; refunds?: AddOnRefundCostInput[] }>;
 };
+
+export type AddOnRefundCostInput = { amountCny: number; refundedAt?: Date | string; deletedAt?: Date | string | null };
+
+export function addOnRefundedAmount(record: { refunds?: AddOnRefundCostInput[] }) {
+  return Math.round((record.refunds ?? []).filter((item) => !item.deletedAt).reduce((sum, item) => sum + item.amountCny, 0) * 100) / 100;
+}
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 const dateValue = (value: Date | string | null) =>
@@ -18,14 +24,15 @@ const dateValue = (value: Date | string | null) =>
 /**
  * 单个持有版本的投入与回收：
  * 版本投入 = paidAmountCny + Σ(includeInCost=true 且未删除的追加消费)
- * 回收仅在 SOLD 状态计入 soldAmountCny；真实成本允许为负数（卖出价高于投入）。
+ * 回收 = SOLD 状态的卖出款 + 已计入成本的追加内容退款；原始投入保持不变。
  */
 export function ownershipCost(input: OwnershipCostInput) {
   const addOnInvested = input.addOns
     .filter((item) => !item.deletedAt && item.includeInCost)
     .reduce((sum, item) => sum + item.paidAmountCny, 0);
   const invested = round2((input.paidAmountCny ?? 0) + addOnInvested);
-  const recovered = input.ownershipStatus === "SOLD" ? round2(input.soldAmountCny ?? 0) : 0;
+  const refunds = input.addOns.filter((item) => !item.deletedAt && item.includeInCost).reduce((sum, item) => sum + addOnRefundedAmount(item), 0);
+  const recovered = round2((input.ownershipStatus === "SOLD" ? input.soldAmountCny ?? 0 : 0) + refunds);
   return { invested, recovered, realCost: round2(invested - recovered), addOnInvested };
 }
 

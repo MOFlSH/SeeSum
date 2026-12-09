@@ -1,3 +1,6 @@
+import { defaultMediaFormatForPlatform, normalizeSelectablePlatform, platformCategoryOf } from "@/lib/games/platforms";
+import type { GamePlatformCategory, GamePlatformGroup } from "@/lib/games/types";
+
 export type ManualGameDestination = "ownership" | "wishlist";
 
 export type ManualGameDraft = {
@@ -14,24 +17,37 @@ export type ManualGameDraft = {
   notes: string;
   destination: ManualGameDestination;
   platform: string;
+  platformCategory: GamePlatformGroup | "";
   mediaFormat: string;
   acquisitionType: string;
   paidAmountCny: string;
   purchaseDate: string;
   store: string;
   desiredPlatform: string;
+  wishCategory: GamePlatformGroup | "";
   priority: string;
   targetPrice: string;
   targetCurrency: string;
   wishNotes: string;
 };
 
-export function createManualGameDraft(): ManualGameDraft {
+export type ManualGameContext = {
+  platform?: string;
+  category?: GamePlatformCategory | "";
+};
+
+export function createManualGameDraft(context: ManualGameContext = {}): ManualGameDraft {
+  // 集合筛选标识不能成为新记录的平台；保持空值等待用户选择。
+  const platform = normalizeSelectablePlatform(context.platform).trim();
+  const category = platform ? platformCategoryOf(platform) ?? "" : context.category ?? "";
   return {
     title: "", originalTitle: "", sortTitle: "", description: "", developer: "", publisher: "",
     releaseDate: "", genres: "", playStatus: "BACKLOG", rating: "", notes: "",
-    destination: "ownership", platform: "Switch", mediaFormat: "CARTRIDGE", acquisitionType: "PURCHASED",
-    paidAmountCny: "", purchaseDate: "", store: "", desiredPlatform: "", priority: "MEDIUM",
+    destination: "ownership", platform, platformCategory: category,
+    mediaFormat: platform ? defaultMediaFormatForPlatform(platform) : "",
+    acquisitionType: "PURCHASED",
+    paidAmountCny: "", purchaseDate: "", store: "",
+    desiredPlatform: platform, wishCategory: category, priority: "MEDIUM",
     targetPrice: "", targetCurrency: "", wishNotes: ""
   };
 }

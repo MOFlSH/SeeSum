@@ -6,24 +6,19 @@ import { DatePicker } from "@/components/date-picker";
 import { CustomSelect } from "@/components/custom-select";
 import { Icon } from "@/components/icon";
 import { useDialogFocus } from "@/components/use-dialog-focus";
-import { gameAcquisitionTypeLabel, gameMediaFormatV2Label, gamePlayStatusLabel } from "@/lib/format";
-import type { GameDTO } from "@/lib/games/types";
+import { gameAcquisitionTypeLabel, gamePlayStatusLabel } from "@/lib/format";
+import { isMediaFormatAllowed, isReservedPlatformValue } from "@/lib/games/platforms";
+import { GamePlatformPicker } from "@/components/games/game-platform-picker";
+import type { GameDTO, GamePlatformCategory } from "@/lib/games/types";
 import { buildManualCreatePayload, createManualGameDraft, updateManualGameDraft } from "./game-manual-create-state";
 
 const PLAY_STATUS_OPTIONS = ["BACKLOG", "PLAYING", "FINISHED", "COMPLETED", "PAUSED", "DROPPED", "ARCHIVED"].map(
   (value) => ({ value, label: gamePlayStatusLabel[value] ?? value })
 );
-const MEDIA_OPTIONS = ["DIGITAL", "CARTRIDGE", "DISC"].map((value) => ({
-  value,
-  label: gameMediaFormatV2Label[value] ?? value
-}));
 const ACQUISITION_OPTIONS = ["PURCHASED", "FREE_CLAIM", "GIFT", "SUBSCRIPTION", "BORROWED"].map((value) => ({
   value,
   label: gameAcquisitionTypeLabel[value] ?? value
 }));
-const PLATFORM_OPTIONS = ["Steam", "Switch", "PS5", "PS4", "Xbox", "Epic", "GOG", "AppStore", "Other"].map(
-  (value) => ({ value, label: value })
-);
 const PRIORITY_OPTIONS = [
   { value: "HIGH", label: "高" },
   { value: "MEDIUM", label: "中" },
@@ -31,14 +26,21 @@ const PRIORITY_OPTIONS = [
 ];
 
 export function GameManualCreateDrawer({
+  initialPlatform = "",
+  initialCategory = "",
   onClose,
   onSaved
 }: {
+  initialPlatform?: string;
+  initialCategory?: GamePlatformCategory | "";
   onClose: () => void;
   onSaved?: (game: GameDTO, message: string) => void;
 }) {
   const [step, setStep] = useState<1 | 2>(1);
-  const [draft, setDraft] = useState(createManualGameDraft);
+  const [draft, setDraft] = useState(() => createManualGameDraft({
+    platform: initialPlatform,
+    category: initialCategory
+  }));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [submitState, setSubmitState] = useState<"idle" | "unknown">("idle");
@@ -89,10 +91,20 @@ export function GameManualCreateDrawer({
     }
     const nextErrors: Record<string, string> = {};
     if (!draft.title.trim()) nextErrors.title = "请填写游戏名称。";
+    if (draft.destination === "ownership") {
+      if (!draft.platform || isReservedPlatformValue(draft.platform)) nextErrors.platform = "请选择具体平台。";
+      else if (!draft.mediaFormat) nextErrors.mediaFormat = "请选择载体。";
+      else if (!isMediaFormatAllowed(draft.platform, draft.mediaFormat)) {
+        nextErrors.mediaFormat = "该载体与所选平台不兼容，请重新选择。";
+      }
+    }
     if (draft.destination === "ownership" && draft.acquisitionType === "PURCHASED" && !draft.paidAmountCny.trim()) {
       nextErrors.paidAmountCny = "付费购入必须填写人民币实际支付金额。";
     }
     if (draft.destination === "wishlist") {
+      if (draft.wishCategory && (!draft.desiredPlatform || isReservedPlatformValue(draft.desiredPlatform))) {
+        nextErrors.desiredPlatform = "选择游戏分类后请选择具体平台。";
+      }
       const targetPrice = draft.targetPrice.trim();
       const targetCurrency = draft.targetCurrency.trim();
       if ((targetPrice !== "") !== (targetCurrency !== "")) nextErrors.targetPrice = "目标价格与币种必须同时填写。";
@@ -158,7 +170,7 @@ export function GameManualCreateDrawer({
             <Icon name="close" size="card" />
           </button>
         </header>
-        <form className="asset-drawer-form" id="game-manual-create-form" onSubmit={step === 1 ? goNext : submit} style={{ flex: 1, overflowY: "auto", minHeight: 0, padding: "20px 24px" }}>
+        <form className="asset-drawer-form" id="game-manual-create-form" onSubmit={step === 1 ? goNext : submit}>
           <div className="game-manual-create-steps" aria-label="新增步骤">
             <span className={step === 1 ? "active" : ""} aria-current={step === 1 ? "step" : undefined}>1. 档案信息</span>
             <span className={step === 2 ? "active" : ""} aria-current={step === 2 ? "step" : undefined}>2. 归属方式</span>
@@ -198,10 +210,19 @@ export function GameManualCreateDrawer({
               </div>
               {draft.destination === "ownership" ? (
                 <>
-                  <div className="form-grid two">
-                    <div className="field"><span>平台 *</span><CustomSelect name="platform" value={draft.platform} onChange={(platform) => updateDraft({ platform })} options={PLATFORM_OPTIONS} /></div>
-                    <div className="field"><span>载体</span><CustomSelect name="mediaFormat" value={draft.mediaFormat} onChange={(mediaFormat) => updateDraft({ mediaFormat })} options={MEDIA_OPTIONS} /></div>
-                  </div>
+                  <GamePlatformPicker
+                    platform={draft.platform}
+                    mediaFormat={draft.mediaFormat}
+                    category={draft.platformCategory}
+                    isEditing={false}
+                    onChange={(next) => updateDraft({
+                      platform: next.platform,
+                      mediaFormat: next.mediaFormat,
+                      platformCategory: next.category
+                    })}
+                    platformError={errors.platform}
+                    mediaError={errors.mediaFormat}
+                  />
                   <div className="form-grid two">
                     <div className="field"><span>获得方式</span><CustomSelect name="acquisitionType" value={draft.acquisitionType} onChange={(acquisitionType) => updateDraft({ acquisitionType })} options={ACQUISITION_OPTIONS} /></div>
                     <label className="field"><span>人民币实际支付金额 {draft.acquisitionType === "PURCHASED" ? "*" : ""}</span><input className="input" name="paidAmountCny" inputMode="decimal" {...bindText("paidAmountCny")} />{errors.paidAmountCny && <em className="field-error">{errors.paidAmountCny}</em>}</label>
@@ -213,14 +234,22 @@ export function GameManualCreateDrawer({
                 </>
               ) : (
                 <>
+                  <GamePlatformPicker
+                    platform={draft.desiredPlatform}
+                    category={draft.wishCategory}
+                    showMedia={false}
+                    allowEmptyPlatform
+                    onChange={(next) => updateDraft({
+                      desiredPlatform: next.platform,
+                      wishCategory: next.category
+                    })}
+                    platformError={errors.desiredPlatform}
+                  />
                   <div className="form-grid two">
-                    <label className="field"><span>期望平台</span><input className="input" name="desiredPlatform" placeholder="Switch / Steam…" {...bindText("desiredPlatform")} /></label>
                     <div className="field"><span>优先级</span><CustomSelect name="priority" value={draft.priority} onChange={(priority) => updateDraft({ priority })} options={PRIORITY_OPTIONS} /></div>
-                  </div>
-                  <div className="form-grid two">
                     <label className="field"><span>目标价格</span><input className="input" name="targetPrice" inputMode="decimal" {...bindText("targetPrice")} />{errors.targetPrice && <em className="field-error">{errors.targetPrice}</em>}</label>
-                    <label className="field"><span>币种</span><input className="input" name="targetCurrency" maxLength={3} placeholder="CNY / USD / JPY" {...bindText("targetCurrency")} /></label>
                   </div>
+                  <label className="field"><span>币种</span><input className="input" name="targetCurrency" maxLength={3} placeholder="CNY / USD / JPY" {...bindText("targetCurrency")} /></label>
                   <label className="field"><span>愿望备注</span><textarea className="textarea" name="wishNotes" rows={3} {...bindText("wishNotes")} /></label>
                 </>
               )}

@@ -21,6 +21,7 @@ export type BusinessBackup = {
   gameOwnerships: unknown[];
   gameWishes: unknown[];
   gameAddOns: unknown[];
+  gameAddOnRefunds?: unknown[];
   gameExternalLinks: unknown[];
 };
 
@@ -28,7 +29,7 @@ export async function createBusinessBackup(db: PrismaClient): Promise<BusinessBa
   return db.$transaction(async (tx) => {
     const [
       assets, categories, tags, assetTags, locations, maintenanceRecords, addOns, attachments,
-      reminders, subscriptionBills, games, gameOwnerships, gameWishes, gameAddOns, gameExternalLinks
+      reminders, subscriptionBills, games, gameOwnerships, gameWishes, gameAddOns, gameExternalLinks, gameAddOnRefunds
     ] = await Promise.all([
       tx.asset.findMany(),
       tx.category.findMany(),
@@ -44,7 +45,8 @@ export async function createBusinessBackup(db: PrismaClient): Promise<BusinessBa
       tx.gameOwnership.findMany(),
       tx.gameWish.findMany(),
       tx.gameAddOn.findMany(),
-      tx.gameExternalLink.findMany()
+      tx.gameExternalLink.findMany(),
+      tx.gameAddOnRefund.findMany()
     ]);
     return {
       formatVersion: BUSINESS_BACKUP_FORMAT_VERSION,
@@ -63,6 +65,7 @@ export async function createBusinessBackup(db: PrismaClient): Promise<BusinessBa
       gameOwnerships,
       gameWishes,
       gameAddOns,
+      gameAddOnRefunds,
       gameExternalLinks
     };
   });
@@ -72,7 +75,7 @@ const DATE_FIELDS = new Set([
   "serviceExpiresAt", "serviceExpiryManualDate",
   "purchaseDate", "warrantyExpireDate", "soldDate", "retiredDate", "lostDate", "nextRenewalDate",
   "deletedAt", "createdAt", "updatedAt", "date", "billDate", "periodStart", "periodEnd", "releaseDate",
-  "imageSyncedAt", "lastSyncedAt"
+  "imageSyncedAt", "lastSyncedAt", "accessExpiresAt", "refundedAt"
 ]);
 
 function reviveRows(rows: unknown[]): Record<string, unknown>[] {
@@ -95,6 +98,7 @@ export async function restoreBusinessBackupForTest(db: PrismaClient, backup: Bus
   if (backup.formatVersion !== BUSINESS_BACKUP_FORMAT_VERSION) throw new Error("不支持的备份格式版本");
 
   await db.$transaction(async (tx) => {
+    await tx.gameAddOnRefund.deleteMany();
     await tx.gameAddOn.deleteMany();
     await tx.gameOwnership.deleteMany();
     await tx.gameWish.deleteMany();
@@ -124,7 +128,14 @@ export async function restoreBusinessBackupForTest(db: PrismaClient, backup: Bus
     if (backup.games.length) await tx.game.createMany({ data: reviveRows(backup.games) as never });
     if (backup.gameOwnerships.length) await tx.gameOwnership.createMany({ data: reviveRows(backup.gameOwnerships) as never });
     if (backup.gameWishes.length) await tx.gameWish.createMany({ data: reviveRows(backup.gameWishes) as never });
-    if (backup.gameAddOns.length) await tx.gameAddOn.createMany({ data: reviveRows(backup.gameAddOns) as never });
+    if (backup.gameAddOns.length) {
+      const rows = reviveRows(backup.gameAddOns);
+      await tx.gameAddOn.createMany({ data: rows.map((row) => ({ ...row, parentAddOnId: null })) as never });
+      for (const row of rows) if (typeof row.parentAddOnId === "string") {
+        await tx.gameAddOn.update({ where: { id: String(row.id) }, data: { parentAddOnId: row.parentAddOnId } });
+      }
+    }
+    if (backup.gameAddOnRefunds?.length) await tx.gameAddOnRefund.createMany({ data: reviveRows(backup.gameAddOnRefunds) as never });
     if (backup.gameExternalLinks.length) await tx.gameExternalLink.createMany({ data: reviveRows(backup.gameExternalLinks) as never });
   });
 }

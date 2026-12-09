@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { createOwnershipSchema, createWishSchema, updateWishSchema } from "@/lib/games/schemas";
 import { gameError } from "@/lib/games/errors";
+import { samePlatform } from "@/lib/games/platforms";
 import type { GameDatabase } from "@/lib/games/database";
 import {
   toGameDTO,
@@ -33,8 +34,14 @@ export function createGameWishService(db: GameDatabase): GameWishService {
       const game = await db.game.findFirst({ where: { id: gameId, deletedAt: null } });
       if (!game) throw gameError("GAME_NOT_FOUND");
 
+      const existing = await db.gameWish.findUnique({ where: { gameId } });
       const updateData: Record<string, unknown> = {};
-      if (parsed.desiredPlatform !== undefined) updateData.desiredPlatform = parsed.desiredPlatform;
+      if (parsed.desiredPlatform !== undefined) {
+        // 只编辑其他字段时保留历史写法；同一平台不主动改写成规范值。
+        if (!existing || !samePlatform(parsed.desiredPlatform, existing.desiredPlatform)) {
+          updateData.desiredPlatform = parsed.desiredPlatform;
+        }
+      }
       if (parsed.priority !== undefined) updateData.priority = parsed.priority;
       if (parsed.targetPrice !== undefined) updateData.targetPrice = parsed.targetPrice;
       if (parsed.targetCurrency !== undefined) updateData.targetCurrency = parsed.targetCurrency;
@@ -100,14 +107,14 @@ export function createGameWishService(db: GameDatabase): GameWishService {
         const gameAfter = await tx.game.findUniqueOrThrow({
           where: { id: gameId },
           include: {
-            ownerships: { include: { addOns: true } },
+            ownerships: { include: { addOns: { include: { refunds: { where: { deletedAt: null } } } } } },
             wish: true,
             externalLinks: true
           }
         });
         const ownershipAfter = await tx.gameOwnership.findUniqueOrThrow({
           where: { id: ownership.id },
-          include: { addOns: true }
+          include: { addOns: { include: { refunds: { where: { deletedAt: null } } } } }
         });
 
         return {

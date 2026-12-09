@@ -6,11 +6,19 @@ import { createGameSchema, updateGameSchema } from "@/lib/games/schemas";
 import { gameError } from "@/lib/games/errors";
 import type { GameDatabase } from "@/lib/games/database";
 import { toGameDTO, type MapperExternalLink, type MapperGame, type MapperOwnership, type MapperWish } from "@/lib/games/mappers";
-import type { GameAcquisitionType, GameDTO, GameMediaFormat, GameOwnershipStatus, GamePlayStatus } from "@/lib/games/types";
+import {
+  isOtherPlatformFilter,
+  platformGroupOf,
+  platformMatchTerms,
+  platformMatchesCategory,
+  samePlatform
+} from "@/lib/games/platforms";
+import type { GameAcquisitionType, GameDTO, GameMediaFormat, GameOwnershipStatus, GamePlatformGroup, GamePlayStatus } from "@/lib/games/types";
 
 export type GameListFilters = {
   view: "library" | "history" | "wishlist";
   search?: string;
+  category?: GamePlatformGroup;
   platform?: string;
   ownershipStatus?: GameOwnershipStatus;
   playStatus?: GamePlayStatus;
@@ -190,6 +198,11 @@ const LIST_GAME_SELECT = {
           ownershipId: true,
           name: true,
           type: true,
+          acquisitionType: true,
+          parentAddOnId: true,
+          accessStatus: true,
+          accessExpiresAt: true,
+          refunds: { where: { deletedAt: null }, select: { id: true, addOnId: true, amountCny: true, refundedAt: true, endsAccess: true, deletedAt: true } },
           originalAmount: true,
           originalCurrency: true,
           paidAmountCny: true,
@@ -211,43 +224,151 @@ const LIST_GAME_SELECT = {
 // 全集合仅保留排序、成本和摘要所需字段，当前页再补齐卡片与编辑字段。
 const LIST_SUMMARY_SELECT = {
   id: true, title: true, sortTitle: true, playStatus: true, rating: true, updatedAt: true,
-  wish: { select: { id: true, gameId: true, priority: true, targetPrice: true, targetCurrency: true, createdAt: true } },
+  wish: { select: { id: true, gameId: true, desiredPlatform: true, priority: true, targetPrice: true, targetCurrency: true, createdAt: true } },
   ownerships: { where: { deletedAt: null }, select: {
-    id: true, gameId: true, platform: true, acquisitionType: true, ownershipStatus: true,
+    id: true, gameId: true, platform: true, mediaFormat: true, store: true,
+    acquisitionType: true, ownershipStatus: true,
     paidAmountCny: true, purchaseDate: true, soldAmountCny: true, soldDate: true, createdAt: true,
-    addOns: { where: { deletedAt: null }, select: { id: true, paidAmountCny: true, purchaseDate: true, includeInCost: true } },
+    addOns: { where: { deletedAt: null }, select: { id: true, paidAmountCny: true, purchaseDate: true, includeInCost: true, refunds: { where: { deletedAt: null }, select: { amountCny: true, refundedAt: true } } } },
   } },
 } as const;
 
 const DETAIL_INCLUDE = {
-  ownerships: { include: { addOns: true } },
+  ownerships: { include: { addOns: { include: { refunds: { where: { deletedAt: null }, orderBy: { refundedAt: "desc" } } } } } },
   wish: true,
   externalLinks: true
 } as const;
 
 function latestPurchaseTime(dto: GameDTO): number {
+  if (dto.rangeSummary) {
+    return dto.rangeSummary.latestPurchaseDate
+      ? new Date(dto.rangeSummary.latestPurchaseDate).getTime()
+      : 0;
+  }
   return Math.max(0, ...dto.ownerships.map((o) => (o.purchaseDate ? new Date(o.purchaseDate).getTime() : 0)));
+}
+
+/** 版本范围条件：分类/平台/持有状态/载体等必须由同一个持有版本共同满足。 */
+function hasOwnershipScope(filters: GameListFilters): boolean {
+  return Boolean(
+    filters.category ||
+      filters.platform ||
+      filters.ownershipStatus ||
+      filters.acquisitionType ||
+      filters.mediaFormat ||
+      filters.store
+  );
+}
+
+function matchesOwnershipScope(ownership: MapperOwnership, filters: GameListFilters): boolean {
+  if (ownership.deletedAt) return false;
+  if (filters.platform) {
+    if (isOtherPlatformFilter(filters.platform)) {
+      if (!platformMatchesCategory(ownership.platform, "other")) return false;
+    } else if (!samePlatform(ownership.platform, filters.platform)) {
+      return false;
+    }
+  }
+  if (filters.category && !platformMatchesCategory(ownership.platform, filters.category)) return false;
+  if (filters.ownershipStatus && ownership.ownershipStatus !== filters.ownershipStatus) return false;
+  if (filters.acquisitionType && ownership.acquisitionType !== filters.acquisitionType) return false;
+  if (filters.mediaFormat && ownership.mediaFormat !== filters.mediaFormat) return false;
+  if (filters.store && ownership.store !== filters.store) return false;
+  return true;
+}
+
+function matchesWishScope(wish: GameDTO["wish"], filters: GameListFilters): boolean {
+  if (!wish) return false;
+  if (filters.wishPriority && wish.priority !== filters.wishPriority) return false;
+  if (filters.wishPlatform) {
+    if (isOtherPlatformFilter(filters.wishPlatform)) {
+      if (!platformMatchesCategory(wish.desiredPlatform, "other")) return false;
+    } else if (!samePlatform(wish.desiredPlatform, filters.wishPlatform)) {
+      return false;
+    }
+  }
+  if (filters.category && !platformMatchesCategory(wish.desiredPlatform, filters.category)) return false;
+  return true;
+}
+
+/** 与归一化匹配语义一致的数据库预筛选；other 集合不做平台下推，由服务端复核。 */
+function platformPrefilter(
+  field: "platform" | "desiredPlatform",
+  selection: { platform?: string; category?: GamePlatformGroup }
+): Record<string, unknown> | null {
+  const terms = platformMatchTerms(selection);
+  if (terms.length === 0) return null;
+  return {
+    OR: terms.map((term) => ({ [field]: { contains: term } }))
+  };
+}
+
+function categoryLabel(category: GamePlatformGroup): string {
+  return category === "console" ? "主机" : category === "pc" ? "PC" : "其他";
+}
+
+function assertCategoryConsistency(filters: GameListFilters) {
+  if (
+    filters.category &&
+    filters.platform &&
+    platformGroupOf(filters.platform) !== filters.category
+  ) {
+    throw gameError(
+      "INVALID_INPUT",
+      `平台「${filters.platform}」不属于${categoryLabel(filters.category)}游戏分类`
+    );
+  }
+  if (
+    filters.view === "wishlist" &&
+    filters.category &&
+    filters.wishPlatform &&
+    platformGroupOf(filters.wishPlatform) !== filters.category
+  ) {
+    throw gameError(
+      "INVALID_INPUT",
+      `期望平台「${filters.wishPlatform}」不属于${categoryLabel(filters.category)}游戏分类`
+    );
+  }
+}
+
+function scopedSummary(game: GameDTO): GameDTO["summary"] {
+  return game.rangeSummary ?? game.summary;
 }
 
 export function createGameCatalogService(db: GameDatabase): GameCatalogService {
   async function list(filters: GameListFilters, summaryOnly = false): Promise<GameDTO[]> {
+      assertCategoryConsistency(filters);
+
       const ownershipFilter: Record<string, unknown> = { deletedAt: null };
-      if (filters.platform) ownershipFilter.platform = filters.platform;
-      if (filters.ownershipStatus) ownershipFilter.ownershipStatus = filters.ownershipStatus;
-      if (filters.acquisitionType) ownershipFilter.acquisitionType = filters.acquisitionType;
-      if (filters.mediaFormat) ownershipFilter.mediaFormat = filters.mediaFormat;
-      if (filters.store) ownershipFilter.store = filters.store;
+      if (filters.view !== "wishlist") {
+        const platformWhere = platformPrefilter("platform", {
+          platform: filters.platform,
+          category: filters.category
+        });
+        if (platformWhere) Object.assign(ownershipFilter, platformWhere);
+        if (filters.ownershipStatus) ownershipFilter.ownershipStatus = filters.ownershipStatus;
+        if (filters.acquisitionType) ownershipFilter.acquisitionType = filters.acquisitionType;
+        if (filters.mediaFormat) ownershipFilter.mediaFormat = filters.mediaFormat;
+        if (filters.store) ownershipFilter.store = filters.store;
+      }
 
       const where: Record<string, unknown> = {
         deletedAt: filters.deleted ? { not: null } : null,
         ...buildViewWhere(filters.view)
       };
       if (filters.excludeId) where.id = { not: filters.excludeId };
-      if (filters.view === "wishlist" && (filters.wishPriority || filters.wishPlatform)) {
+      if (
+        filters.view === "wishlist" &&
+        (filters.wishPriority || filters.wishPlatform || filters.category)
+      ) {
+        const wishPlatformWhere = platformPrefilter("desiredPlatform", {
+          platform: filters.wishPlatform,
+          category: filters.category
+        });
         where.wish = {
           is: {
             ...(filters.wishPriority ? { priority: filters.wishPriority } : {}),
-            ...(filters.wishPlatform ? { desiredPlatform: filters.wishPlatform } : {})
+            ...(wishPlatformWhere ?? {})
           }
         };
       }
@@ -282,21 +403,30 @@ export function createGameCatalogService(db: GameDatabase): GameCatalogService {
         select: summaryOnly ? LIST_SUMMARY_SELECT : LIST_GAME_SELECT
       });
 
-      const dtos: GameDTO[] = rows.map((row) =>
-        toGameDTO(
+      const dtos: GameDTO[] = rows.flatMap((row) => {
+        const allOwnerships = row.ownerships as unknown as MapperOwnership[];
+        const range = filters.view !== "wishlist" && hasOwnershipScope(filters)
+          ? allOwnerships.filter((ownership) => matchesOwnershipScope(ownership, filters))
+          : undefined;
+        // 分类条件已下推到 Prisma；这里复核别名与自定义平台，并保证范围不为空。
+        if (range && range.length === 0) return [];
+        const dto = toGameDTO(
           { ...row, description: null, notes: null } as unknown as MapperGame,
-          row.ownerships as unknown as MapperOwnership[],
+          allOwnerships,
           row.wish as unknown as MapperWish | null,
-          [] as MapperExternalLink[]
-        )
-      );
+          [] as MapperExternalLink[],
+          range
+        );
+        if (filters.view === "wishlist" && !matchesWishScope(dto.wish, filters)) return [];
+        return [dto];
+      });
 
       if (filters.sort === "recent_purchase") {
         dtos.sort((a, b) => latestPurchaseTime(b) - latestPurchaseTime(a));
       } else if (filters.sort === "total_invested") {
-        dtos.sort((a, b) => b.summary.totalInvested - a.summary.totalInvested);
+        dtos.sort((a, b) => scopedSummary(b).totalInvested - scopedSummary(a).totalInvested);
       } else if (filters.sort === "current_invested") {
-        dtos.sort((a, b) => b.summary.currentInvested - a.summary.currentInvested);
+        dtos.sort((a, b) => scopedSummary(b).currentInvested - scopedSummary(a).currentInvested);
       } else if (filters.sort === "title") {
         dtos.sort((a, b) => {
           const bySortTitle = effectiveSortTitle(a.sortTitle, a.title).localeCompare(
@@ -319,10 +449,16 @@ export function createGameCatalogService(db: GameDatabase): GameCatalogService {
         where: { id: { in: result.items.map(game => game.id) }, deletedAt: filters.deleted ? { not: null } : null },
         select: LIST_GAME_SELECT,
       }) : [];
-      const byId = new Map(rows.map(row => [row.id, toGameDTO(
-        { ...row, description: null, notes: null } as unknown as MapperGame,
-        row.ownerships as unknown as MapperOwnership[], row.wish as unknown as MapperWish | null, [],
-      )]));
+      const byId = new Map(rows.map(row => {
+        const allOwnerships = row.ownerships as unknown as MapperOwnership[];
+        const range = filters.view !== "wishlist" && hasOwnershipScope(filters)
+          ? allOwnerships.filter((ownership) => matchesOwnershipScope(ownership, filters))
+          : undefined;
+        return [row.id, toGameDTO(
+          { ...row, description: null, notes: null } as unknown as MapperGame,
+          allOwnerships, row.wish as unknown as MapperWish | null, [], range,
+        )];
+      }));
       return { ...result, items: result.items.flatMap(game => {
         const item = byId.get(game.id);
         return item ? [item] : [];

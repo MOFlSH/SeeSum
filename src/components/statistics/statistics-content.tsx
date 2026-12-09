@@ -65,7 +65,7 @@ function TrendSwitcher({ options, active, onChange }: { options: { key: string; 
 
 function DistributionPie({ distributions, prefix, unit }: { distributions: DistributionItem[]; prefix: string; unit: StatisticsUnit }) {
   const items = useMemo(
-    () => distributions.filter((d) => d.key.startsWith(prefix)).slice(0, 6).map((d) => ({ name: d.name, value: d.value, color: d.color })),
+    () => distributions.filter((d) => d.key.startsWith(prefix)).slice(0, 6).map((d) => ({ name: d.label ?? d.name, value: d.value, color: d.color })),
     [distributions, prefix],
   );
   if (items.length === 0) return null;

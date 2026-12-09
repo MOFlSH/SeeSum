@@ -7,7 +7,7 @@ import { toGameDTO } from "@/lib/games/mappers";
 import type { GameDTO } from "@/lib/games/types";
 
 const COMPLETE_GAME_INCLUDE = {
-  ownerships: { where: { deletedAt: null }, include: { addOns: true } },
+  ownerships: { where: { deletedAt: null }, include: { addOns: { include: { refunds: { where: { deletedAt: null } } } } } },
   wish: true,
   externalLinks: true
 } as const satisfies Prisma.GameInclude;

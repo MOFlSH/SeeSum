@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildManualCreatePayload, createManualGameDraft, updateManualGameDraft } from "./game-manual-create-state";
+import { OTHER_PLATFORM_FILTER } from "@/lib/games/platforms";
 
 test("catalog, ownership, and wishlist inputs survive repeated step and destination changes", () => {
   let draft = createManualGameDraft();
@@ -45,4 +46,35 @@ test("final request payload is built from the same visible draft values", () => 
   assert.equal(wish.wish?.desiredPlatform, "Switch");
   assert.equal(wish.wish?.targetPrice, 299);
   assert.equal(wish.wish?.notes, "等促销");
+});
+
+test("platform context preselects category, platform, and compatible carrier", () => {
+  const empty = createManualGameDraft();
+  assert.equal(empty.platform, "", "无平台上下文时不擅自默认 Switch 或 Steam");
+  assert.equal(empty.platformCategory, "");
+  assert.equal(empty.mediaFormat, "");
+
+  const ps5 = createManualGameDraft({ platform: "PS5" });
+  assert.equal(ps5.platformCategory, "console");
+  assert.equal(ps5.mediaFormat, "DISC");
+
+  const categoryOnly = createManualGameDraft({ category: "console" });
+  assert.equal(categoryOnly.platform, "");
+  assert.equal(categoryOnly.platformCategory, "console");
+  assert.equal(categoryOnly.mediaFormat, "");
+
+  const legacy = createManualGameDraft({ platform: "Xbox" });
+  assert.equal(legacy.platformCategory, "console");
+  assert.equal(legacy.mediaFormat, "DISC");
+});
+
+test("collection sentinel from the list filter never becomes a new game platform", () => {
+  const draft = createManualGameDraft({ platform: OTHER_PLATFORM_FILTER });
+  assert.equal(draft.platform, "");
+  assert.equal(draft.desiredPlatform, "");
+  assert.equal(draft.platformCategory, "");
+  assert.equal(draft.mediaFormat, "");
+
+  const payload = buildManualCreatePayload({ ...draft, title: "测试", destination: "wishlist" });
+  assert.equal(payload.wish?.desiredPlatform, null);
 });

@@ -2,18 +2,23 @@
 
 import Link from "next/link";
 import { Icon } from "@/components/icon";
-import { proxiedCoverUrl } from "@/lib/cover-proxy";
+import { GameCover } from "@/components/games/game-cover";
+import { GamePlatformBadge } from "@/components/games/game-platform-badge";
 import type { GameDTO } from "@/lib/games/types";
 
 const PRIORITY_LABEL: Record<string, string> = { HIGH: "高", MEDIUM: "中", LOW: "低" };
 
 export function GameWishList({
   games,
+  listQuery = "",
   onAcquire
 }: {
   games: GameDTO[];
+  listQuery?: string;
   onAcquire: (game: GameDTO) => void;
 }) {
+  const detailHref = (gameId: string) =>
+    `/games/${gameId}${listQuery ? `?from=${encodeURIComponent(listQuery)}` : ""}`;
   if (games.length === 0) {
     return (
       <div className="card empty game-library-empty">
@@ -26,17 +31,10 @@ export function GameWishList({
     <div className="game-library-grid">
       {games.map((game) => {
         const wish = game.wish;
-        const cover = proxiedCoverUrl(game.coverImage);
         return (
           <div className="game-library-card card" key={game.id}>
             <div className="game-library-card-cover">
-              {cover ? (
-                <img src={cover} alt={game.title} loading="lazy" />
-              ) : (
-                <div className="game-card-cover-fallback">
-                  <Icon name="star-line" size={32} />
-                </div>
-              )}
+              <GameCover src={game.coverImage} title={game.title} fallbackIcon="star-line" />
               {wish && (
                 <span className={`pill game-status-badge ${wish.priority === "HIGH" ? "wishlist" : wish.priority === "LOW" ? "gray" : "backlog"}`}>
                   {PRIORITY_LABEL[wish.priority] ?? wish.priority} 优先级
@@ -45,7 +43,7 @@ export function GameWishList({
             </div>
             <div className="game-library-card-body">
               <div className="game-library-card-title-row">
-                <Link className="game-library-card-title" href={`/games/${game.id}`}>
+                <Link className="game-library-card-title" href={detailHref(game.id)}>
                   {game.title}
                 </Link>
                 {wish?.targetPrice != null && (
@@ -57,7 +55,7 @@ export function GameWishList({
               </div>
               <div className="game-library-card-platforms">
                 {wish?.desiredPlatform ? (
-                  <span className="pill">{wish.desiredPlatform}</span>
+                  <GamePlatformBadge platform={wish.desiredPlatform} fullName />
                 ) : (
                   <span className="pill gray">未指定平台</span>
                 )}

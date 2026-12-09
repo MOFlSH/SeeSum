@@ -4,7 +4,7 @@
  * 口径（PRD 第 8 节，与 src/lib/games/cost.ts 共用同一套版本投入公式）：
  * - 版本投入 = paidAmountCny + Σ(includeInCost=true 且未删除的追加消费 paidAmountCny)；
  * - 累计投入包含后来卖出的版本；当前持有投入只含 ACTIVE 版本；
- * - 回收仅在 SOLD 版本计入 soldAmountCny；历史真实成本允许为负数；
+ * - 回收包含 SOLD 版本卖出款与已计入成本的追加内容退款；历史真实成本允许为负数；
  * - 期间净支出按购买、追加、卖出事件日期归桶，仅包含有日期的行；
  * - 快照指标使用当前持有状态，asOf = 报告生成日期，不重构历史持有状态；
  * - 愿望单指标独立于资产统计。
@@ -16,6 +16,12 @@ import type {
   GameWishStatisticRow,
 } from "./test-fixtures";
 import { duplicatePurchaseCost, median, ownershipCost, type OwnershipCostInput } from "@/lib/games/cost";
+import {
+  gameAcquisitionTypeLabel,
+  gameMediaFormatV2Label,
+  gamePlayStatusLabel,
+  gameWishPriorityLabel,
+} from "@/lib/format";
 import type { DataQualityIssue, DistributionItem, DomainStatistics, MetricValue, RankingItem, SeriesPoint, StatisticsBucket, StatisticsFilters } from "./types";
 
 type GameInput = {
@@ -46,7 +52,7 @@ function ownershipCostInput(
     deletedAt: ownership.deletedAt,
     addOns: addOns
       .filter((a) => a.ownershipId === ownership.id)
-      .map((a) => ({ paidAmountCny: a.paidAmountCny, includeInCost: a.includeInCost, deletedAt: a.deletedAt })),
+      .map((a) => ({ paidAmountCny: a.paidAmountCny, includeInCost: a.includeInCost, deletedAt: a.deletedAt, refunds: a.refunds })),
   };
 }
 
@@ -105,6 +111,9 @@ export function buildGameStatistics(input: GameInput): DomainStatistics {
       if (addOn.includeInCost && inBucket(addOn.purchaseDate, bucket)) {
         addon += addOn.paidAmountCny;
       }
+      if (addOn.includeInCost) for (const refund of addOn.refunds ?? []) {
+        if (!refund.deletedAt && inBucket(refund.refundedAt, bucket)) recovery += refund.amountCny;
+      }
     }
     const net = purchase + addon - recovery;
     return {
@@ -158,6 +167,9 @@ export function buildGameStatistics(input: GameInput): DomainStatistics {
   for (const addOn of liveAddOns) {
     if (addOn.includeInCost && inPeriod(addOn.purchaseDate, from, to)) {
       periodAddOn += addOn.paidAmountCny;
+    }
+    if (addOn.includeInCost) for (const refund of addOn.refunds ?? []) {
+      if (!refund.deletedAt && inPeriod(refund.refundedAt, from, to)) periodRecovery += refund.amountCny;
     }
   }
   const periodNetSpend = round2(periodPurchase + periodAddOn - periodRecovery);
@@ -298,10 +310,10 @@ export function buildGameStatistics(input: GameInput): DomainStatistics {
   for (const [name, value] of platformInvested) distributions.push({ key: `platform-invested-${name}`, name, value: round2(value), count: platformCount.get(name), href: `/games?platform=${name}` });
   for (const [name, value] of storeInvested) distributions.push({ key: `store-invested-${name}`, name, value: round2(value), count: undefined, href: `/games?store=${name}` });
   for (const [name, value] of channelInvested) distributions.push({ key: `purchase-channel-invested-${name}`, name, value: round2(value), count: undefined, href: "/games" });
-  for (const [name, value] of mediaCount) distributions.push({ key: `media-count-${name}`, name, value, count: value, href: `/games?mediaFormat=${name}` });
-  for (const [name, value] of mediaInvested) distributions.push({ key: `media-invested-${name}`, name, value: round2(value), count: mediaCount.get(name), href: `/games?mediaFormat=${name}` });
-  for (const [name, value] of acquisitionCount) distributions.push({ key: `acquisition-count-${name}`, name, value, count: value, href: `/games?acquisitionType=${name}` });
-  for (const [name, value] of playStatusCount) distributions.push({ key: `play-status-${name}`, name, value, count: value, href: `/games?playStatus=${name}` });
+  for (const [name, value] of mediaCount) distributions.push({ key: `media-count-${name}`, name, label: gameMediaFormatV2Label[name] ?? name, value, count: value, href: `/games?mediaFormat=${name}` });
+  for (const [name, value] of mediaInvested) distributions.push({ key: `media-invested-${name}`, name, label: gameMediaFormatV2Label[name] ?? name, value: round2(value), count: mediaCount.get(name), href: `/games?mediaFormat=${name}` });
+  for (const [name, value] of acquisitionCount) distributions.push({ key: `acquisition-count-${name}`, name, label: gameAcquisitionTypeLabel[name] ?? name, value, count: value, href: `/games?acquisitionType=${name}` });
+  for (const [name, value] of playStatusCount) distributions.push({ key: `play-status-${name}`, name, label: gamePlayStatusLabel[name] ?? name, value, count: value, href: `/games?playStatus=${name}` });
   for (const [name, value] of ratingCount) distributions.push({ key: `rating-band-count-${name}`, name, value, count: value, href: "/games" });
   for (const [name, value] of ratingInvested) distributions.push({ key: `rating-band-invested-${name}`, name, value: round2(value), count: ratingCount.get(name), href: "/games" });
   for (const [name, value] of genreCount) distributions.push({ key: `genre-count-${name}`, name, value, count: value, href: `/games?genre=${name}` });
@@ -314,7 +326,7 @@ export function buildGameStatistics(input: GameInput): DomainStatistics {
       wishPlatformCount.set(wish.desiredPlatform, (wishPlatformCount.get(wish.desiredPlatform) ?? 0) + 1);
     }
   }
-  for (const [name, value] of wishPriorityCount) distributions.push({ key: `wishlist-priority-${name}`, name, value, count: value, href: "/games?view=wishlist" });
+  for (const [name, value] of wishPriorityCount) distributions.push({ key: `wishlist-priority-${name}`, name, label: gameWishPriorityLabel[name] ?? name, value, count: value, href: "/games?view=wishlist" });
   for (const [name, value] of wishPlatformCount) distributions.push({ key: `wishlist-platform-${name}`, name, value, count: value, href: "/games?view=wishlist" });
 
   // ===== 排行 =====

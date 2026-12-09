@@ -374,6 +374,10 @@ model GameAddOn {
   ownershipId     String
   name            String
   type            String? // DLC / SeasonPass / Expansion / Upgrade / InGamePurchase / PhysicalBonus / Other
+  acquisitionType String? // PURCHASED / VERSION_INCLUDED / PASS_INCLUDED / FREE_CLAIM / GIFT / SUBSCRIPTION；null 保留旧记录来源
+  parentAddOnId   String? // 关联同一持有版本下的季票
+  accessStatus    String? // AVAILABLE / ENDED；null 保留未注明状态
+  accessExpiresAt DateTime? // 使用权有效期，包含到期当日
   originalAmount  Float?
   originalCurrency String?
   paidAmountCny   Float
@@ -387,9 +391,31 @@ model GameAddOn {
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
   ownership       GameOwnership   @relation(fields: [ownershipId], references: [id], onDelete: Cascade)
+  parentAddOn     GameAddOn?       @relation("SeasonPassContents", fields: [parentAddOnId], references: [id], onDelete: SetNull)
+  includedContents GameAddOn[]     @relation("SeasonPassContents")
+  refunds         GameAddOnRefund[]
 
+  @@index([parentAddOnId])
+  @@index([accessExpiresAt])
   @@index([ownershipId, createdAt])
   @@index([purchaseDate])
+  @@index([deletedAt])
+}
+
+model GameAddOnRefund {
+  id              String    @id @default(cuid())
+  addOnId         String
+  amountCny       Float
+  refundedAt      DateTime
+  endsAccess      Boolean   @default(false)
+  note            String?
+  deletedAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  addOn           GameAddOn @relation(fields: [addOnId], references: [id], onDelete: Cascade)
+
+  @@index([addOnId, refundedAt])
+  @@index([refundedAt])
   @@index([deletedAt])
 }
 

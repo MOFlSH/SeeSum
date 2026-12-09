@@ -1,9 +1,12 @@
 import { gameCost, ownershipCost, type OwnershipCostInput } from "@/lib/games/cost";
+import { normalizeAddOnAcquisition } from "@/lib/games/add-on-options";
 import type {
   GameAddOnDTO,
   GameDTO,
   GameExternalLinkDTO,
   GameOwnershipDTO,
+  GameRangeSummary,
+  GameSummary,
   GameWishDTO,
   GameWishPriority
 } from "@/lib/games/types";
@@ -29,6 +32,11 @@ export type MapperAddOn = {
   ownershipId: string;
   name: string;
   type: string | null;
+  acquisitionType?: string | null;
+  parentAddOnId?: string | null;
+  accessStatus?: string | null;
+  accessExpiresAt?: DateLike;
+  refunds?: Array<{ id: string; addOnId: string; amountCny: number; refundedAt: DateLike; endsAccess: boolean; note?: string | null; deletedAt: DateLike }>;
   originalAmount: number | null;
   originalCurrency: string | null;
   paidAmountCny: number;
@@ -125,6 +133,11 @@ export function toGameAddOnDTO(row: MapperAddOn): GameAddOnDTO {
     ownershipId: row.ownershipId,
     name: row.name,
     type: row.type,
+    acquisitionType: normalizeAddOnAcquisition(row.acquisitionType),
+    parentAddOnId: row.parentAddOnId ?? null,
+    accessStatus: row.accessStatus === "AVAILABLE" || row.accessStatus === "ENDED" ? row.accessStatus : null,
+    accessExpiresAt: iso(row.accessExpiresAt ?? null),
+    refunds: (row.refunds ?? []).map((refund) => ({ ...refund, note: refund.note ?? null, refundedAt: iso(refund.refundedAt) ?? "", deletedAt: iso(refund.deletedAt) })),
     originalAmount: row.originalAmount,
     originalCurrency: row.originalCurrency,
     paidAmountCny: row.paidAmountCny,
@@ -176,7 +189,8 @@ function toCostInput(row: MapperOwnership, addOns: MapperAddOn[]): OwnershipCost
     addOns: addOns.map((item) => ({
       paidAmountCny: item.paidAmountCny,
       includeInCost: item.includeInCost,
-      deletedAt: item.deletedAt
+      deletedAt: item.deletedAt,
+      refunds: item.refunds?.map((refund) => ({ amountCny: refund.amountCny, refundedAt: refund.refundedAt ?? undefined, deletedAt: refund.deletedAt }))
     }))
   };
 }
@@ -218,11 +232,10 @@ export function toGameDTO(
   game: MapperGame,
   ownerships: MapperOwnership[],
   wish: MapperWish | null,
-  externalLinks: MapperExternalLink[]
+  externalLinks: MapperExternalLink[],
+  rangeOwnerships?: MapperOwnership[]
 ): GameDTO {
-  const activeOwnerships = ownerships.filter((o) => !o.deletedAt && o.ownershipStatus === "ACTIVE");
-  const nonDeletedOwnerships = ownerships.filter((o) => !o.deletedAt);
-  const cost = gameCost(nonDeletedOwnerships.map((o) => toCostInput(o, o.addOns ?? [])));
+  const summary = summarizeOwnershipRange(ownerships);
 
   return {
     id: game.id,
@@ -245,23 +258,63 @@ export function toGameDTO(
     wish: wish ? toGameWishDTO(wish) : null,
     externalLinks: externalLinks.map(toGameExternalLinkDTO),
     summary: {
-      activeOwnershipCount: activeOwnerships.length,
-      allOwnershipCount: nonDeletedOwnerships.length,
-      currentInvested: round2(
-        activeOwnerships.reduce(
-          (sum, o) => sum + ownershipCost(toCostInput(o, o.addOns ?? [])).invested,
-          0
-        )
-      ),
-      totalInvested: cost.invested,
-      recovered: cost.recovered,
-      realCost: cost.realCost,
-      platforms: [...new Set(activeOwnerships.map((o) => o.platform))].sort((a, b) =>
-        a.localeCompare(b)
-      )
+      activeOwnershipCount: summary.activeOwnershipCount,
+      allOwnershipCount: summary.allOwnershipCount,
+      currentInvested: summary.currentInvested,
+      totalInvested: summary.totalInvested,
+      recovered: summary.recovered,
+      realCost: summary.realCost,
+      platforms: summary.platforms
     },
+    ...(rangeOwnerships ? { rangeSummary: summarizeOwnershipRange(rangeOwnerships) } : {}),
     deletedAt: iso(game.deletedAt),
     createdAt: iso(game.createdAt) ?? "",
     updatedAt: iso(game.updatedAt) ?? ""
+  };
+}
+
+/**
+ * 按一组持有版本计算摘要，忽略软删除版本。
+ * 列表分类/平台筛选时用它生成 rangeSummary，与卡片金额、版本数和排序共用同一范围。
+ */
+export function summarizeOwnershipRange(ownerships: MapperOwnership[]): GameRangeSummary {
+  const nonDeleted = ownerships.filter((ownership) => !ownership.deletedAt);
+  const active = nonDeleted.filter((ownership) => ownership.ownershipStatus === "ACTIVE");
+  const cost = gameCost(nonDeleted.map((o) => toCostInput(o, o.addOns ?? [])));
+  const latestPurchaseDate = nonDeleted.reduce<string | null>((latest, ownership) => {
+    const value = iso(ownership.purchaseDate);
+    if (!value) return latest;
+    return !latest || value > latest ? value : latest;
+  }, null);
+
+  return {
+    activeOwnershipCount: active.length,
+    allOwnershipCount: nonDeleted.length,
+    currentInvested: round2(
+      active.reduce(
+        (sum, ownership) => sum + ownershipCost(toCostInput(ownership, ownership.addOns ?? [])).invested,
+        0
+      )
+    ),
+    totalInvested: cost.invested,
+    recovered: cost.recovered,
+    realCost: cost.realCost,
+    platforms: [...new Set(active.map((ownership) => ownership.platform))].sort((a, b) => a.localeCompare(b)),
+    latestPurchaseDate,
+    ownershipIds: nonDeleted.map((ownership) => ownership.id)
+  };
+}
+
+/** 全量摘要只暴露 GameDTO.summary 的字段。 */
+export function summarizeOwnerships(ownerships: MapperOwnership[]): GameSummary {
+  const range = summarizeOwnershipRange(ownerships);
+  return {
+    activeOwnershipCount: range.activeOwnershipCount,
+    allOwnershipCount: range.allOwnershipCount,
+    currentInvested: range.currentInvested,
+    totalInvested: range.totalInvested,
+    recovered: range.recovered,
+    realCost: range.realCost,
+    platforms: range.platforms
   };
 }

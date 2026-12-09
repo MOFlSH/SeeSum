@@ -7,6 +7,7 @@ import {
   type OwnershipAction
 } from "@/lib/games/schemas";
 import { gameError } from "@/lib/games/errors";
+import { isPlatformMediaCombinationValid, isReservedPlatformValue, samePlatform } from "@/lib/games/platforms";
 import type { GameDatabase } from "@/lib/games/database";
 import {
   toGameOwnershipDTO,
@@ -34,7 +35,7 @@ export interface GameOwnershipService {
 
 type OwnershipReader = {
   gameOwnership: {
-    findUnique: (args: { where: { id: string }; include?: { addOns?: boolean } }) => Promise<
+    findUnique: (args: { where: { id: string }; include?: import("@prisma/client").Prisma.GameOwnershipInclude }) => Promise<
       (MapperOwnership & { addOns?: MapperAddOn[] }) | null
     >;
   };
@@ -43,7 +44,7 @@ type OwnershipReader = {
 async function readOwnershipDTO(db: OwnershipReader, ownershipId: string): Promise<GameOwnershipDTO> {
   const row = await db.gameOwnership.findUnique({
     where: { id: ownershipId },
-    include: { addOns: true }
+    include: { addOns: { include: { refunds: { where: { deletedAt: null } } } } }
   });
   if (!row) throw gameError("OWNERSHIP_NOT_FOUND");
   return toGameOwnershipDTO(row, row.addOns ?? []);
@@ -83,9 +84,33 @@ export function createGameOwnershipService(db: GameDatabase): GameOwnershipServi
       });
       if (!existing) throw gameError("OWNERSHIP_NOT_FOUND");
 
+      // PATCH 必须结合原记录校验最终组合：历史组合未改变时允许编辑其他字段。
+      const nextPlatform = parsed.platform ?? existing.platform;
+      const nextMediaFormat = parsed.mediaFormat ?? existing.mediaFormat;
+      const combinationChanged =
+        !samePlatform(nextPlatform, existing.platform) || nextMediaFormat !== existing.mediaFormat;
+      if (
+        isReservedPlatformValue(nextPlatform) &&
+        (parsed.platform !== undefined || combinationChanged)
+      ) {
+        throw gameError("INVALID_INPUT", "平台不能使用内部筛选标识");
+      }
+      if (
+        combinationChanged &&
+        !isPlatformMediaCombinationValid({
+          platform: nextPlatform,
+          mediaFormat: nextMediaFormat
+        })
+      ) {
+        throw gameError("INVALID_INPUT", "该载体与所选平台不兼容");
+      }
+
       const data: Record<string, unknown> = {};
       if (parsed.editionName !== undefined) data.editionName = parsed.editionName;
-      if (parsed.platform !== undefined) data.platform = parsed.platform;
+      // 同一平台的别名 / 大小写 / 空格写法不主动改写原始保存值。
+      if (parsed.platform !== undefined && !samePlatform(parsed.platform, existing.platform)) {
+        data.platform = parsed.platform;
+      }
       if (parsed.region !== undefined) data.region = parsed.region;
       if (parsed.mediaFormat !== undefined) data.mediaFormat = parsed.mediaFormat;
       if (parsed.acquisitionType !== undefined) data.acquisitionType = parsed.acquisitionType;

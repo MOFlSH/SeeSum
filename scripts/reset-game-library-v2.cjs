@@ -28,6 +28,7 @@ const Database = require("better-sqlite3");
 const ROOT = path.resolve(__dirname, "..");
 
 const GAME_TABLES = [
+  "GameAddOnRefund",
   "GameAddOn",
   "GameWish",
   "GameOwnership",

@@ -1,3 +1,4 @@
+import type { GameAddOnExpiryFact } from "@/lib/games/add-on-expiry";
 import { signedDaysBetween } from "@/lib/date";
 import { compareDashboardInsightItems, type DashboardInsightItem } from "@/lib/dashboard-insight-dismissal";
 import { hasRenewalPlan, nextSubscriptionPayment, type ForecastBill, type SubscriptionStateInput } from "@/lib/subscription-state";
@@ -32,8 +33,9 @@ function dateKey(value: Date | string) {
 }
 
 /** Build current facts only. Historical warranties stay available without occupying the alert list. */
-export function buildDashboardRecentItems({ assets, subscriptions, reminders = [], now }: {
+export function buildDashboardRecentItems({ assets, subscriptions, reminders = [], gameAddOns = [], now }: {
   assets: WarrantySource[];
+  gameAddOns?: GameAddOnExpiryFact[];
   subscriptions: SubscriptionSource[];
   reminders?: ReminderSource[];
   now: Date;
@@ -84,6 +86,13 @@ export function buildDashboardRecentItems({ assets, subscriptions, reminders = [
     candidates.push({ id: `reminder-${reminder.id}`, reminderId: reminder.id, assetId: reminder.assetId,
       assetName: asset?.name, title: reminder.title, type: "用户提醒", date: dateKey(reminder.date), daysRemaining,
       href: asset ? `/assets/${asset.id}` : "/reminders" });
+  }
+
+  for (const item of gameAddOns) {
+    const daysRemaining = signedDaysBetween(now, item.expiresAt);
+    if (daysRemaining == null || daysRemaining < -DASHBOARD_RECENT_EXPIRY_DAYS) continue;
+    candidates.push({ id: `game-addon-expiry-${item.id}`, assetId: null, title: `${item.gameTitle} · ${item.name}`,
+      type: daysRemaining < 0 ? "权益已到期" : "权益到期", date: dateKey(item.expiresAt), daysRemaining, href: `/games/${item.gameId}#game-addon-${item.id}` });
   }
 
   const items = candidates.filter(item => item.daysRemaining <= DASHBOARD_UPCOMING_DAYS).sort(compareDashboardInsightItems);

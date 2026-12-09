@@ -1,10 +1,12 @@
 import { z } from "zod";
+import { GAME_ADD_ON_ACQUISITION_TYPES, isNoChargeAddOn } from "@/lib/games/add-on-options";
 import {
   GAME_ACQUISITION_TYPES,
   GAME_MEDIA_FORMATS,
   GAME_PLAY_STATUSES,
   GAME_WISH_PRIORITIES
 } from "@/lib/games/options";
+import { isMediaFormatAllowed, isReservedPlatformValue } from "@/lib/games/platforms";
 import type {
   GameAcquisitionType,
   GameMediaFormat,
@@ -60,7 +62,12 @@ export const updateGameSchema = createGameSchema.partial();
 
 const ownershipBaseSchema = z.object({
   editionName: z.string().trim().max(100).nullable().optional(),
-  platform: z.string().trim().min(1, "平台不能为空").max(100),
+  platform: z
+    .string()
+    .trim()
+    .min(1, "平台不能为空")
+    .max(100)
+    .refine((value) => !isReservedPlatformValue(value), "平台不能使用内部筛选标识"),
   region: z.string().trim().max(20).nullable().optional(),
   mediaFormat: z.enum(GAME_MEDIA_FORMATS),
   acquisitionType: z.enum(GAME_ACQUISITION_TYPES),
@@ -94,8 +101,28 @@ function ownershipRefine(
   }
 }
 
-export const createOwnershipSchema = ownershipBaseSchema.superRefine(ownershipRefine);
+/** 新持有版本必须满足平台载体规则；集中复用平台目录，不在此处另写映射。 */
+function platformMediaRefine(
+  value: { platform?: string; mediaFormat?: string },
+  ctx: z.RefinementCtx
+) {
+  if (value.platform && value.mediaFormat && !isMediaFormatAllowed(value.platform, value.mediaFormat)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["mediaFormat"],
+      message: "该载体与所选平台不兼容"
+    });
+  }
+}
 
+export const createOwnershipSchema = ownershipBaseSchema
+  .superRefine(ownershipRefine)
+  .superRefine(platformMediaRefine);
+
+/**
+ * PATCH 允许只提交部分字段，最终组合由 service 结合原记录校验；
+ * 历史组合未改变时可通过编辑其他字段无损保存。
+ */
 export const updateOwnershipSchema = ownershipBaseSchema.partial().superRefine(ownershipRefine);
 
 export const sellOwnershipSchema = z
@@ -115,25 +142,46 @@ export const sellOwnershipSchema = z
 // ===== 愿望单 =====
 
 const wishBaseSchema = z.object({
-  desiredPlatform: z.string().trim().max(100).nullable().optional(),
+  desiredPlatform: z
+    .string()
+    .trim()
+    .max(100)
+    .refine((value) => !isReservedPlatformValue(value), "期望平台不能使用内部筛选标识")
+    .nullable()
+    .optional(),
   priority: z.enum(GAME_WISH_PRIORITIES).default("MEDIUM"),
   targetPrice: nullableMoney,
   targetCurrency: nullableCurrency,
   notes: z.string().max(2000).nullable().optional()
 });
 
+/**
+ * 愿望价格 / 币种组合规则（单一事实来源）：
+ * 两者同时有值或同时为空才合法。字段级 Schema 与合并后的最终状态校验共用。
+ */
+export function isWishPriceCurrencyPairValid(
+  targetPrice: number | null | undefined,
+  targetCurrency: string | null | undefined
+): boolean {
+  return (targetPrice == null) === (targetCurrency == null);
+}
+
 function wishRefine(
   value: { targetPrice?: number | null; targetCurrency?: string | null },
   ctx: z.RefinementCtx
 ) {
-  if ((value.targetPrice == null) !== (value.targetCurrency == null)) {
+  if (!isWishPriceCurrencyPairValid(value.targetPrice, value.targetCurrency)) {
     addCurrencyPairIssue(ctx, ["targetPrice"], "目标价格与币种必须同时填写");
   }
 }
 
 export const createWishSchema = wishBaseSchema.superRefine(wishRefine);
 
-export const updateWishSchema = wishBaseSchema.partial().superRefine(wishRefine);
+/**
+ * 部分输入只做字段校验，不对最终价格 / 币种组合下结论。
+ * 更新已有愿望时由服务层合并原记录后再校验最终状态。
+ */
+export const updateWishSchema = wishBaseSchema.partial();
 
 // ===== 追加消费 =====
 
@@ -150,10 +198,14 @@ export const GAME_ADD_ON_TYPES = [
 const addOnBaseSchema = z.object({
   name: z.string().trim().min(1, "追加消费名称不能为空").max(200),
   type: z.enum(GAME_ADD_ON_TYPES).nullable().optional(),
-  originalAmount: nullableMoney,
+  acquisitionType: z.enum(GAME_ADD_ON_ACQUISITION_TYPES).nullable().optional(),
+  parentAddOnId: z.string().trim().min(1).nullable().optional(),
+  accessStatus: z.enum(["AVAILABLE", "ENDED"]).nullable().optional(),
+  accessExpiresAt: dateInputSchema.refine((value) => !Number.isNaN(new Date(value).getTime()), "权益到期日期无效").nullable().optional(),
+  originalAmount: z.number().finite().nonnegative().nullable().optional(),
   originalCurrency: nullableCurrency,
-  paidAmountCny: z.number().nonnegative("金额必须大于等于 0"),
-  purchaseDate: dateInputSchema.nullable().optional(),
+  paidAmountCny: z.number().finite().nonnegative("金额必须大于等于 0"),
+  purchaseDate: dateInputSchema.refine((value) => !Number.isNaN(new Date(value).getTime()), "日期无效").nullable().optional(),
   purchaseChannel: z.string().trim().max(100).nullable().optional(),
   orderNumber: z.string().trim().max(100).nullable().optional(),
   includeInCost: z.boolean().default(true),
@@ -162,17 +214,35 @@ const addOnBaseSchema = z.object({
 });
 
 function addOnRefine(
-  value: { originalAmount?: number | null; originalCurrency?: string | null },
+  value: { originalAmount?: number | null; originalCurrency?: string | null; acquisitionType?: string | null; paidAmountCny?: number; includeInCost?: boolean },
   ctx: z.RefinementCtx
 ) {
   if ((value.originalAmount == null) !== (value.originalCurrency == null)) {
     addCurrencyPairIssue(ctx, ["originalAmount"], "原币金额与币种必须同时填写");
   }
+  if (isNoChargeAddOn(value.acquisitionType) && value.paidAmountCny !== 0) {
+    ctx.addIssue({ code: "custom", path: ["paidAmountCny"], message: "包含、免费或权益内容的单独付款应为 0，且不重复计入成本" });
+  }
 }
 
-export const createAddOnSchema = addOnBaseSchema.superRefine(addOnRefine);
+export const createAddOnSchema = addOnBaseSchema.superRefine(addOnRefine).transform((value) => ({
+  ...value,
+  includeInCost: isNoChargeAddOn(value.acquisitionType) ? false : value.includeInCost
+}));
 
-export const updateAddOnSchema = addOnBaseSchema.partial().superRefine(addOnRefine);
+// PATCH 在 Service 中合并原记录后校验最终状态，允许单独更新币种等字段。
+export const updateAddOnSchema = addOnBaseSchema.partial().extend({
+  targetOwnershipId: z.string().trim().min(1).optional()
+});
+
+export const addOnRefundSchema = z.object({
+  amountCny: z.number().finite().positive("退款金额必须大于 0").refine((value) => Math.abs(value * 100 - Math.round(value * 100)) < 0.000001, "退款金额最多保留两位小数"),
+  refundedAt: dateInputSchema.refine((value) => !Number.isNaN(new Date(value).getTime()), "退款日期无效"),
+  endsAccess: z.boolean().default(false),
+  note: z.string().trim().max(1000).nullable().optional()
+}).strict();
+
+export const restoreAddOnSchema = z.object({ action: z.literal("restore") }).strict();
 
 // ===== 持有版本动作校验 =====
 

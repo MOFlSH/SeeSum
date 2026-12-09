@@ -3,6 +3,16 @@
  * 纯函数，供客户端组件解析与序列化，独立可测。
  */
 
+import {
+  categoryAllowsMediaFormat,
+  isMediaFormatAllowed,
+  isOtherPlatformFilter,
+  normalizePlatformFilterSelection,
+  platformBelongsToCategory,
+  platformCategoryOf
+} from "@/lib/games/platforms";
+import type { GamePlatformCategory } from "@/lib/games/types";
+
 export type GameListView = "library" | "history" | "wishlist";
 
 export type GameListSort =
@@ -20,6 +30,7 @@ export type GameViewMode = "grid" | "table";
 
 export type GameListState = {
   view: GameListView;
+  category: GamePlatformCategory | "";
   search: string;
   platform: string;
   ownershipStatus: string;
@@ -38,6 +49,7 @@ export type GameListState = {
 
 export const DEFAULT_GAME_LIST_STATE: GameListState = {
   view: "library",
+  category: "",
   search: "",
   platform: "",
   ownershipStatus: "",
@@ -55,6 +67,7 @@ export const DEFAULT_GAME_LIST_STATE: GameListState = {
 };
 
 const VIEWS: GameListView[] = ["library", "history", "wishlist"];
+const CATEGORIES: GamePlatformCategory[] = ["console", "pc"];
 const SORTS: GameListSort[] = [
   "recent_purchase",
   "total_invested",
@@ -88,8 +101,12 @@ function ratingOrEmpty(value: string | null): string {
 
 export function parseGameListState(searchParams: URLSearchParams): GameListState {
   const viewValue = searchParams.get("view");
+  const categoryValue = searchParams.get("category");
   return {
     view: VIEWS.includes(viewValue as GameListView) ? (viewValue as GameListView) : DEFAULT_GAME_LIST_STATE.view,
+    category: CATEGORIES.includes(categoryValue as GamePlatformCategory)
+      ? (categoryValue as GamePlatformCategory)
+      : "",
     search: searchParams.get("search") ?? "",
     platform: searchParams.get("platform") ?? "",
     ownershipStatus: enumOrEmpty(searchParams.get("ownershipStatus"), OWNERSHIP_STATUSES),
@@ -111,6 +128,7 @@ export function parseGameListState(searchParams: URLSearchParams): GameListState
 export function serializeGameListState(state: GameListState): string {
   const params = new URLSearchParams();
   if (state.view !== "library") params.set("view", state.view);
+  if (state.category) params.set("category", state.category);
   if (state.search) params.set("search", state.search);
   if (state.platform) params.set("platform", state.platform);
   if (state.ownershipStatus) params.set("ownershipStatus", state.ownershipStatus);
@@ -136,4 +154,84 @@ export function removeNewGameIntent(query: string): string {
   const params = new URLSearchParams(query);
   params.delete("new");
   return params.toString();
+}
+
+/** 列表分页写入 URL，缺省第 1 页不输出。 */
+export function parseGameListPage(searchParams: URLSearchParams): number {
+  const parsed = Number(searchParams.get("page"));
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 1;
+}
+
+/**
+ * 切换分类时清理不兼容的平台与载体：
+ * - 回到全部游戏：清空具体平台，保留搜索、状态等兼容条件；
+ * - 主机 / PC：保留仍属于该分类的平台，否则清空平台与载体。
+ */
+export function withCategory(state: GameListState, category: GamePlatformCategory | ""): GameListState {
+  if (!category) {
+    return { ...state, category: "", platform: "", wishPlatform: "" };
+  }
+  const normalized = normalizePlatformFilterSelection(state.platform, state.mediaFormat, category);
+  const mediaFormat =
+    normalized.platform || !state.mediaFormat || categoryAllowsMediaFormat(category, normalized.mediaFormat)
+      ? normalized.mediaFormat
+      : "";
+  return {
+    ...state,
+    category,
+    platform: normalized.platform,
+    mediaFormat,
+    wishPlatform:
+      state.wishPlatform && !platformBelongsToCategory(state.wishPlatform, category)
+        ? ""
+        : state.wishPlatform
+  };
+}
+
+/**
+ * 选择具体平台时自动定位分类；未知 / 旧平台保留在全部游戏。
+ * 从全部平台选择 Steam 会切到 PC，选择 PS5 会切到主机。
+ */
+export function withPlatform(
+  state: GameListState,
+  platform: string,
+  kind: "library" | "wishlist"
+): GameListState {
+  if (!platform) {
+    return kind === "library"
+      ? { ...state, platform: "" }
+      : { ...state, wishPlatform: "" };
+  }
+  // 「其他 / 未分类」是集合筛选标识，不参与分类推导。
+  if (isOtherPlatformFilter(platform)) {
+    return kind === "library"
+      ? { ...state, platform, category: "" }
+      : { ...state, wishPlatform: platform, category: "" };
+  }
+  const category = platformCategoryOf(platform);
+  if (kind === "wishlist") {
+    // 同步清理另一视图下可能残留的持有平台，避免切回游戏库时组合冲突。
+    const normalized = category
+      ? normalizePlatformFilterSelection(state.platform, state.mediaFormat, category)
+      : { platform: "", mediaFormat: state.mediaFormat };
+    return {
+      ...state,
+      wishPlatform: platform,
+      category: category ?? "",
+      platform: normalized.platform,
+      mediaFormat: normalized.mediaFormat
+    };
+  }
+  const mediaFormat =
+    state.mediaFormat && !isMediaFormatAllowed(platform, state.mediaFormat) ? "" : state.mediaFormat;
+  return {
+    ...state,
+    platform,
+    category: category ?? "",
+    mediaFormat,
+    wishPlatform:
+      state.wishPlatform && category && !platformBelongsToCategory(state.wishPlatform, category)
+        ? ""
+        : state.wishPlatform
+  };
 }

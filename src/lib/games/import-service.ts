@@ -2,6 +2,8 @@ import type { Prisma } from "@prisma/client";
 import { toGameDTO, toGameOwnershipDTO, toGameWishDTO } from "@/lib/games/mappers";
 import type { GameDTO, GameOwnershipDTO, GameWishDTO } from "@/lib/games/types";
 import { gameError } from "@/lib/games/errors";
+import { isPlatformMediaCombinationValid, isReservedPlatformValue } from "@/lib/games/platforms";
+import { isWishPriceCurrencyPairValid, updateWishSchema } from "@/lib/games/schemas";
 import type { GameDatabase } from "@/lib/games/database";
 
 /**
@@ -24,6 +26,8 @@ export type ImportCandidateSnapshot = {
   externalId: string;
   title: string;
   originalTitle?: string | null;
+  /** 简介：搜索候选通常为空，导入前由 enrichImportSnapshot 补齐 */
+  description?: string | null;
   releaseDate?: Date | string | null;
   developer?: string | null;
   publisher?: string | null;
@@ -238,9 +242,14 @@ export function createGameImportService(db: GameDatabase): GameImportService {
   }
 
   async function importCandidate(body: ImportCandidateBody): Promise<ImportResult> {
-    const { destination, candidateSnapshot, ownershipInput, wishInput, duplicateDecision } = body;
+    const { destination, candidateSnapshot, ownershipInput, duplicateDecision } = body;
     const { source, externalId, title, coverUrl } = candidateSnapshot;
     const warnings: string[] = [];
+
+    // 在事务前复用统一愿望校验：非法平台 / 金额组合不得创建或修改任何数据。
+    // 使用 update 语义（无默认值）避免未提供的字段覆盖已有愿望。
+    const validatedWishInput =
+      destination === "wishlist" ? updateWishSchema.parse(body.wishInput ?? {}) : null;
 
     const result = await db.$transaction(async (tx) => {
       // 1. 定位或创建档案
@@ -270,6 +279,7 @@ export function createGameImportService(db: GameDatabase): GameImportService {
             title,
             sortTitle: title,
             originalTitle: candidateSnapshot.originalTitle ?? null,
+            description: candidateSnapshot.description ?? null,
             developer: candidateSnapshot.developer ?? null,
             publisher: candidateSnapshot.publisher ?? null,
             releaseDate: candidateSnapshot.releaseDate ? new Date(candidateSnapshot.releaseDate) : null,
@@ -284,6 +294,7 @@ export function createGameImportService(db: GameDatabase): GameImportService {
             title,
             sortTitle: game.sortTitle ?? title,
             originalTitle: candidateSnapshot.originalTitle ?? game.originalTitle ?? null,
+            description: candidateSnapshot.description ?? game.description ?? null,
             developer: candidateSnapshot.developer ?? game.developer ?? null,
             publisher: candidateSnapshot.publisher ?? game.publisher ?? null,
             releaseDate: candidateSnapshot.releaseDate ? new Date(candidateSnapshot.releaseDate) : game.releaseDate,
@@ -316,11 +327,23 @@ export function createGameImportService(db: GameDatabase): GameImportService {
         if (!ownershipInput?.platform) {
           throw gameError("INVALID_INPUT", "导入持有版本必须提供平台");
         }
+        if (isReservedPlatformValue(ownershipInput.platform)) {
+          throw gameError("INVALID_INPUT", "导入持有版本不能使用内部筛选标识作为平台");
+        }
+        const mediaFormat = ownershipInput.mediaFormat ?? "DIGITAL";
+        if (
+          !isPlatformMediaCombinationValid({
+            platform: ownershipInput.platform,
+            mediaFormat
+          })
+        ) {
+          throw gameError("INVALID_INPUT", "该载体与所选平台不兼容");
+        }
         const ownership = await tx.gameOwnership.create({
           data: {
             gameId: game.id,
             platform: ownershipInput.platform,
-            mediaFormat: ownershipInput.mediaFormat ?? "DIGITAL",
+            mediaFormat,
             acquisitionType: ownershipInput.acquisitionType ?? "FREE_CLAIM",
             paidAmountCny: ownershipInput.paidAmountCny ?? null,
             purchaseDate: ownershipInput.purchaseDate ? new Date(ownershipInput.purchaseDate) : null,
@@ -337,22 +360,47 @@ export function createGameImportService(db: GameDatabase): GameImportService {
           warnings.push("Steam 等外部数据源不提供实际支付金额，请稍后在持有版本中补全");
         }
       } else {
+        const wishFields = validatedWishInput ?? {};
+        // 在事务内读取已有愿望，按“未提供保留 / null 清空 / 提供新值”合并后校验最终组合。
+        const existingWish = await tx.gameWish.findUnique({ where: { gameId: game.id } });
+        const mergedTargetPrice =
+          wishFields.targetPrice !== undefined
+            ? wishFields.targetPrice
+            : existingWish?.targetPrice ?? null;
+        const mergedTargetCurrency =
+          wishFields.targetCurrency !== undefined
+            ? wishFields.targetCurrency
+            : existingWish?.targetCurrency ?? null;
+        if (!isWishPriceCurrencyPairValid(mergedTargetPrice, mergedTargetCurrency)) {
+          throw gameError("INVALID_INPUT", "目标价格与币种必须同时填写或同时清空");
+        }
+
         const wish = await tx.gameWish.upsert({
           where: { gameId: game.id },
           create: {
             gameId: game.id,
-            desiredPlatform: wishInput?.desiredPlatform ?? null,
-            priority: wishInput?.priority ?? "MEDIUM",
-            targetPrice: wishInput?.targetPrice ?? null,
-            targetCurrency: wishInput?.targetCurrency ?? null,
-            notes: wishInput?.notes ?? null
+            desiredPlatform: wishFields.desiredPlatform ?? null,
+            priority: wishFields.priority ?? "MEDIUM",
+            targetPrice: mergedTargetPrice,
+            targetCurrency: mergedTargetCurrency,
+            notes: wishFields.notes ?? null
           },
           update: {
-            desiredPlatform: wishInput?.desiredPlatform ?? undefined,
-            priority: wishInput?.priority ?? undefined,
-            targetPrice: wishInput?.targetPrice ?? undefined,
-            targetCurrency: wishInput?.targetCurrency ?? undefined,
-            notes: wishInput?.notes ?? undefined
+            ...(wishFields.desiredPlatform !== undefined
+              ? { desiredPlatform: wishFields.desiredPlatform }
+              : {}),
+            ...(wishFields.priority !== undefined
+              ? { priority: wishFields.priority }
+              : {}),
+            ...(wishFields.targetPrice !== undefined
+              ? { targetPrice: wishFields.targetPrice }
+              : {}),
+            ...(wishFields.targetCurrency !== undefined
+              ? { targetCurrency: wishFields.targetCurrency }
+              : {}),
+            ...(wishFields.notes !== undefined
+              ? { notes: wishFields.notes }
+              : {})
           }
         });
         wishId = wish.id;
@@ -382,7 +430,7 @@ export function createGameImportService(db: GameDatabase): GameImportService {
     const game = await db.game.findUniqueOrThrow({
       where: { id: result.game.id },
       include: {
-        ownerships: { where: { deletedAt: null }, include: { addOns: true } },
+        ownerships: { where: { deletedAt: null }, include: { addOns: { include: { refunds: { where: { deletedAt: null } } } } } },
         wish: true,
         externalLinks: true
       }

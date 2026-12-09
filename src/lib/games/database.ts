@@ -7,5 +7,5 @@ import type { PrismaClient } from "@prisma/client";
  */
 export type GameDatabase = Pick<
   PrismaClient,
-  "game" | "gameOwnership" | "gameWish" | "gameAddOn" | "gameExternalLink" | "$transaction"
+  "game" | "gameOwnership" | "gameWish" | "gameAddOn" | "gameAddOnRefund" | "gameExternalLink" | "$transaction"
 >;

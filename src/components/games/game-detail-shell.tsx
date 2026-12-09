@@ -1,16 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
+import { GameCover } from "@/components/games/game-cover";
 import { GameDetailActions } from "@/components/games/game-detail-actions";
 import { GameOwnershipCard } from "@/components/games/game-ownership-card";
 import { GameAddOnDrawer } from "@/components/games/game-add-on-drawer";
-import { currency, dateText, gameAddOnTypeLabel, gamePlayStatusLabel } from "@/lib/format";
-import { proxiedCoverUrl } from "@/lib/cover-proxy";
+import { GameAddOnRefundDrawer } from "@/components/games/game-add-on-refund-drawer";
+import { GameAddOnList } from "@/components/games/game-add-on-list";
+import { GameNlibScrapeDrawer } from "@/components/games/game-nlib-scrape-drawer";
+import { currency, dateText, gamePlayStatusLabel } from "@/lib/format";
+import { GamePlatformBadge } from "@/components/games/game-platform-badge";
+import { samePlatform } from "@/lib/games/platforms";
 import { compactExternalId, gameSourceLabel, trustedExternalUrl } from "@/lib/game-source";
-import type { GameAddOnDTO, GameDTO, GameOwnershipDTO } from "@/lib/games/types";
+import type { GameAddOnDTO, GameDTO } from "@/lib/games/types";
 
 function playStatusClass(status: string) {
   switch (status) {
@@ -25,84 +30,25 @@ function playStatusClass(status: string) {
   }
 }
 
-function AddOnList({
-  game,
-  ownership,
-  onAdd,
-  onEdit,
-  onToast
-}: {
-  game: GameDTO;
-  ownership: GameOwnershipDTO;
-  onAdd: () => void;
-  onEdit: (addOn: GameAddOnDTO) => void;
-  onToast: (message: string) => void;
-}) {
-  const router = useRouter();
-  const activeAddOns = ownership.addOns.filter((a) => !a.deletedAt);
-
-  async function softDeleteAddOn(addOnId: string) {
-    const res = await fetch(`/api/games/${game.id}/ownerships/${ownership.id}/addons/${addOnId}`, {
-      method: "DELETE"
-    });
-    if (!res.ok) {
-      onToast("删除失败，请稍后再试。");
-      return;
-    }
-    onToast("追加消费已移除");
-    router.refresh();
-  }
-
-  return (
-    <div className="game-addon-group">
-      <div className="game-addon-group-head">
-        <span className="eyebrow">追加消费（{activeAddOns.length}）</span>
-        <button className="btn small" type="button" onClick={onAdd}>
-          <Icon name="add-line" size="tag" />记录追加消费
-        </button>
-      </div>
-      {activeAddOns.length === 0 ? (
-        <div className="muted game-addon-group-empty">暂无 DLC / 季票 / 扩展包 / 内购记录</div>
-      ) : (
-        <div className="game-addon-group-list">
-          {activeAddOns.map((addOn) => (
-            <div className="game-addon-row" key={addOn.id}>
-              <div className="game-addon-row-main">
-                <strong>{addOn.name}</strong>
-                <div className="game-addon-row-meta">
-                  {addOn.type && <span className="pill">{gameAddOnTypeLabel[addOn.type] ?? addOn.type}</span>}
-                  {addOn.purchaseDate && <span>{dateText(addOn.purchaseDate)}</span>}
-                  {addOn.purchaseChannel && <span>{addOn.purchaseChannel}</span>}
-                  {addOn.originalAmount != null && <span>原币 {addOn.originalAmount} {addOn.originalCurrency ?? ""}</span>}
-                  <span className={`pill ${addOn.includeInCost ? "green" : "gray"}`}>
-                    {addOn.includeInCost ? "计入成本" : "不计入"}
-                  </span>
-                </div>
-              </div>
-              <div className="game-addon-row-side">
-                <strong>{currency(addOn.paidAmountCny)}</strong>
-                <button className="btn small" type="button" onClick={() => onEdit(addOn)} aria-label={`编辑追加消费：${addOn.name}`}>
-                  <Icon name="edit-line" size="tag" />
-                </button>
-                <button className="btn small" type="button" onClick={() => softDeleteAddOn(addOn.id)} aria-label="删除追加消费">
-                  <Icon name="delete-bin-line" size="tag" />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function GameDetailShell({ game }: { game: GameDTO }) {
+export function GameDetailShell({ game, backHref = "/games" }: { game: GameDTO; backHref?: string }) {
   const router = useRouter();
   const [toast, setToast] = useState("");
-  const [addOnTarget, setAddOnTarget] = useState<{ ownershipId: string; addOn?: GameAddOnDTO } | null>(null);
+  const [nlibOpen, setNlibOpen] = useState(false);
+  const [addOnTarget, setAddOnTarget] = useState<{ ownershipId: string; addOn?: GameAddOnDTO; parentAddOnId?: string } | null>(null);
+  const [refundTarget, setRefundTarget] = useState<{ ownershipId: string; addOnId: string } | null>(null);
+  const refundAddOn = refundTarget ? game.ownerships.find((item) => item.id === refundTarget.ownershipId)?.addOns.find((item) => item.id === refundTarget.addOnId && !item.deletedAt) : null;
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      const midnight = new Date(); midnight.setHours(24, 0, 0, 0);
+      timer = setTimeout(() => { router.refresh(); schedule(); }, midnight.getTime() - Date.now() + 1000);
+    };
+    const refreshVisible = () => { if (document.visibilityState === "visible") router.refresh(); };
+    schedule(); document.addEventListener("visibilitychange", refreshVisible);
+    return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", refreshVisible); };
+  }, [router]);
   const [syncingMetadata, setSyncingMetadata] = useState(false);
   const [metadataSyncError, setMetadataSyncError] = useState("");
-  const cover = proxiedCoverUrl(game.coverImage);
 
   function showToast(message: string) {
     setToast(message);
@@ -111,6 +57,10 @@ export function GameDetailShell({ game }: { game: GameDTO }) {
 
   const summary = game.summary;
   const syncableLink = game.externalLinks.find((link) => link.externalId && link.source.toLowerCase() !== "manual");
+  const supportsSwitchScrape = [
+    ...game.ownerships.map((ownership) => ownership.platform),
+    game.wish?.desiredPlatform ?? ""
+  ].some((platform) => samePlatform(platform, "Switch") || samePlatform(platform, "Switch 2"));
 
   async function syncMetadata() {
     if (!syncableLink || syncingMetadata) return;
@@ -139,21 +89,19 @@ export function GameDetailShell({ game }: { game: GameDTO }) {
     <section className="asset-detail-page game-detail-page">
       <div className="asset-hero card refined-detail-hero game-hero">
         <div className="refined-detail-toolbar game-hero-toolbar">
-          <Link className="asset-back-link" href="/games">
+          <Link className="asset-back-link" href={backHref}>
             <Icon name="arrow-left" size="card" />返回游戏库
           </Link>
           <GameDetailActions game={game} onToast={showToast} />
         </div>
         <div className="asset-hero-main game-hero-main">
-          <div className="asset-cover-large game-hero-cover">
-            {cover ? (
-              <img src={cover} alt={game.title} />
-            ) : (
-              <div className="game-hero-cover-fallback">
-                <Icon name="gamepad" size={56} />
-              </div>
-            )}
-          </div>
+          <GameCover
+            src={game.coverImage}
+            title={game.title}
+            size="detail"
+            className="game-hero-cover"
+            eager
+          />
           <div className="asset-hero-copy game-hero-copy">
             <div className="refined-detail-kicker game-hero-kicker">
               <div className="asset-hero-badges">
@@ -161,7 +109,7 @@ export function GameDetailShell({ game }: { game: GameDTO }) {
                   {gamePlayStatusLabel[game.playStatus] ?? game.playStatus}
                 </span>
                 {summary.platforms.map((platform) => (
-                  <span className="pill" key={platform}>{platform}</span>
+                  <GamePlatformBadge key={platform} platform={platform} />
                 ))}
                 {game.rating != null && <span className="pill">{game.rating.toFixed(1)} / 10</span>}
               </div>
@@ -193,7 +141,7 @@ export function GameDetailShell({ game }: { game: GameDTO }) {
         <div className="card metric-card refined-metric-card">
           <div className="refined-metric-label"><span><Icon name="refund-line" size="tag" /></span><div className="metric-label">累计回收</div></div>
           <div className="metric-value">{currency(summary.recovered)}</div>
-          <p>已卖出版本回收合计</p>
+          <p>卖出回收与追加内容退款合计</p>
         </div>
         <div className="card metric-card refined-metric-card">
           <div className="refined-metric-label"><span><Icon name="line-chart-line" size="tag" /></span><div className="metric-label">历史真实成本</div></div>
@@ -224,10 +172,11 @@ export function GameDetailShell({ game }: { game: GameDTO }) {
             {game.ownerships.map((ownership) => (
               <div key={ownership.id} className="game-ownership-block">
                 <GameOwnershipCard game={game} ownership={ownership} onToast={showToast} />
-                <AddOnList
-                  game={game}
+                <GameAddOnList
+                  gameId={game.id}
                   ownership={ownership}
-                  onAdd={() => setAddOnTarget({ ownershipId: ownership.id })}
+                  onAdd={(parentAddOnId) => setAddOnTarget({ ownershipId: ownership.id, parentAddOnId })}
+                  onRefund={(addOn) => setRefundTarget({ ownershipId: ownership.id, addOnId: addOn.id })}
                   onEdit={(addOn) => setAddOnTarget({ ownershipId: ownership.id, addOn })}
                   onToast={showToast}
                 />
@@ -244,14 +193,26 @@ export function GameDetailShell({ game }: { game: GameDTO }) {
             <h2>外部数据</h2>
             <p className="game-external-data-hint">同步会更新简介、封面、开发商、发行商、发售日期、类型和来源链接，不会覆盖评分、游玩状态、备注或持有消费。</p>
           </div>
-          <button className="btn btn-compact secondary" type="button" disabled={!syncableLink || syncingMetadata} onClick={syncMetadata} title={syncableLink ? `从 ${gameSourceLabel(syncableLink.source)} 同步` : "没有可同步的外部数据"}>
-            <Icon name="refresh-line" size="card" />
-            {syncingMetadata ? "同步中…" : "同步元数据"}
-          </button>
+          <div className="button-row">
+            {supportsSwitchScrape && (
+              <button className="btn btn-compact secondary" type="button" onClick={() => setNlibOpen(true)} title="按 16 位 Title ID 补全 Nintendo Switch 资料">
+                <Icon name="gamepad" size="card" />
+                Switch 刮削
+              </button>
+            )}
+            <button className="btn btn-compact secondary" type="button" disabled={!syncableLink || syncingMetadata} onClick={syncMetadata} title={syncableLink ? `从 ${gameSourceLabel(syncableLink.source)} 同步` : "没有可同步的外部数据"}>
+              <Icon name="refresh-line" size="card" />
+              {syncingMetadata ? "同步中…" : "同步元数据"}
+            </button>
+          </div>
         </div>
         {metadataSyncError && <p className="form-error" role="alert">{metadataSyncError}</p>}
         {game.externalLinks.length === 0 ? (
-          <div className="muted">暂无外部数据来源；可以通过导入或编辑档案后再补充。</div>
+          <div className="muted">
+            {supportsSwitchScrape
+              ? "暂无外部数据来源；可以点击上方「Switch 刮削」，按 Title ID 补全资料。"
+              : "暂无外部数据来源；可以通过导入或编辑档案后再补充。"}
+          </div>
         ) : (
           <div className="asset-info-grid game-external-link-grid">
             {game.externalLinks.map((link) => (
@@ -286,11 +247,20 @@ export function GameDetailShell({ game }: { game: GameDTO }) {
 
       {addOnTarget && (
         <GameAddOnDrawer
-          gameId={game.id}
+          game={game}
           ownershipId={addOnTarget.ownershipId}
           addOn={addOnTarget.addOn}
+          initialParentId={addOnTarget.parentAddOnId}
           onClose={() => setAddOnTarget(null)}
           onToast={showToast}
+        />
+      )}
+      {refundTarget && refundAddOn && <GameAddOnRefundDrawer gameId={game.id} ownershipId={refundTarget.ownershipId} addOn={refundAddOn} onClose={() => setRefundTarget(null)} onToast={showToast} />}
+      {nlibOpen && (
+        <GameNlibScrapeDrawer
+          game={game}
+          onClose={() => setNlibOpen(false)}
+          onSaved={(message) => { showToast(message); router.refresh(); }}
         />
       )}
       {toast && <div className="game-library-toast" role="status">{toast}</div>}

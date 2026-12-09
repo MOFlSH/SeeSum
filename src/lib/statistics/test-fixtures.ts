@@ -363,6 +363,7 @@ export type GameAddOnStatisticRow = {
   purchaseDate: Date | null;
   includeInCost: boolean;
   deletedAt: Date | null;
+  refunds?: Array<{ amountCny: number; refundedAt: Date; deletedAt?: Date | null }>;
 };
 
 export type GameWishStatisticRow = {

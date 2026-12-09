@@ -10,6 +10,7 @@ export type GameMetadataSource =
   | "steam"
   | "rawg"
   | "igdb"
+  | "nlib"
   | "manual";
 
 export type GameSearchParams = {
@@ -18,6 +19,14 @@ export type GameSearchParams = {
   region?: string;
   limit?: number;
   signal?: AbortSignal;
+};
+
+/** 候选图片类型：竖版封面、横版背景、游戏截图 */
+export type GameImageKind = "cover" | "backdrop" | "screenshot";
+
+export type GameImageCandidate = {
+  url: string;
+  kind: GameImageKind;
 };
 
 /**
@@ -40,6 +49,8 @@ export type NormalizedGameCandidate = {
   publishers: string[];
   coverUrl?: string | null;
   heroUrl?: string | null;
+  /** 可供刮削选图的候选图片，首项通常与 coverUrl 相同 */
+  images?: GameImageCandidate[];
   storeUrl?: string | null;
   description?: string | null;
   /** 评分：用于排序候选，由 normalize/score 阶段计算 */

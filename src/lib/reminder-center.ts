@@ -1,6 +1,9 @@
 import { hasRenewalPlan, nextSubscriptionPayment, type ForecastBill } from "@/lib/subscription-state";
 import { reminderTypeLabel } from "@/lib/format";
 
+import { signedDaysBetween } from "@/lib/date";
+import type { GameAddOnExpiryFact } from "@/lib/games/add-on-expiry";
+
 const DAY = 86400000;
 const UPCOMING_WINDOW_DAYS = 30;
 
@@ -81,11 +84,13 @@ function statusText(days: number) {
 export function buildReminderCenterItems({
   today = new Date(),
   assets,
-  reminders
+  reminders,
+  gameAddOns = []
 }: {
   today?: Date;
   assets: ReminderSourceAsset[];
   reminders: ReminderRecord[];
+  gameAddOns?: GameAddOnExpiryFact[];
 }): ReminderCenterItem[] {
   const todayStart = startOfDay(today);
   const systemItems = assets.flatMap((asset): ReminderCenterItem[] => {
@@ -148,7 +153,16 @@ export function buildReminderCenterItems({
       };
     });
 
-  return [...systemItems, ...manualItems].sort((a, b) => {
+  const gameItems: ReminderCenterItem[] = gameAddOns.flatMap((item) => {
+    const days = signedDaysBetween(todayStart, item.expiresAt);
+    if (days == null || days > UPCOMING_WINDOW_DAYS || days < -7) return [];
+    return [{ id: `system-game-expiry-${item.id}`, dismissKey: `system-game-expiry:${item.id}:${item.expiresAt.toISOString()}`,
+      title: `${item.name}${days < 0 ? " 权益已到期" : " 权益到期"}`, assetName: item.gameTitle, typeLabel: "游戏权益到期",
+      date: startOfDay(item.expiresAt), statusLabel: days < 0 ? `已到期 ${Math.abs(days)} 天` : statusText(days),
+      href: `/games/${item.gameId}#game-addon-${item.id}`, daysRemaining: days, urgency: urgencyFromDays(days), source: "system" }];
+  });
+
+  return [...systemItems, ...manualItems, ...gameItems].sort((a, b) => {
     const priority = (item: ReminderCenterItem) => item.urgency === "overdue" ? 0 : item.urgency === "today" ? 1 : 2;
     const priorityDiff = priority(a) - priority(b);
     if (priorityDiff !== 0) return priorityDiff;

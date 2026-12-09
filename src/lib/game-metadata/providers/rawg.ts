@@ -44,6 +44,16 @@ type RawgDetailResponse = RawgGame & {
   background_image_additional?: string;
 };
 
+function buildImageCandidates(game: RawgGame, additional?: string | null): NormalizedGameCandidate["images"] {
+  const images: NonNullable<NormalizedGameCandidate["images"]> = [];
+  if (game.background_image) images.push({ url: game.background_image, kind: "backdrop" });
+  if (additional && additional !== game.background_image) images.push({ url: additional, kind: "backdrop" });
+  for (const shot of game.short_screenshots ?? []) {
+    if (shot.image) images.push({ url: shot.image, kind: "screenshot" });
+  }
+  return images.length > 0 ? images : undefined;
+}
+
 function mapRawgGameToCandidate(game: RawgGame): NormalizedGameCandidate {
   return {
     source: "rawg",
@@ -56,6 +66,7 @@ function mapRawgGameToCandidate(game: RawgGame): NormalizedGameCandidate {
     publishers: [],
     coverUrl: game.background_image ?? null,
     heroUrl: game.background_image ?? null,
+    images: buildImageCandidates(game),
     storeUrl: null,
     description: null,
     score: 0,
@@ -131,6 +142,7 @@ export const rawgProvider: GameMetadataProvider = {
         description: d.description_raw ?? d.description ?? null,
         storeUrl: d.website ?? null,
         heroUrl: d.background_image_additional ?? d.background_image ?? null,
+        images: buildImageCandidates(d, d.background_image_additional),
         raw: {
           id: d.id,
           name: d.name,

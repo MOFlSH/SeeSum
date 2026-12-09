@@ -1,4 +1,4 @@
-export type TimelineEventType = "purchase" | "sold" | "retired" | "lost" | "gameAcquired" | "gameAddOnPurchased" | "gameRecovered";
+export type TimelineEventType = "purchase" | "sold" | "retired" | "lost" | "gameAcquired" | "gameAddOnPurchased" | "gameRecovered" | "gameAddOnRefunded";
 export type TimelineSort = "desc" | "asc";
 
 export type TimelineAssetInput = {
@@ -32,6 +32,7 @@ export type GameTimelineOwnershipInput = {
 export type GameTimelineAddOnInput = {
   id: string;
   name: string;
+  refunds?: Array<{ id: string; amountCny: number; refundedAt: Date | string }>;
   paidAmountCny: number;
   purchaseDate?: Date | string | null;
 };
@@ -61,6 +62,8 @@ export type GameTimelineEvent = {
   id: string;
   type: TimelineEventType;
   label: string;
+  /** 追加消费/退款事件对应的内容名称，用于时间线次级说明。 */
+  detail?: string | null;
   date: Date | null;
   dateKey: string | null;
   amount: number;
@@ -245,12 +248,17 @@ export function buildGameTimelineEvents(games: GameTimelineInput[]) {
     }
 
     for (const addOn of game.addOns) {
+      for (const refund of addOn.refunds ?? []) {
+        const refundDateKey = toDateKey(refund.refundedAt);
+        if (refundDateKey) events.push({ id: `${refund.id}:gameAddOnRefunded`, type: "gameAddOnRefunded", label: `追加内容退款：${addOn.name}`, detail: addOn.name, date: dateFromKey(refundDateKey), dateKey: refundDateKey, amount: refund.amountCny, platform: null, game, source: "game" });
+      }
       const dateKey = toDateKey(addOn.purchaseDate);
       if (dateKey) {
         events.push({
           id: `${addOn.id}:gameAddOnPurchased`,
           type: "gameAddOnPurchased",
           label: `追加消费：${addOn.name}`,
+          detail: addOn.name,
           date: dateFromKey(dateKey),
           dateKey: dateKey,
           amount: addOn.paidAmountCny,
@@ -294,14 +302,15 @@ export function groupUnifiedTimelineEventList(
 
 export function timelineEventTypeLabel(type: TimelineEventType | "all") {
   const labels: Record<TimelineEventType | "all", string> = {
-    all: "全部",
-    purchase: "购买",
+    all: "全部事件",
+    purchase: "购入",
     sold: "卖出",
     retired: "退役",
     lost: "丢失",
     gameAcquired: "购入版本",
     gameAddOnPurchased: "追加消费",
-    gameRecovered: "卖出回收"
+    gameRecovered: "卖出回收",
+    gameAddOnRefunded: "追加内容退款"
   };
   return labels[type];
 }

@@ -5,6 +5,7 @@ import { FormEvent, useState } from "react";
 import { DatePicker, isoDate } from "@/components/date-picker";
 import { CustomSelect } from "@/components/custom-select";
 import { Icon } from "@/components/icon";
+import { useDialogFocus } from "@/components/use-dialog-focus";
 import { gamePlayStatusLabel } from "@/lib/format";
 import type { GameDTO } from "@/lib/games/types";
 
@@ -27,6 +28,12 @@ export function GameCatalogDrawer({
   const [rating, setRating] = useState(game?.rating != null ? String(game.rating) : "");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+
+  function closeDrawer() {
+    if (!saving) onClose();
+  }
+
+  const dialogRef = useDialogFocus<HTMLElement>({ onClose: closeDrawer });
 
   const title = isEdit ? "编辑游戏档案" : "新增游戏";
   const endpoint = isEdit ? `/api/games/${game?.id}` : "/api/games";
@@ -79,17 +86,17 @@ export function GameCatalogDrawer({
 
   return <ViewportPortal>
     <div className="record-drawer-backdrop">
-      <aside className="record-drawer-panel game-record-drawer-panel" role="dialog" aria-modal="true" aria-label={title}>
+      <aside ref={dialogRef} className="record-drawer-panel game-record-drawer-panel" role="dialog" aria-modal="true" aria-label={title}>
         <header className="record-drawer-head">
           <div>
             <h2>{title}</h2>
             <p>游戏档案只保存作品元数据；持有版本在单独的抽屉中记录。</p>
           </div>
-          <button className="record-icon-btn" type="button" aria-label="关闭" onClick={onClose}>
+          <button className="record-icon-btn" type="button" aria-label="关闭" disabled={saving} onClick={closeDrawer}>
             <Icon name="close" size="card" />
           </button>
         </header>
-        <form className="asset-drawer-form" id="game-catalog-form" onSubmit={submit} style={{ flex: 1, overflowY: "auto", minHeight: 0, padding: "20px 24px" }}>
+        <form className="asset-drawer-form" id="game-catalog-form" onSubmit={submit}>
           <div className="form-section">
             <h3 className="section-title">
               <Icon name="file-list-3" size="card" />
@@ -158,7 +165,7 @@ export function GameCatalogDrawer({
           {errors.submit && <p className="form-error">{errors.submit}</p>}
         </form>
         <footer className="record-drawer-footer">
-          <button className="btn secondary" type="button" onClick={onClose}>取消</button>
+          <button className="btn secondary" type="button" disabled={saving} onClick={closeDrawer}>取消</button>
           <button className="btn primary" type="submit" form="game-catalog-form" disabled={saving}>
             {saving ? "保存中…" : isEdit ? "保存修改" : "创建游戏"}
           </button>

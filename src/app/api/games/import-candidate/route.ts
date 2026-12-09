@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { createGameImportService, type DuplicateDecision } from "@/lib/games/import-service";
+import { enrichImportSnapshot } from "@/lib/games/import-enrichment";
+import { GameMetadataService } from "@/lib/game-metadata/service";
 import { prisma } from "@/lib/prisma";
 import { toGameErrorResponse } from "@/lib/games/errors";
 
@@ -60,7 +62,14 @@ export async function POST(request: Request) {
       );
     }
 
-    const { klass, matches } = await importService.classify(candidateSnapshot);
+    // 搜索候选只有年份和标题，写入前用 provider 详情补齐简介、精确发售日等字段。
+    // 详情抓取失败时按原快照继续导入，不阻断写入。
+    const enrichedSnapshot = await enrichImportSnapshot(
+      candidateSnapshot,
+      (source, externalId) => GameMetadataService.getDetails(source, externalId)
+    );
+
+    const { klass, matches } = await importService.classify(enrichedSnapshot);
     if (klass === "EXACT_OWNERSHIP_EXISTS") {
       return NextResponse.json(
         { error: "该游戏在同一平台已存在持有版本", code: "EXACT_OWNERSHIP_EXISTS", duplicate: true },
@@ -81,7 +90,7 @@ export async function POST(request: Request) {
 
     const result = await importService.importCandidate({
       destination,
-      candidateSnapshot,
+      candidateSnapshot: enrichedSnapshot,
       ownershipInput,
       wishInput,
       duplicateDecision

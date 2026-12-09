@@ -2,11 +2,14 @@ import Link from "next/link";
 import { PaginationLinks } from "@/components/pagination-links";
 import { getTimelinePage, getTimelineOptions, parseTimelineFilters } from "@/lib/timeline-service";
 import { AssetCover } from "@/components/asset-cover";
+import { GameCover } from "@/components/games/game-cover";
+import { GamePlatformBadge } from "@/components/games/game-platform-badge";
 import { Icon } from "@/components/icon";
 import { TimelineFilterToolbar } from "@/components/timeline-filter-toolbar";
 import { currency, dailyCost, dateText, daysBetween, gamePlayStatusLabel, statusLabel } from "@/lib/format";
 import {
   timelineAmountMetric,
+  timelineEventTypeLabel,
   timelineUsageEndDate,
   type TimelineEventType,
   type GameTimelineEvent,
@@ -14,13 +17,21 @@ import {
 } from "@/lib/timeline";
 
 const eventClassName: Record<TimelineEventType, string> = {
-  purchase: "purchase",
-  sold: "sold",
-  retired: "retired",
-  lost: "lost",
-  gameAcquired: "gameAcquired",
-  gameAddOnPurchased: "gameAddOnPurchased",
-  gameRecovered: "gameRecovered"
+  purchase: "event-purchase",
+  sold: "event-sold",
+  retired: "event-retired",
+  lost: "event-lost",
+  gameAcquired: "event-acquired",
+  gameAddOnPurchased: "event-addon",
+  gameRecovered: "event-recovered",
+  gameAddOnRefunded: "event-refund"
+};
+
+const gameAmountLabel: Partial<Record<TimelineEventType, string>> = {
+  gameAcquired: "购入金额",
+  gameAddOnPurchased: "追加金额",
+  gameRecovered: "回收金额",
+  gameAddOnRefunded: "退款金额"
 };
 
 function timelineDateLabel(dateKey: string | null) {
@@ -47,8 +58,9 @@ export default async function TimelinePage({
       <div className="page-head timeline-head">
         <div>
           <h1>资产时间线</h1>
-          <p>按时间回顾资产与游戏的购入、卖出、退役与通关记录。</p>
+          <p>按时间回顾资产与游戏的购入、卖出、退役与游戏消费记录。</p>
         </div>
+        {result.total > 0 && <span className="timeline-head-count">共 {result.total} 条记录</span>}
       </div>
 
       <TimelineFilterToolbar
@@ -84,7 +96,10 @@ export default async function TimelinePage({
             <div className="timeline-group" key={group.dateKey ?? "undated"}>
               <div className="timeline-node" aria-hidden="true"><span /></div>
               <div className="timeline-group-content">
-                <h2>{timelineDateLabel(group.dateKey)}</h2>
+                <div className="timeline-group-head">
+                  <h2>{timelineDateLabel(group.dateKey)}</h2>
+                  <span className="timeline-group-count">{group.events.length} 条记录</span>
+                </div>
                 <div className="timeline-events">
                   {group.events.map((event) => {
                     if (event.source === "game") {
@@ -92,27 +107,22 @@ export default async function TimelinePage({
                       const game = gameEvent.game;
                       return (
                         <Link className={`timeline-event-card ${eventClassName[gameEvent.type]}`} href={`/games/${game.id}`} key={gameEvent.id}>
-                          <div className={`game-card-cover timeline-game-cover`}>
-                            {game.coverImage ? (
-                              <img src={game.coverImage} alt={game.title} loading="lazy" decoding="async" />
-                            ) : (
-                              <div className="game-card-cover-fallback">
-                                <Icon name="gamepad" size={24} />
-                              </div>
-                            )}
-                          </div>
+                          <GameCover src={game.coverImage} title={game.title} size="thumb" />
                           <div className="timeline-event-main">
                             <div className="timeline-event-title">
-                              <span className={`timeline-event-pill ${eventClassName[gameEvent.type]}`}>{gameEvent.label}</span>
+                              <span className="timeline-event-pill">{timelineEventTypeLabel(gameEvent.type)}</span>
                               <strong>{game.title}</strong>
                             </div>
                             <div className="timeline-event-meta">
-                              {gameEvent.platform && <span className="timeline-game-platform">{gameEvent.platform}</span>}
-                              <span>{gamePlayStatusLabel[game.playStatus] ?? game.playStatus}</span>
+                              {gameEvent.platform && <GamePlatformBadge platform={gameEvent.platform} variant="text" />}
+                              <span className="timeline-meta-pill">{gamePlayStatusLabel[game.playStatus] ?? game.playStatus}</span>
+                              {gameEvent.detail && (
+                                <span className="timeline-meta-pill timeline-event-detail">{gameEvent.detail}</span>
+                              )}
                             </div>
                           </div>
                           <div className="timeline-event-stats">
-                            <span><em>金额</em><strong>{currency(gameEvent.amount)}</strong></span>
+                            <span><em>{gameAmountLabel[gameEvent.type] ?? "金额"}</em><strong>{currency(gameEvent.amount)}</strong></span>
                           </div>
                         </Link>
                       );
@@ -127,14 +137,14 @@ export default async function TimelinePage({
                         <AssetCover src={asset.coverImage} name={asset.name} categoryName={asset.category?.name} size="thumb" />
                         <div className="timeline-event-main">
                           <div className="timeline-event-title">
-                            <span className={`timeline-event-pill ${eventClassName[event.type]}`}>{event.label}</span>
+                            <span className="timeline-event-pill">{event.label}</span>
                             <strong>{asset.name}</strong>
                           </div>
                           <div className="timeline-event-meta">
-                            <span>{asset.category?.name ?? "未分类"}</span>
-                            <span>{statusLabel[asset.status] ?? asset.status}</span>
-                            {asset.purchaseChannel && <span>{asset.purchaseChannel}</span>}
-                            {asset.location?.name && <span>{asset.location.name}</span>}
+                            <span className="timeline-meta-pill">{asset.category?.name ?? "未分类"}</span>
+                            <span className="timeline-meta-pill">{statusLabel[asset.status] ?? asset.status}</span>
+                            {asset.purchaseChannel && <span className="timeline-meta-pill">{asset.purchaseChannel}</span>}
+                            {asset.location?.name && <span className="timeline-meta-pill">{asset.location.name}</span>}
                           </div>
                           {(event.type === "retired" || event.type === "lost") && asset.notes && (
                             <p className="timeline-event-note">{asset.notes}</p>

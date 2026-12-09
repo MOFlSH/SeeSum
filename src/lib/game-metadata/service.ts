@@ -20,6 +20,7 @@ import { indienovaProvider } from "./providers/indienova";
 import { steamProvider } from "./providers/steam";
 import { rawgProvider } from "./providers/rawg";
 import { igdbProvider } from "./providers/igdb";
+import { nlibProvider } from "./providers/nlib";
 import { manualProvider } from "./providers/manual";
 import { mergeCandidates, rankCandidates, scoreCandidate } from "./normalize";
 import type {
@@ -36,6 +37,7 @@ const ALL_PROVIDERS: GameMetadataProvider[] = [
   steamProvider,
   rawgProvider,
   igdbProvider,
+  nlibProvider,
   manualProvider
 ];
 
@@ -56,6 +58,8 @@ function providerReason(provider: GameMetadataProvider, enabled: boolean): strin
       return "未配置 RAWG_API_KEY";
     case "igdb":
       return "未配置 IGDB_CLIENT_ID / IGDB_CLIENT_SECRET";
+    case "nlib":
+      return undefined; // 无鉴权，仅支持按 Switch Title ID 查询
     case "manual":
       return undefined;
     default:

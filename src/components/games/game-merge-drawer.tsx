@@ -95,7 +95,7 @@ export function GameMergeDrawer({
 
   return <ViewportPortal>
     <div className="record-drawer-backdrop">
-      <aside className="record-drawer-panel" role="dialog" aria-modal="true" aria-label="合并游戏档案">
+      <aside className="record-drawer-panel game-record-drawer-panel" role="dialog" aria-modal="true" aria-label="合并游戏档案">
         <header className="record-drawer-head">
           <div>
             <h2>合并游戏档案</h2>
@@ -105,7 +105,7 @@ export function GameMergeDrawer({
             <Icon name="close" size="card" />
           </button>
         </header>
-        <div className="asset-drawer-form" style={{ flex: 1, overflowY: "auto", minHeight: 0, padding: "20px 24px" }}>
+        <div className="asset-drawer-form">
           <div className="form-section">
             <h3 className="section-title">逐字段选择保留内容</h3>
             <div className="game-merge-fields">
@@ -152,7 +152,7 @@ export function GameMergeDrawer({
           {errors.submit && <p className="form-error">{errors.submit}</p>}
         </div>
         <footer className="record-drawer-footer">
-          <button className="btn" type="button" onClick={onClose}>取消</button>
+          <button className="btn secondary" type="button" onClick={onClose}>取消</button>
           <button className="btn primary" type="button" disabled={saving} onClick={submit}>
             {saving ? "合并中…" : "确认合并"}
           </button>

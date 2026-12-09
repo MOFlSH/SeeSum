@@ -232,3 +232,96 @@ test("gameError factory carries stable codes", () => {
   assert.equal(gameError("OWNERSHIP_STATE_CONFLICT").status, 409);
   assert.equal(gameError("OWNERSHIP_NOT_FOUND").status, 404);
 });
+
+test("create rejects incompatible platform and carrier combinations", async () => {
+  const gameId = await seedGame();
+  await assert.rejects(
+    service.create(gameId, {
+      platform: "Steam",
+      mediaFormat: "DISC",
+      acquisitionType: "FREE_CLAIM"
+    }),
+    /不兼容/
+  );
+  await assert.rejects(
+    service.create(gameId, {
+      platform: "PS5",
+      mediaFormat: "CARTRIDGE",
+      acquisitionType: "FREE_CLAIM"
+    }),
+    /不兼容/
+  );
+  assert.equal(await prisma.gameOwnership.count({ where: { gameId } }), 0);
+});
+
+test("update preserves an unchanged historical platform + carrier combination", async () => {
+  const gameId = await seedGame();
+  const ownershipId = await seedOwnership(gameId, { platform: "Steam", mediaFormat: "DISC" });
+
+  const updated = await service.update(gameId, ownershipId, {
+    editionName: "历史标准版",
+    store: "旧商店"
+  });
+  assert.equal(updated.platform, "Steam");
+  assert.equal(updated.mediaFormat, "DISC", "未改变平台与载体时保留历史组合");
+  assert.equal(updated.editionName, "历史标准版");
+});
+
+test("update rejects a changed combination that violates platform rules", async () => {
+  const gameId = await seedGame();
+  const ownershipId = await seedOwnership(gameId, { platform: "Steam", mediaFormat: "DISC" });
+
+  await expectGameError(
+    service.update(gameId, ownershipId, { mediaFormat: "CARTRIDGE" }),
+    "INVALID_INPUT"
+  );
+  await expectGameError(
+    service.update(gameId, ownershipId, { platform: "Switch" }),
+    "INVALID_INPUT"
+  );
+
+  const updated = await service.update(gameId, ownershipId, { platform: "Switch", mediaFormat: "CARTRIDGE" });
+  assert.equal(updated.platform, "Switch");
+  assert.equal(updated.mediaFormat, "CARTRIDGE");
+});
+
+test("service rejects the internal collection sentinel as a platform", async () => {
+  const gameId = await seedGame();
+  await assert.rejects(
+    service.create(gameId, {
+      platform: "__other__",
+      mediaFormat: "DIGITAL",
+      acquisitionType: "FREE_CLAIM"
+    }),
+    /内部筛选标识/
+  );
+  assert.equal(await prisma.gameOwnership.count({ where: { gameId } }), 0);
+});
+
+test("editing other fields preserves exact historical raw platform values", async () => {
+  const gameId = await seedGame();
+  const cases = [
+    { platform: " steam ", mediaFormat: "DIGITAL" as const, payloadPlatform: "steam" },
+    { platform: "Nintendo Switch", mediaFormat: "CARTRIDGE" as const, payloadPlatform: "Nintendo Switch" },
+    { platform: " 某平台 ", mediaFormat: "DIGITAL" as const, payloadPlatform: "某平台" }
+  ];
+  for (const [index, item] of cases.entries()) {
+    const created = await prisma.gameOwnership.create({
+      data: {
+        gameId,
+        platform: item.platform,
+        mediaFormat: item.mediaFormat,
+        acquisitionType: "PURCHASED",
+        paidAmountCny: 10 + index
+      }
+    });
+    const updated = await service.update(gameId, created.id, {
+      platform: item.payloadPlatform,
+      mediaFormat: item.mediaFormat,
+      editionName: `历史版 ${index}`
+    });
+    assert.equal(updated.editionName, `历史版 ${index}`);
+    const row = await prisma.gameOwnership.findUniqueOrThrow({ where: { id: created.id } });
+    assert.equal(row.platform, item.platform, "只改其他字段时保留原始平台值");
+  }
+});

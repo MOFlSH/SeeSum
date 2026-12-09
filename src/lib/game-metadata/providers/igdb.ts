@@ -39,6 +39,7 @@ type IgdbGame = {
   url?: string;
   cover?: { id: number; image_id: string };
   artworks?: { id: number; image_id: string }[];
+  screenshots?: { id: number; image_id: string }[];
   genres?: { id: number; name: string }[];
   platforms?: { id: number; name: string }[];
   alternative_names?: { id: number; name: string }[];
@@ -104,6 +105,25 @@ function coverUrl(imageId?: string): string | null {
   return imageId ? `${IGDB_IMAGE_BASE}/${imageId}.jpg` : null;
 }
 
+/** 同一张 IGDB 图片可按用途取不同尺寸，刮削选图时给出更清晰的版本。 */
+function igdbImageUrl(imageId: string, size: "t_cover_big_2x" | "t_1080p" | "t_screenshot_big"): string {
+  return `https://images.igdb.com/igdb/image/upload/${size}/${imageId}.jpg`;
+}
+
+function buildImageCandidates(game: IgdbGame): NormalizedGameCandidate["images"] {
+  const images: NonNullable<NormalizedGameCandidate["images"]> = [];
+  if (game.cover?.image_id) {
+    images.push({ url: igdbImageUrl(game.cover.image_id, "t_cover_big_2x"), kind: "cover" });
+  }
+  for (const artwork of game.artworks ?? []) {
+    if (artwork.image_id) images.push({ url: igdbImageUrl(artwork.image_id, "t_1080p"), kind: "backdrop" });
+  }
+  for (const shot of game.screenshots ?? []) {
+    if (shot.image_id) images.push({ url: igdbImageUrl(shot.image_id, "t_screenshot_big"), kind: "screenshot" });
+  }
+  return images.length > 0 ? images : undefined;
+}
+
 function mapIgdbGameToCandidate(game: IgdbGame): NormalizedGameCandidate {
   let releaseDate: string | null = null;
   if (game.first_release_date) {
@@ -132,6 +152,7 @@ function mapIgdbGameToCandidate(game: IgdbGame): NormalizedGameCandidate {
     publishers,
     coverUrl: coverUrl(game.cover?.image_id),
     heroUrl: game.artworks?.[0]?.image_id ? coverUrl(game.artworks[0].image_id) : null,
+    images: buildImageCandidates(game),
     storeUrl: game.url ?? null,
     description: game.summary ?? null,
     score: 0,
@@ -195,7 +216,7 @@ export const igdbProvider: GameMetadataProvider = {
     const limit = Math.min(params.limit ?? 10, 15);
     const escapedQuery = query.replace(/"/g, '\\"');
     const fields =
-      "fields name,summary,first_release_date,url,cover.image_id,artworks.image_id,genres.name,platforms.name,alternative_names.name,involved_companies.developer,involved_companies.publisher,involved_companies.company.name;";
+      "fields name,summary,first_release_date,url,cover.image_id,artworks.image_id,screenshots.image_id,genres.name,platforms.name,alternative_names.name,involved_companies.developer,involved_companies.publisher,involved_companies.company.name;";
     const body = `${fields} search "${escapedQuery}"; limit ${limit};`;
 
     const data = await igdbRequest(body, params.signal);
@@ -208,7 +229,7 @@ export const igdbProvider: GameMetadataProvider = {
     if (!isIgdbAvailable(config)) return null;
 
     const fields =
-      "fields name,summary,first_release_date,url,cover.image_id,artworks.image_id,genres.name,platforms.name,alternative_names.name,involved_companies.developer,involved_companies.publisher,involved_companies.company.name;";
+      "fields name,summary,first_release_date,url,cover.image_id,artworks.image_id,screenshots.image_id,genres.name,platforms.name,alternative_names.name,involved_companies.developer,involved_companies.publisher,involved_companies.company.name;";
     const body = `${fields} where id = ${Number(externalId)};`;
 
     const data = await igdbRequest(body);

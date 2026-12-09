@@ -3,7 +3,7 @@ import { prisma } from "./prisma";
 import { buildAssetTimelineEvents, buildGameTimelineEvents, groupUnifiedTimelineEventList,
   toDateKey, type TimelineEventType, type TimelineSort, type UnifiedTimelineEvent } from "./timeline";
 
-const eventTypes = ["purchase", "sold", "retired", "lost", "gameAcquired", "gameAddOnPurchased", "gameRecovered"] as const;
+const eventTypes = ["purchase", "sold", "retired", "lost", "gameAcquired", "gameAddOnPurchased", "gameRecovered", "gameAddOnRefunded"] as const;
 const assetStatuses = ["ACTIVE", "SOLD", "RETIRED", "LOST"] as const;
 const gameStatuses = ["BACKLOG", "PLAYING", "FINISHED", "COMPLETED", "PAUSED", "DROPPED", "ARCHIVED"] as const;
 export type TimelineFilters = {
@@ -33,7 +33,7 @@ export function parseTimelineFilters(params: Record<string, string | string[] | 
   };
 }
 
-type EventRef = { id: string; rowId: string; gameId?: string; type: TimelineEventType; date: Date | null };
+type EventRef = { id: string; rowId: string; gameId?: string; addOnId?: string; type: TimelineEventType; date: Date | null };
 type EventStream = { count: () => Promise<number>; read: (take: number, skip: number) => Promise<EventRef[]> };
 
 /** 按日期从各事件来源限量读取索引，仅当前页加载实体和成本；不扫描完整关系数组。 */
@@ -105,6 +105,17 @@ export async function getTimelinePage(filters: TimelineFilters, db: PrismaClient
     });
   }
 
+  if (enabled("gameAddOnRefunded")) {
+    const where: Prisma.GameAddOnRefundWhereInput = { deletedAt: null, addOn: { deletedAt: null, ownership: ownershipWhere }, ...(hasRange ? { refundedAt: { ...(filters.start ? { gte: new Date(`${filters.start}T00:00:00`) } : {}), ...(range.lt ? { lt: range.lt as Date } : {}) } } : {}) };
+    streams.push({
+      count: () => db.gameAddOnRefund.count({ where }),
+      read: async (take, skip) => (await db.gameAddOnRefund.findMany({ where, take, skip,
+        select: { id: true, addOnId: true, refundedAt: true, addOn: { select: { ownership: { select: { gameId: true } } } } },
+        orderBy: [{ refundedAt: filters.sort }, { id: "asc" }]
+      })).map(row => ({ id: `${row.id}:gameAddOnRefunded`, rowId: row.id, addOnId: row.addOnId, gameId: row.addOn.ownership.gameId, type: "gameAddOnRefunded", date: row.refundedAt })),
+    });
+  }
+
   const counts = await Promise.all(streams.map(stream => stream.count()));
   const total = counts.reduce((sum, count) => sum + count, 0);
   const page = Math.min(filters.page, Math.max(1, Math.ceil(total / timelinePageSize)));
@@ -122,7 +133,8 @@ export async function getTimelinePage(filters: TimelineFilters, db: PrismaClient
   const assetIds = selected.filter(row => !row.gameId).map(row => row.rowId);
   const gameIds = selected.flatMap(row => row.gameId ? [row.gameId] : []);
   const ownershipIds = selected.filter(row => row.type === "gameAcquired" || row.type === "gameRecovered").map(row => row.rowId);
-  const addOnIds = selected.filter(row => row.type === "gameAddOnPurchased").map(row => row.rowId);
+  const refundIds = selected.filter(row => row.type === "gameAddOnRefunded").map(row => row.rowId);
+  const addOnIds = selected.flatMap(row => row.type === "gameAddOnPurchased" ? [row.rowId] : row.addOnId ? [row.addOnId] : []);
   const [assets, games, addOnCosts, maintenanceCosts] = await Promise.all([
     assetIds.length ? db.asset.findMany({ where: { ...assetWhere, id: { in: assetIds } }, select: {
       id: true, name: true, status: true, price: true, purchaseDate: true, purchaseChannel: true, coverImage: true,
@@ -133,7 +145,7 @@ export async function getTimelinePage(filters: TimelineFilters, db: PrismaClient
       id: true, title: true, playStatus: true, coverImage: true,
       ownerships: { where: { ...ownershipWhere, OR: [{ id: { in: ownershipIds } }, { addOns: { some: { id: { in: addOnIds } } } }] }, select: {
         id: true, platform: true, paidAmountCny: true, purchaseDate: true, soldAmountCny: true, soldDate: true, ownershipStatus: true,
-        addOns: { where: { deletedAt: null, id: { in: addOnIds } }, select: { id: true, name: true, paidAmountCny: true, purchaseDate: true } },
+        addOns: { where: { deletedAt: null, id: { in: addOnIds } }, select: { id: true, name: true, paidAmountCny: true, purchaseDate: true, refunds: { where: { id: { in: refundIds }, deletedAt: null }, select: { id: true, amountCny: true, refundedAt: true } } } },
       } },
     } }) : [],
     assetIds.length ? db.addOn.groupBy({ by: ["assetId"], where: { assetId: { in: assetIds }, includeInCost: true }, _sum: { amount: true } }) : [],

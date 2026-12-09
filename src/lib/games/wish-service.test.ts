@@ -190,3 +190,45 @@ test("acquire rejects a missing game", async () => {
   );
 });
 
+
+test("acquire rejects incompatible platform and carrier combinations", async () => {
+  const gameId = await seedGame();
+  await wishService.upsert(gameId, { priority: "HIGH", targetPrice: 200, targetCurrency: "CNY" });
+
+  await assert.rejects(
+    wishService.acquire(gameId, {
+      platform: "Steam",
+      mediaFormat: "DISC",
+      acquisitionType: "PURCHASED",
+      paidAmountCny: 100
+    }),
+    /不兼容/
+  );
+  assert.equal(await prisma.gameOwnership.count({ where: { gameId } }), 0);
+  assert.equal(await prisma.gameWish.count({ where: { gameId } }), 1, "失败时愿望保持原样");
+});
+
+test("wish upsert rejects the internal collection sentinel", async () => {
+  const gameId = await seedGame();
+  await assert.rejects(
+    wishService.upsert(gameId, { desiredPlatform: " __other__ ", priority: "MEDIUM" }),
+    /内部筛选标识/
+  );
+  assert.equal(await prisma.gameWish.count({ where: { gameId } }), 0);
+});
+
+test("wish upsert preserves historical raw desiredPlatform when only other fields change", async () => {
+  const gameId = await seedGame();
+  await prisma.gameWish.create({
+    data: { gameId, desiredPlatform: " steam ", priority: "HIGH" }
+  });
+  const updated = await wishService.upsert(gameId, {
+    desiredPlatform: "steam",
+    priority: "HIGH",
+    notes: "只改备注"
+  });
+  assert.equal(updated.notes, "只改备注");
+  assert.equal(updated.desiredPlatform, " steam ", "相同平台的大小写 / 空格写法不被改写");
+  const row = await prisma.gameWish.findUniqueOrThrow({ where: { gameId } });
+  assert.equal(row.desiredPlatform, " steam ");
+});

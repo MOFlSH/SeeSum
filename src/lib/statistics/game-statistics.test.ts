@@ -185,6 +185,15 @@ test("play status distribution counts catalogs, not versions", () => {
   assert.equal(distributionValue(stats, "play-status", "FINISHED").value, 2);
   assert.equal(distributionValue(stats, "play-status", "BACKLOG").value, 2);
   assert.equal(distributionValue(stats, "play-status", "COMPLETED").value, 1);
+  assert.equal(distributionValue(stats, "play-status", "FINISHED").label, "已通关");
+});
+
+test("media format distribution keeps enum names but exposes Chinese labels", () => {
+  const stats = build();
+  const digital = distributionValue(stats, "media-count", "DIGITAL");
+  assert.equal(digital.value, 5);
+  assert.equal(digital.label, "数字版");
+  assert.equal(distributionValue(stats, "media-count", "CARTRIDGE").label, "卡带");
 });
 
 test("rating band distribution only counts rated catalogs", () => {

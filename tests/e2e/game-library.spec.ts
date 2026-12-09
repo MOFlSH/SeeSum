@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator } from "@playwright/test";
 
 /**
  * 游戏库完整用户旅程 E2E（Task 14）
@@ -6,6 +6,13 @@ import { test, expect } from "@playwright/test";
  * 数据来源：data/seesum-e2e.db（固定 fixture，见 scripts/setup-statistics-e2e.cjs）。
  * 游戏 fixture 口径：累计投入 928（含 DLC 30）/ 当前持有投入 628 / 历史真实成本 728（回收 200）。
  */
+
+/** 通过新的分类 + 平台联动控件选择具体平台。 */
+async function chooseDrawerPlatform(dialog: Locator, platformName: string) {
+  const container = dialog.locator('input[name="platform"]').locator("..");
+  await container.locator("button.custom-select-trigger").click();
+  await dialog.getByRole("option", { name: platformName, exact: true }).click();
+}
 
 test.describe("游戏库用户旅程", () => {
   test("游戏库列表：双版本卡片与摘要", async ({ page }) => {
@@ -94,21 +101,24 @@ test.describe("游戏库用户旅程", () => {
     const suffix = Date.now().toString(36);
     const ownedTitle = `UI 手动持有 ${suffix}`;
     await page.goto("/games");
-    await page.getByRole("button", { name: "新增游戏" }).click();
+    await page.locator(".game-library-head-actions").getByRole("button", { name: "新增游戏" }).click();
     const ownedDrawer = page.getByRole("dialog", { name: "新增游戏" });
     await ownedDrawer.locator('input[name="title"]').fill(ownedTitle);
     await ownedDrawer.getByRole("button", { name: "下一步" }).click();
+    await expect(ownedDrawer.locator(".game-platform-picker")).toBeVisible();
+    await chooseDrawerPlatform(ownedDrawer, "Nintendo Switch");
     await ownedDrawer.locator('input[name="paidAmountCny"]').fill("268");
     await ownedDrawer.getByRole("button", { name: "完成创建" }).click();
     await expect(page.locator(".game-library-card-body", { hasText: ownedTitle })).toBeVisible();
 
     const wishTitle = `UI 手动愿望 ${suffix}`;
-    await page.getByRole("button", { name: "新增游戏" }).click();
+    await page.locator(".game-library-head-actions").getByRole("button", { name: "新增游戏" }).click();
     const wishDrawer = page.getByRole("dialog", { name: "新增游戏" });
     await wishDrawer.locator('input[name="title"]').fill(wishTitle);
     await wishDrawer.getByRole("button", { name: "下一步" }).click();
     await wishDrawer.getByRole("button", { name: "加入愿望单" }).click();
-    await wishDrawer.locator('input[name="desiredPlatform"]').fill("Switch");
+    await expect(wishDrawer.locator(".game-platform-picker")).toBeVisible();
+    await chooseDrawerPlatform(wishDrawer, "Nintendo Switch");
     await wishDrawer.getByRole("button", { name: "完成创建" }).click();
     await expect(page.getByRole("tab", { name: "愿望单" })).toHaveAttribute("aria-selected", "true");
     await expect(page.locator(".game-library-card-body", { hasText: wishTitle })).toBeVisible();
@@ -130,7 +140,7 @@ test.describe("游戏库用户旅程", () => {
     await page.getByRole("option", { name: "高" }).click();
     const platform = page.locator('input[name="wishPlatform"]').locator("..");
     await platform.locator("button.custom-select-trigger").click();
-    await page.getByRole("option", { name: "Switch" }).click();
+    await page.getByRole("option", { name: "Nintendo Switch", exact: true }).click();
 
     await expect(page.locator(".game-library-card-body", { hasText: `筛选高优先级 ${suffix}` })).toBeVisible();
     await expect(page.locator(".game-library-card-body", { hasText: `筛选低优先级 ${suffix}` })).toHaveCount(0);

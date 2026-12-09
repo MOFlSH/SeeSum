@@ -12,6 +12,8 @@
 | 愿望单 | 独立愿望单记录（优先级/目标价格），转购入时原子迁移并保存目标价快照 |
 | 生命周期 | 持有版本可卖出（实体）、归还（借用）、结束访问权（订阅），事务 + 状态保护 |
 | 外部数据搜索 | 同时搜索 Steam Store / RAWG / IGDB，归一化候选后导入（我的游戏 / 愿望单） |
+| Switch 刮削 | 按 16 位 Switch Title ID 从 nlib（`api.nlib.cc`）拉取档案与 icon/banner/截图；nlib 无名称搜索，仅作为补充数据源 |
+| Title ID 自动识别 | 按游戏名称在本地标题索引（TitleDB：美服英文 + 港服繁体 + 国行简体）中匹配并带出 TID；索引首次建立约 42 MB，缓存在 `data/cache/`，7 天有效 |
 | 元数据同步 | 从外部重新拉取开发商/发行商/类型/简介等，**不覆盖**评分/游玩状态/备注 |
 | 封面缓存 | 下载远程封面到本地 `uploads/games/`，缩放为缩略图 |
 | Steam 库导入 | 通过 Steam Web API 拉取已拥有列表，预览分类后确认导入；**忽略一切游玩时长** |
@@ -87,7 +89,7 @@
 
 转购入（`POST /api/games/[id]/wish/acquire`）在单事务内：重读愿望 → 创建持有版本并复制目标价快照 → 删除愿望。
 
-### GameAddOn（追加消费，挂持有版本）
+### GameAddOn（追加内容与消费，挂持有版本）
 
 | 字段 | 类型 | 说明 |
 | :--- | :--- | :--- |
@@ -95,11 +97,22 @@
 | `ownershipId` | String | 外键 → GameOwnership |
 | `name` | String | 名称（DLC / 季票等） |
 | `type` | String? | DLC / SeasonPass / Expansion / Upgrade / InGamePurchase / PhysicalBonus / Other |
+| `acquisitionType` | String? | 单独购买 / 版本包含 / 季票包含 / 免费领取 / 获赠 / 会员权益；旧记录为 null，不推测来源 |
+| `parentAddOnId` | String? | 同一持有版本下的季票，自关联；禁止自身或循环关联 |
+| `accessStatus` / `accessExpiresAt` | String? / DateTime? | 可用 / 已失效与独立权益到期日；旧记录保持 null |
+| `refunds` | GameAddOnRefund[] | 独立退款流水，原始付款保持不变 |
 | `originalAmount` / `originalCurrency` | Float? / String? | 原币金额 |
 | `paidAmountCny` | Float | 人民币实际支付金额 |
 | `purchaseDate` | DateTime? | 购入日期 |
 | `includeInCost` | Boolean | 是否计入持有版本投入 |
 | `description` / `attachment` | String? | 备注 / 附件路径 |
+
+### GameAddOnRefund（追加内容退款流水）
+
+- 字段：`id`、`addOnId`、`amountCny`、`refundedAt`、`endsAccess`、`note`、`deletedAt`、`createdAt`、`updatedAt`。
+- 支持多次部分退款、修改、软删除与撤销。有效退款累计不能超过实际付款，不能早于已知获得日期或晚于今天；金额最多两位小数。
+- `endsAccess=true` 表示退款后不再持有该内容的使用权；移除这条退款会撤销其派生失效状态，不修改人工设置的使用状态。
+- 费用被排除于成本时，其退款也不参与成本汇总，但仍保留流水。
 
 ### GameExternalLink（外部平台链接，结构不变）
 
@@ -191,11 +204,14 @@ src/
         ├── normalize.ts             标题规整/评分/去重
         ├── service.ts               搜索编排引擎
         ├── types.ts                 候选/Provider 类型
+        ├── switch-title-index.ts    Switch 标题索引（名称 → Title ID，本地缓存）
+        ├── data/ts-characters.ts    繁→简匹配字典（OpenCC TSCharacters，Apache-2.0）
         └── providers/
             ├── manual.ts            手动录入（始终可用）
             ├── steam.ts             Steam Store 搜索
             ├── rawg.ts              RAWG 搜索
-            └── igdb.ts              IGDB 搜索（含 Twitch OAuth）
+            ├── igdb.ts              IGDB 搜索（含 Twitch OAuth）
+            └── nlib.ts              按 Switch Title ID 查询（无名称搜索）
 ```
 
 ## 12.4 外部数据源调用流程
@@ -222,6 +238,11 @@ src/
 ```
 用户选择候选 + 加入方式（我的游戏 / 愿望单）
   → POST /api/games/import-candidate（destination: "ownership" | "wishlist"）
+    → 0. 详情补齐（import-enrichment）：搜索候选通常只有标题、年份和封面，
+         indienova 的简介/精确发售日/厂商、Steam 的简介都只在详情接口。
+         写入前用 provider.getDetails 补齐 description、精确 releaseDate、
+         originalTitle、developer、publisher、genres、coverUrl；
+         已有的精确日期与简介不被覆盖，详情失败按原快照继续，不阻断导入。
     → 1. 分类（Task 12 import-service）：
          - NEW_GAME                → 直接导入（创建档案）
          - ADD_OWNERSHIP           → 直接导入（复用档案，追加持有版本）
@@ -294,7 +315,10 @@ IGDB token 缓存优先级：
 | POST | `/api/games/[id]/ownerships/[ownershipId]/return` | 归还（仅借用） |
 | POST | `/api/games/[id]/ownerships/[ownershipId]/end-access` | 结束访问权（仅订阅） |
 | POST | `/api/games/[id]/ownerships/[ownershipId]/addons` | 添加追加消费 |
-| PATCH / DELETE | `/api/games/[id]/ownerships/[ownershipId]/addons/[addonId]` | 更新 / 删除追加消费 |
+| PATCH / DELETE | `/api/games/[id]/ownerships/[ownershipId]/addons/[addonId]` | 更新 / 软删除追加内容；PATCH 可用 `targetOwnershipId` 调整到同一游戏下的其他版本 |
+| POST | `/api/games/[id]/ownerships/[ownershipId]/addons/[addonId]` | 传入 `{ "action": "restore" }` 撤销删除 |
+| POST | `/api/games/[id]/ownerships/[ownershipId]/addons/[addonId]/refunds` | 记录退款，传入 `amountCny`、`refundedAt`、`endsAccess` 和可选备注 |
+| PATCH / DELETE / POST | `/api/games/[id]/ownerships/[ownershipId]/addons/[addonId]/refunds/[refundId]` | 更正 / 软删除 / 撤销移除退款（POST 只接受 `action=restore`） |
 
 ### 愿望单与合并
 
@@ -309,8 +333,13 @@ IGDB token 缓存优先级：
 | 方法 | 路径 | 说明 |
 | :--- | :--- | :--- |
 | GET | `/api/games/search` | 搜索外部数据源（候选列表） |
+| GET | `/api/games/lookup` | 按外部 ID 直接查询（`source=nlib&externalId=<Title ID>`） |
+| GET / POST | `/api/games/switch-titles` | `GET ?q=` 按名称搜索 Title ID；`POST` 下载 TitleDB 并重建索引 |
+| POST | `/api/games/[id]/scrape-nlib` | 为已有档案补 Switch 资料（Title ID + 可选封面，不覆盖标题/评分/备注） |
 | POST | `/api/games/import-candidate` | 导入候选（destination 双目的地 + 四级分类） |
 | POST | `/api/games/[id]/sync-metadata` | 同步元数据 |
+| GET | `/api/games/[id]/cover/candidates` | 获取刮削封面候选（已链接数据源 + 标题搜索结果） |
+| POST | `/api/games/[id]/cover` | 上传本地封面（multipart `file`）或保存刮削图片（JSON `url`），统一缓存到本地 |
 | POST | `/api/games/[id]/cover/retry` | 重试封面下载 |
 | POST / PUT | `/api/games/import/steam-owned` | Steam 库预览 / 应用 |
 | GET | `/api/games/metrics` | 游戏统计摘要（type=summary/trend，与首页/洞察同口径） |
@@ -332,13 +361,14 @@ IGDB token 缓存优先级：
 - [game-library-list.tsx](file:///h:/WORK/SeeSum/src/components/games/game-library-list.tsx) / [game-card.tsx](file:///h:/WORK/SeeSum/src/components/games/game-card.tsx)：列表与卡片（封面、状态、评分、平台、版本数、累计/当前投入、最近购入）
 - [game-wish-list.tsx](file:///h:/WORK/SeeSum/src/components/games/game-wish-list.tsx)：愿望单卡片（优先级、目标价）
 - [game-list-state.ts](file:///h:/WORK/SeeSum/src/components/games/game-list-state.ts)：URL 可恢复的状态解析（view/search/筛选/排序）
-- 抽屉：[game-catalog-drawer.tsx](file:///h:/WORK/SeeSum/src/components/games/game-catalog-drawer.tsx)（档案）、[game-ownership-drawer.tsx](file:///h:/WORK/SeeSum/src/components/games/game-ownership-drawer.tsx)（持有版本）、[game-wish-drawer.tsx](file:///h:/WORK/SeeSum/src/components/games/game-wish-drawer.tsx)（愿望）
+- 抽屉：[game-catalog-drawer.tsx](file:///h:/WORK/SeeSum/src/components/games/game-catalog-drawer.tsx)（档案）、[game-ownership-drawer.tsx](file:///h:/WORK/SeeSum/src/components/games/game-ownership-drawer.tsx)（持有版本）、[game-wish-drawer.tsx](file:///h:/WORK/SeeSum/src/components/games/game-wish-drawer.tsx)（愿望）、[game-cover-drawer.tsx](file:///h:/WORK/SeeSum/src/components/games/game-cover-drawer.tsx)（封面：本地预览 / 上传替换 / 刮削选图）
 - **卡片不展示游玩时长 / 日均成本 / 每小时成本 / 购买结论**；愿望单「已购入」走 acquire 事务接口
 
 ### 搜索导入抽屉
 
-- [game-import-drawer.tsx](file:///h:/WORK/SeeSum/src/components/games/game-import-drawer.tsx)：搜索 / Steam 库双模式
+- [game-import-drawer.tsx](file:///h:/WORK/SeeSum/src/components/games/game-import-drawer.tsx)：搜索 / Switch 刮削 / Steam 库三模式
   - 搜索模式：候选列表 → 加入方式（加入我的游戏 / 加入愿望单）→ 持有版本或愿望字段
+  - Switch 刮削模式：按名称在本地标题索引中自动识别（首次需建立索引），或直接输入 16 位 Title ID → 预览并选中 → 复用同一套加入方式与持有版本表单；导入时保存 `source=nlib` 外部链接，后续刷新元数据与封面刮削自动复用
   - Steam 模式：输入 SteamID64 → 预览分类列表（新档案/追加版本可勾选，疑似重复/已存在提示）→ 确认导入
 - [game-merge-drawer.tsx](file:///h:/WORK/SeeSum/src/components/games/game-merge-drawer.tsx)：档案合并（逐字段选择保留 + 双愿望显式解析）
 
@@ -347,6 +377,8 @@ IGDB token 缓存优先级：
 - [game-detail-shell.tsx](file:///h:/WORK/SeeSum/src/components/games/game-detail-shell.tsx)：五区块（档案信息 / 持有版本 / 成本分析 / 按版本分组的追加消费 / 外部数据）
 - [game-ownership-card.tsx](file:///h:/WORK/SeeSum/src/components/games/game-ownership-card.tsx)：持有版本卡片（含上下文生命周期按钮：卖出仅实体付费、归还仅借用、结束访问权仅订阅）
 - [game-detail-actions.tsx](file:///h:/WORK/SeeSum/src/components/games/game-detail-actions.tsx) / [game-ownership-actions.tsx](file:///h:/WORK/SeeSum/src/components/games/game-ownership-actions.tsx)：标题区与版本操作
+- [game-nlib-scrape-drawer.tsx](file:///h:/WORK/SeeSum/src/components/games/game-nlib-scrape-drawer.tsx)：外部数据区的「Switch 刮削」入口（有 Switch / Switch 2 持有版本或愿望时显示）；打开后按档案标题自动匹配 Title ID（中文标题会尝试英文原名），也可手动输入；只补简介/开发商/发行商/发售日/类型与外部链接，可选把图标设为封面；不覆盖标题、评分、游玩状态、备注与持有消费
+- [switch-title-search.tsx](file:///h:/WORK/SeeSum/src/components/games/switch-title-search.tsx)：名称 → Title ID 搜索组件（索引状态、首次建立、更新索引、候选列表），导入抽屉与详情抽屉共用
 - 成本摘要：累计投入 / 当前持有投入 / 累计回收 / **允许为负**的真实成本；卖出用表单面板而非 prompt
 
 ### 三方 API 配置页 `/settings/game-integrations`
@@ -379,13 +411,20 @@ IGDB token 缓存优先级：
 
 ## 12.8 成本计算
 
-- 持有版本投入 = `paidAmountCny` + 该版本 `includeInCost=true` 的追加消费
+- 持有版本投入 = `paidAmountCny` + 该版本未软删且 `includeInCost=true` 的追加消费
+- `GameAddOn.acquisitionType` 与内容类型分开维护。版本包含、季票包含、免费领取、获赠、会员权益的单独付款必须为 0，服务层统一设置 `includeInCost=false`，避免重复计费；季票本身的购买记录仍按单独购买计入。
+- 记录时明确展示游戏与归属版本，可在同一游戏的版本间调整；跨游戏和已删除版本不允许作为目标。新增、编辑、移除、恢复均在事务内校验父链与状态。
+- 详情按版本展示本体投入 / 追加投入 / 累计投入；移除后提供撤销，操作完成调用 `router.refresh()` 重算指标。原币与币种配对校验，付款留空不会转换为 0。旧记录的来源、付款和成本开关保持兼容。
 - 累计投入（total-invested）= 全部非软删版本（含已卖出）投入之和
 - 当前持有投入（current-invested）= 仅 `ownershipStatus=ACTIVE` 版本投入之和
-- 累计回收（recovered）= 已卖出版本的 `soldAmountCny` 之和
+- 累计回收（recovered）= 已卖出版本的 `soldAmountCny` + 未删除且计入成本的追加内容退款；期间净支出按每条退款的实际日期扣减，累计投入保留原付款
 - 真实成本（real-cost）= 累计投入 − 累计回收，**允许为负**
 - 统计与首页、`/insights` 共用 `src/lib/games/cost.ts` 纯函数（`ownershipCost` / `gameCost` / `duplicatePurchaseCost` / `median`），并通过 `dashboard-parity` 测试保证口径一致
-- 愿望单、游玩状态变化不产生时间线事件；时间线仅记录购入 / 追加消费 / 卖出回收三类事实
+- 愿望单、游玩状态变化不产生时间线事件；时间线记录购入 / 追加消费 / 卖出回收 / 追加内容退款四类事实。
+- 新增「季票包含」内容必须选择同一版本下的季票；第一轮已有的未关联记录可保持原状。移动季票会在事务内移动全部子内容；有未删除子内容时禁止移除季票或改为其他类型。
+- 子内容继承季票失效状态与较早的到期日；内容权益不随实体本体卖出或归还而自动失效。到期日包含当天，跨日重新计算，不改写成本与购买历史。
+- 首页近期事项和提醒中心展示 30 天内的游戏权益到期，已到期保留 7 天；继承同一期限的季票与子内容合并为季票提醒。游戏详情跨日及重新可见时刷新状态。
+- 业务备份格式 v2 增加可选 `gameAddOnRefunds`，并保留季票自关联和权益日期；旧 v2 备份缺少退款字段时仍可恢复。
 
 ## 12.9 关键文件速查
 
@@ -399,10 +438,12 @@ IGDB token 缓存优先级：
 | `src/lib/games/ownership-service.ts` | 持有版本生命周期（卖出/归还/结束访问权） |
 | `src/lib/games/wish-service.ts` / `add-on-service.ts` | 愿望单 / 追加消费 |
 | `src/lib/games/import-service.ts` | 候选导入（四级分类 + 事务） |
+| `src/lib/games/import-enrichment.ts` | 导入前用 provider 详情补齐简介/精确发售日等搜索缺失字段 |
 | `src/lib/games/steam-import.ts` | Steam 库预览与批量应用（忽略时间字段） |
 | `src/lib/games/errors.ts` | 稳定错误码与 `toGameErrorResponse` |
 | `src/lib/games/mappers.ts` / `database.ts` / `cover.ts` | 行→DTO 映射 / 窄数据库注入 / 封面重试 |
 | `src/lib/game-metadata/service.ts` | 搜索编排引擎（并行调用 + 缓存 + 合并 + 评分） |
+| `src/lib/game-metadata/switch-title-index.ts` | Switch 标题索引：TitleDB 下载合并、本地缓存、名称匹配（繁→简 + 词元/双字相似度） |
 | `src/lib/game-metadata/config.ts` / `encryption.ts` / `image-cache.ts` | 配置 / 加密 / 封面缓存 |
 | `src/lib/statistics/game-statistics.ts` | 游戏统计纯函数（17 指标键 + 现金流趋势 + 分布 + 质量码） |
 | `src/components/games/*` | 游戏库 / 详情 / 抽屉 UI 组件 |
@@ -418,3 +459,6 @@ IGDB token 缓存优先级：
 | `IGDB_CLIENT_ID` | IGDB 搜索（Twitch） | 可选 |
 | `IGDB_CLIENT_SECRET` | IGDB 搜索（Twitch） | 可选 |
 | `SEESUM_SECRET_KEY` | AES-GCM 加密密钥 | 可选（自动生成文件密钥） |
+| `NLIB_API_BASE` | nlib 服务地址（可指向镜像） | 可选，默认 `https://api.nlib.cc` |
+| `SWITCH_TITLE_DB_BASE` | TitleDB 文件基础地址（名称索引数据源） | 可选，默认 blawar/titledb 的 GitHub raw |
+| `SWITCH_TITLE_DB_URLS` | 逗号分隔的完整数据源 URL（覆盖默认美服/港服/国行） | 可选 |

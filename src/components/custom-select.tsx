@@ -7,6 +7,8 @@ type Option = {
   value: string;
   label: string;
   disabled?: boolean;
+  /** 分组标题，不可选择也不参与键盘导航。 */
+  heading?: boolean;
 };
 
 type CustomSelectProps = {
@@ -76,9 +78,10 @@ export function CustomSelect({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const selectedOption = options.find((opt) => opt.value === value);
-  const selectedIndex = options.findIndex((opt) => opt.value === value && !opt.disabled);
-  const firstEnabledIndex = options.findIndex((opt) => !opt.disabled);
+  const selectedOption = options.find((opt) => opt.value === value && !opt.heading);
+  const selectedIndex = options.findIndex((opt) => opt.value === value && !opt.disabled && !opt.heading);
+  const isSelectable = (opt: Option | undefined) => Boolean(opt && !opt.disabled && !opt.heading);
+  const firstEnabledIndex = options.findIndex(isSelectable);
   const fieldLabel = ariaLabel ?? fieldLabels[name ?? ""] ?? (placeholder !== "请选择" ? placeholder : undefined);
   const accessibleName = fieldLabel
     ? `${fieldLabel}，当前${selectedOption?.label ?? placeholder}`
@@ -97,7 +100,7 @@ export function CustomSelect({
 
   function selectOption(index: number) {
     const option = options[index];
-    if (!option || option.disabled) return;
+    if (!option || !isSelectable(option)) return;
     onChange(option.value);
     setIsOpen(false);
     setHighlightedIndex(index);
@@ -109,7 +112,7 @@ export function CustomSelect({
       let next = current < 0 ? (direction === 1 ? -1 : options.length) : current;
       for (let step = 0; step < options.length; step += 1) {
         next = (next + direction + options.length) % options.length;
-        if (!options[next].disabled) return next;
+        if (isSelectable(options[next])) return next;
       }
       return current;
     });
@@ -142,7 +145,7 @@ export function CustomSelect({
     if (event.key === "End" && isOpen) {
       event.preventDefault();
       for (let index = options.length - 1; index >= 0; index -= 1) {
-        if (!options[index].disabled) {
+        if (isSelectable(options[index])) {
           setHighlightedIndex(index);
           break;
         }
@@ -189,6 +192,18 @@ export function CustomSelect({
       {isOpen && (
         <ul className="custom-select-dropdown" id={`${selectId}-listbox`} role="listbox" aria-label={fieldLabel ?? "选项"}>
           {options.map((opt, index) => {
+            if (opt.heading) {
+              return (
+                <li
+                  key={opt.value}
+                  role="presentation"
+                  aria-hidden="true"
+                  className="custom-select-group-heading"
+                >
+                  {opt.label}
+                </li>
+              );
+            }
             const isSelected = opt.value === value;
             const isDisabled = opt.disabled;
             return (

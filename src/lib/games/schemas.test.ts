@@ -1,14 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { OTHER_PLATFORM_FILTER } from "./platforms";
 import {
   createAddOnSchema,
   createGameSchema,
   createOwnershipSchema,
   createWishSchema,
+  isWishPriceCurrencyPairValid,
   ratingSchema,
   sellOwnershipSchema,
   updateGameSchema,
   updateOwnershipSchema,
+  updateWishSchema,
   validateOwnershipAction
 } from "./schemas";
 
@@ -219,4 +222,86 @@ test("createAddOnSchema requires name and paid CNY amount", () => {
   assert.equal(parsed.name, "季票");
   assert.equal(parsed.paidAmountCny, 120);
   assert.throws(() => createAddOnSchema.parse({ name: "DLC", paidAmountCny: 10, originalAmount: 5 }));
+});
+
+test("createOwnershipSchema rejects incompatible platform and carrier combinations", () => {
+  assert.throws(
+    () =>
+      createOwnershipSchema.parse({
+        platform: "Steam",
+        mediaFormat: "DISC",
+        acquisitionType: "FREE_CLAIM"
+      }),
+    /不兼容/
+  );
+  assert.throws(
+    () =>
+      createOwnershipSchema.parse({
+        platform: "PS5",
+        mediaFormat: "CARTRIDGE",
+        acquisitionType: "FREE_CLAIM"
+      }),
+    /不兼容/
+  );
+
+  const valid = createOwnershipSchema.parse({
+    platform: "Switch",
+    mediaFormat: "CARTRIDGE",
+    acquisitionType: "FREE_CLAIM"
+  });
+  assert.equal(valid.mediaFormat, "CARTRIDGE");
+});
+
+test("updateOwnershipSchema leaves final-combination checks to the service", () => {
+  // 历史 Steam + DISC 记录只提交版本名时不能被 schema 拒绝。
+  const parsed = updateOwnershipSchema.parse({ editionName: "标准版" });
+  assert.equal(parsed.editionName, "标准版");
+});
+
+test("ownership and wish schemas reject the internal collection sentinel", () => {
+  assert.throws(
+    () =>
+      createOwnershipSchema.parse({
+        platform: OTHER_PLATFORM_FILTER,
+        mediaFormat: "DIGITAL",
+        acquisitionType: "FREE_CLAIM"
+      }),
+    /内部筛选标识/
+  );
+  assert.throws(
+    () =>
+      createWishSchema.parse({
+        desiredPlatform: ` ${OTHER_PLATFORM_FILTER} `,
+        priority: "MEDIUM"
+      }),
+    /内部筛选标识/
+  );
+  assert.throws(
+    () => updateOwnershipSchema.parse({ platform: OTHER_PLATFORM_FILTER }),
+    /内部筛选标识/
+  );
+});
+
+test("updateWishSchema also rejects the internal sentinel when it is provided", () => {
+  assert.throws(
+    () => updateWishSchema.parse({ desiredPlatform: "__other__", priority: "HIGH" }),
+    /内部筛选标识/
+  );
+  const partial = updateWishSchema.parse({ priority: "LOW" });
+  assert.equal(partial.priority, "LOW");
+  assert.equal(partial.desiredPlatform, undefined, "未提供的平台不会被默认值补写");
+});
+
+test("partial wish input validates fields only; final pair is checked after merging", () => {
+  assert.doesNotThrow(() => updateWishSchema.parse({ targetPrice: 150 }));
+  assert.doesNotThrow(() => updateWishSchema.parse({ targetPrice: null }));
+  assert.doesNotThrow(() => updateWishSchema.parse({ targetCurrency: "USD" }));
+  assert.throws(() => createWishSchema.parse({ targetPrice: 150 }), /同时填写/);
+  assert.throws(() => createWishSchema.parse({ targetCurrency: "USD" }), /同时填写/);
+
+  assert.ok(isWishPriceCurrencyPairValid(150, "CNY"));
+  assert.ok(isWishPriceCurrencyPairValid(null, null));
+  assert.ok(isWishPriceCurrencyPairValid(undefined, undefined));
+  assert.ok(!isWishPriceCurrencyPairValid(150, null));
+  assert.ok(!isWishPriceCurrencyPairValid(null, "CNY"));
 });

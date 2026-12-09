@@ -191,6 +191,7 @@ async function loadGameRows(): Promise<GameRows> {
         paidAmountCny: true,
         purchaseDate: true,
         includeInCost: true,
+        refunds: { where: { deletedAt: null }, select: { amountCny: true, refundedAt: true, deletedAt: true } },
         deletedAt: true,
       },
     }),
@@ -212,7 +213,7 @@ async function loadGameRows(): Promise<GameRows> {
 
 /** 最早业务事件日期：用于「全部」范围自动对齐粒度（含游戏持有版本购买/追加/卖出） */
 async function earliestEventDate(): Promise<Date | null> {
-  const [assetMin, addOnMin, maintenanceMin, subBillMin, ownershipMin, ownershipSoldMin, gameAddOnMin] = await Promise.all([
+  const [assetMin, addOnMin, maintenanceMin, subBillMin, ownershipMin, ownershipSoldMin, gameAddOnMin, refundMin] = await Promise.all([
     prisma.asset.aggregate({ where: { deletedAt: null }, _min: { purchaseDate: true } }),
     prisma.addOn.aggregate({ where: { asset: { deletedAt: null, isSubscription: false } }, _min: { purchaseDate: true } }),
     prisma.maintenanceRecord.aggregate({ where: { asset: { deletedAt: null, isSubscription: false } }, _min: { date: true } }),
@@ -220,6 +221,7 @@ async function earliestEventDate(): Promise<Date | null> {
     prisma.gameOwnership.aggregate({ where: { deletedAt: null, game: { deletedAt: null } }, _min: { purchaseDate: true } }),
     prisma.gameOwnership.aggregate({ where: { deletedAt: null, game: { deletedAt: null } }, _min: { soldDate: true } }),
     prisma.gameAddOn.aggregate({ where: { deletedAt: null, ownership: { deletedAt: null, game: { deletedAt: null } } }, _min: { purchaseDate: true } }),
+    prisma.gameAddOnRefund.aggregate({ where: { deletedAt: null, addOn: { deletedAt: null, ownership: { deletedAt: null, game: { deletedAt: null } } } }, _min: { refundedAt: true } }),
   ]);
 
   const dates = [
@@ -230,6 +232,7 @@ async function earliestEventDate(): Promise<Date | null> {
     ownershipMin._min.purchaseDate,
     ownershipSoldMin._min.soldDate,
     gameAddOnMin._min.purchaseDate,
+    refundMin._min.refundedAt,
   ].filter((date): date is Date => !!date);
 
   return dates.length > 0 ? new Date(Math.min(...dates.map((d) => d.getTime()))) : null;

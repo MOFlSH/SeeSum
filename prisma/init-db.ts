@@ -68,7 +68,8 @@ CREATE INDEX IF NOT EXISTS "SubscriptionBill_status_billDate_idx" ON "Subscripti
 CREATE TABLE IF NOT EXISTS "Game" ("id" TEXT NOT NULL PRIMARY KEY, "title" TEXT NOT NULL, "originalTitle" TEXT, "sortTitle" TEXT, "description" TEXT, "coverImage" TEXT, "heroImage" TEXT, "externalCoverUrl" TEXT, "imageSyncedAt" DATETIME, "developer" TEXT, "publisher" TEXT, "releaseDate" DATETIME, "genres" TEXT, "playStatus" TEXT NOT NULL DEFAULT 'BACKLOG', "rating" REAL, "notes" TEXT, "deletedAt" DATETIME, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL);
 CREATE TABLE IF NOT EXISTS "GameOwnership" ("id" TEXT NOT NULL PRIMARY KEY, "gameId" TEXT NOT NULL, "editionName" TEXT, "platform" TEXT NOT NULL, "region" TEXT, "mediaFormat" TEXT NOT NULL, "acquisitionType" TEXT NOT NULL, "ownershipStatus" TEXT NOT NULL DEFAULT 'ACTIVE', "store" TEXT, "purchaseChannel" TEXT, "orderNumber" TEXT, "originalPrice" REAL, "originalCurrency" TEXT, "paidAmountCny" REAL, "purchaseDate" DATETIME, "soldOriginalPrice" REAL, "soldOriginalCurrency" TEXT, "soldAmountCny" REAL, "soldDate" DATETIME, "soldChannel" TEXT, "wishTargetPriceSnapshot" REAL, "wishTargetCurrencySnapshot" TEXT, "deletedAt" DATETIME, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL, CONSTRAINT "GameOwnership_gameId_fkey" FOREIGN KEY ("gameId") REFERENCES "Game" ("id") ON DELETE CASCADE ON UPDATE CASCADE);
 CREATE TABLE IF NOT EXISTS "GameWish" ("id" TEXT NOT NULL PRIMARY KEY, "gameId" TEXT NOT NULL, "desiredPlatform" TEXT, "priority" TEXT NOT NULL, "targetPrice" REAL, "targetCurrency" TEXT, "notes" TEXT, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL, CONSTRAINT "GameWish_gameId_fkey" FOREIGN KEY ("gameId") REFERENCES "Game" ("id") ON DELETE CASCADE ON UPDATE CASCADE);
-CREATE TABLE IF NOT EXISTS "GameAddOn" ("id" TEXT NOT NULL PRIMARY KEY, "ownershipId" TEXT NOT NULL, "name" TEXT NOT NULL, "type" TEXT, "originalAmount" REAL, "originalCurrency" TEXT, "paidAmountCny" REAL NOT NULL, "purchaseDate" DATETIME, "purchaseChannel" TEXT, "orderNumber" TEXT, "includeInCost" BOOLEAN NOT NULL DEFAULT true, "description" TEXT, "attachment" TEXT, "deletedAt" DATETIME, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL, CONSTRAINT "GameAddOn_ownershipId_fkey" FOREIGN KEY ("ownershipId") REFERENCES "GameOwnership" ("id") ON DELETE CASCADE ON UPDATE CASCADE);
+CREATE TABLE IF NOT EXISTS "GameAddOn" ("id" TEXT NOT NULL PRIMARY KEY, "ownershipId" TEXT NOT NULL, "name" TEXT NOT NULL, "type" TEXT, "acquisitionType" TEXT, "parentAddOnId" TEXT, "accessStatus" TEXT, "accessExpiresAt" DATETIME, "originalAmount" REAL, "originalCurrency" TEXT, "paidAmountCny" REAL NOT NULL, "purchaseDate" DATETIME, "purchaseChannel" TEXT, "orderNumber" TEXT, "includeInCost" BOOLEAN NOT NULL DEFAULT true, "description" TEXT, "attachment" TEXT, "deletedAt" DATETIME, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL, CONSTRAINT "GameAddOn_ownershipId_fkey" FOREIGN KEY ("ownershipId") REFERENCES "GameOwnership" ("id") ON DELETE CASCADE ON UPDATE CASCADE, CONSTRAINT "GameAddOn_parentAddOnId_fkey" FOREIGN KEY ("parentAddOnId") REFERENCES "GameAddOn" ("id") ON DELETE SET NULL ON UPDATE CASCADE);
+CREATE TABLE IF NOT EXISTS "GameAddOnRefund" ("id" TEXT NOT NULL PRIMARY KEY, "addOnId" TEXT NOT NULL, "amountCny" REAL NOT NULL, "refundedAt" DATETIME NOT NULL, "endsAccess" BOOLEAN NOT NULL DEFAULT false, "note" TEXT, "deletedAt" DATETIME, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL, CONSTRAINT "GameAddOnRefund_addOnId_fkey" FOREIGN KEY ("addOnId") REFERENCES "GameAddOn" ("id") ON DELETE CASCADE ON UPDATE CASCADE);
 CREATE TABLE IF NOT EXISTS "GameExternalLink" ("id" TEXT NOT NULL PRIMARY KEY, "gameId" TEXT NOT NULL, "source" TEXT NOT NULL, "externalId" TEXT, "url" TEXT, "lastSyncedAt" DATETIME, "rawSnapshot" TEXT, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL, CONSTRAINT "GameExternalLink_gameId_fkey" FOREIGN KEY ("gameId") REFERENCES "Game" ("id") ON DELETE CASCADE ON UPDATE CASCADE);
 CREATE TABLE IF NOT EXISTS "GameMetadataCache" ("id" TEXT NOT NULL PRIMARY KEY, "source" TEXT NOT NULL, "cacheKey" TEXT NOT NULL, "payload" TEXT NOT NULL, "expiresAt" DATETIME NOT NULL, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL);
 CREATE TABLE IF NOT EXISTS "IntegrationSetting" ("id" TEXT NOT NULL PRIMARY KEY, "provider" TEXT NOT NULL, "key" TEXT NOT NULL, "valueEncrypted" TEXT NOT NULL, "valuePreview" TEXT, "source" TEXT NOT NULL DEFAULT 'ui', "lastTestedAt" DATETIME, "lastStatus" TEXT, "lastErrorType" TEXT, "lastErrorMessage" TEXT, "expiresAt" DATETIME, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL);
@@ -89,6 +90,9 @@ CREATE INDEX IF NOT EXISTS "GameOwnership_deletedAt_idx" ON "GameOwnership"("del
 CREATE INDEX IF NOT EXISTS "GameAddOn_ownershipId_createdAt_idx" ON "GameAddOn"("ownershipId", "createdAt");
 CREATE INDEX IF NOT EXISTS "GameAddOn_purchaseDate_idx" ON "GameAddOn"("purchaseDate");
 CREATE INDEX IF NOT EXISTS "GameAddOn_deletedAt_idx" ON "GameAddOn"("deletedAt");
+CREATE INDEX IF NOT EXISTS "GameAddOnRefund_addOnId_refundedAt_idx" ON "GameAddOnRefund"("addOnId", "refundedAt");
+CREATE INDEX IF NOT EXISTS "GameAddOnRefund_refundedAt_idx" ON "GameAddOnRefund"("refundedAt");
+CREATE INDEX IF NOT EXISTS "GameAddOnRefund_deletedAt_idx" ON "GameAddOnRefund"("deletedAt");
 CREATE INDEX IF NOT EXISTS "GameExternalLink_gameId_source_idx" ON "GameExternalLink"("gameId", "source");
 CREATE INDEX IF NOT EXISTS "GameExternalLink_source_externalId_idx" ON "GameExternalLink"("source", "externalId");
 CREATE INDEX IF NOT EXISTS "GameMetadataCache_source_cacheKey_idx" ON "GameMetadataCache"("source", "cacheKey");
@@ -98,6 +102,10 @@ CREATE INDEX IF NOT EXISTS "IntegrationSetting_provider_idx" ON "IntegrationSett
 `);
 
 for (const sql of [
+  `ALTER TABLE "GameAddOn" ADD COLUMN "acquisitionType" TEXT;`,
+  `ALTER TABLE "GameAddOn" ADD COLUMN "parentAddOnId" TEXT REFERENCES "GameAddOn"("id") ON DELETE SET NULL ON UPDATE CASCADE;`,
+  `ALTER TABLE "GameAddOn" ADD COLUMN "accessStatus" TEXT;`,
+  `ALTER TABLE "GameAddOn" ADD COLUMN "accessExpiresAt" DATETIME;`,
   `ALTER TABLE "Asset" ADD COLUMN "targetType" TEXT;`,
   `ALTER TABLE "Asset" ADD COLUMN "targetValue" REAL;`,
   `ALTER TABLE "Asset" ADD COLUMN "targetUnit" TEXT;`,
@@ -179,4 +187,5 @@ db.exec(`
     WHERE "isSubscription" = 1 AND "renewalMode" IS NULL;
 `);
 
+db.exec(`CREATE INDEX IF NOT EXISTS "GameAddOn_parentAddOnId_idx" ON "GameAddOn"("parentAddOnId"); CREATE INDEX IF NOT EXISTS "GameAddOn_accessExpiresAt_idx" ON "GameAddOn"("accessExpiresAt");`);
 db.close();

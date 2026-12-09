@@ -4,12 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/icon";
+import { platformShortLabel } from "@/lib/games/platforms";
 import type { GameDTO } from "@/lib/games/types";
 import { abortRequest, isAbortError } from "@/lib/request-abort";
 
 const GameCatalogDrawer = dynamic(() => import("@/components/games/game-catalog-drawer").then((m) => m.GameCatalogDrawer), { loading: () => null });
 const GameOwnershipDrawer = dynamic(() => import("@/components/games/game-ownership-drawer").then((m) => m.GameOwnershipDrawer), { loading: () => null });
 const GameWishDrawer = dynamic(() => import("@/components/games/game-wish-drawer").then((m) => m.GameWishDrawer), { loading: () => null });
+const GameCoverDrawer = dynamic(() => import("@/components/games/game-cover-drawer").then((m) => m.GameCoverDrawer), { loading: () => null });
 const GameMergeDrawer = dynamic(() => import("@/components/games/game-merge-drawer").then((m) => m.GameMergeDrawer), { loading: () => null });
 
 export function GameDetailActions({
@@ -23,6 +25,7 @@ export function GameDetailActions({
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [ownershipOpen, setOwnershipOpen] = useState(false);
   const [wishOpen, setWishOpen] = useState(false);
+  const [coverOpen, setCoverOpen] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
   const [mergeTarget, setMergeTarget] = useState<GameDTO | null>(null);
   const [mergeSearch, setMergeSearch] = useState("");
@@ -153,6 +156,9 @@ export function GameDetailActions({
                   <button className="game-detail-mobile-menu-item" type="button" role="menuitem" onClick={() => { setMobileMenuOpen(false); setOwnershipOpen(true); }}>
                     <Icon name="add-line" size="tag" />新增持有版本
                   </button>
+                  <button className="game-detail-mobile-menu-item" type="button" role="menuitem" onClick={() => { setMobileMenuOpen(false); setCoverOpen(true); }}>
+                    <Icon name="image-line" size="tag" />{game.coverImage ? "更换封面" : "设置封面"}
+                  </button>
                   <button className="game-detail-mobile-menu-item" type="button" role="menuitem" onClick={() => { setMobileMenuOpen(false); setMergeOpen(true); setMergeTarget(null); }}>
                     <Icon name="git-merge-line" size="tag" />合并档案
                   </button>
@@ -178,6 +184,9 @@ export function GameDetailActions({
         </button>
         {desktopMoreOpen && (
           <div className="asset-action-menu-panel right" role="menu" aria-label="更多游戏操作">
+            <button className="asset-action-menu-item" type="button" role="menuitem" onClick={() => { setDesktopMoreOpen(false); setCoverOpen(true); }}>
+              <Icon name="image-line" size="card" />{game.coverImage ? "更换封面" : "设置封面"}
+            </button>
             <button className="asset-action-menu-item" type="button" role="menuitem" onClick={() => { setDesktopMoreOpen(false); setWishOpen(true); }}>
               <Icon name="star-line" size="card" />{game.wish ? "编辑愿望" : "加入愿望单"}
             </button>
@@ -210,21 +219,24 @@ export function GameDetailActions({
       {wishOpen && (
         <GameWishDrawer game={game} onClose={() => setWishOpen(false)} onSaved={(message) => { onToast(message); router.refresh(); }} />
       )}
+      {coverOpen && (
+        <GameCoverDrawer game={game} onClose={() => setCoverOpen(false)} onSaved={(message) => { onToast(message); router.refresh(); }} />
+      )}
       {mergeOpen && !mergeTarget && (
         <div className="record-drawer-backdrop">
-          <aside className="record-drawer-panel" role="dialog" aria-modal="true" aria-label="选择合并目标">
+          <aside className="record-drawer-panel game-record-drawer-panel" role="dialog" aria-modal="true" aria-label="选择合并目标">
             <header className="record-drawer-head">
               <div><h2>选择合并目标</h2><p>「{game.title}」的持有版本、愿望和外部链接将迁移到目标档案。</p></div>
               <button className="record-icon-btn" type="button" aria-label="关闭" onClick={() => setMergeOpen(false)}><Icon name="close" size="card" /></button>
             </header>
-            <div className="asset-drawer-form" style={{ flex: 1, overflowY: "auto", minHeight: 0, padding: "20px 24px" }}>
+            <div className="asset-drawer-form">
               <label className="field"><span>搜索目标档案</span><input className="input" value={mergeSearch} onChange={(event) => setMergeSearch(event.target.value)} placeholder="输入游戏名称…" /></label>
               {mergeLoading && <p className="muted">搜索中…</p>}
               {mergeError && <p className="form-error">{mergeError}</p>}
               <div className="game-import-candidates">
                 {mergeCandidates.map((candidate) => (
                   <button className="game-import-candidate" type="button" key={candidate.id} onClick={() => setMergeTarget(candidate)}>
-                    <div className="game-import-candidate-copy"><strong>{candidate.title}</strong><span>{candidate.summary.platforms.join(" / ") || "暂无持有平台"}</span></div>
+                    <div className="game-import-candidate-copy"><strong>{candidate.title}</strong><span>{candidate.summary.platforms.map(platformShortLabel).join(" / ") || "暂无持有平台"}</span></div>
                   </button>
                 ))}
                 {!mergeLoading && mergeCandidates.length === 0 && <p className="muted">没有可合并的目标档案。</p>}

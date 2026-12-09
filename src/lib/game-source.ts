@@ -3,6 +3,7 @@ const sourceLabels: Record<string, string> = {
   rawg: "RAWG",
   igdb: "IGDB",
   indienova: "indienova",
+  nlib: "Nintendo Switch",
   manual: "手动记录"
 };
 

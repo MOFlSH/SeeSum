@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { Icon } from "@/components/icon";
+import { GameCover } from "@/components/games/game-cover";
 import { currency, dateText, gamePlayStatusLabel } from "@/lib/format";
-import { proxiedCoverUrl } from "@/lib/cover-proxy";
+import { GamePlatformBadge } from "@/components/games/game-platform-badge";
 import type { GameDTO } from "@/lib/games/types";
 
 export type GameCardMenu = {
   activeId: string | null;
-  position: { x: number; y: number; alignRight: boolean; alignBottom: boolean } | null;
+  position: { left: number; top: number } | null;
+  menuRef: (node: HTMLDivElement | null) => void;
   close: () => void;
   onContextMenu: (event: React.MouseEvent, id: string) => void;
   onTrigger: (event: React.MouseEvent, id: string) => void;
@@ -33,28 +35,40 @@ function playStatusClass(status: string) {
 export function GameCard({
   game,
   menu,
-  onEdit
+  detailHref,
+  onEdit,
+  onManageCover
 }: {
   game: GameDTO;
   menu: GameCardMenu;
+  detailHref?: string;
   onEdit?: (game: GameDTO) => void;
+  onManageCover?: (game: GameDTO) => void;
 }) {
-  const cover = proxiedCoverUrl(game.coverImage);
+  const href = detailHref ?? `/games/${game.id}`;
   const latestDate =
-    game.ownerships.length > 0
-      ? game.ownerships
-          .map((o) => o.purchaseDate ?? o.updatedAt)
-          .filter(Boolean)
-          .sort()
-          .reverse()[0] ?? game.updatedAt
-      : game.updatedAt;
+    game.rangeSummary
+      ? game.rangeSummary.latestPurchaseDate ?? game.updatedAt
+      : game.ownerships.length > 0
+        ? game.ownerships
+            .map((o) => o.purchaseDate ?? o.updatedAt)
+            .filter(Boolean)
+            .sort()
+            .reverse()[0] ?? game.updatedAt
+        : game.updatedAt;
+  // 分类/平台筛选时，卡片金额、版本数和平台标签使用同一组匹配版本。
+  const scoped = game.rangeSummary ?? game.summary;
+  const hasOtherPlatformVersions = Boolean(
+    game.rangeSummary && game.summary.allOwnershipCount > game.rangeSummary.allOwnershipCount
+  );
   // 单一版本时两笔金额必然相同，只展示一个，避免浪费卡内最贵的一行。
-  const showTotalInvested = game.summary.totalInvested !== game.summary.currentInvested;
+  const showTotalInvested = scoped.totalInvested !== scoped.currentInvested;
   const menuOpen = menu.activeId === game.id;
 
   return (
     <article
       className="game-library-card card"
+      data-context-menu-anchor=""
       onContextMenu={(event) => menu.onContextMenu(event, game.id)}
       onTouchStart={(event) => menu.onTouchStart(event, game.id)}
       onTouchMove={menu.onTouchMove}
@@ -62,13 +76,7 @@ export function GameCard({
       style={{ zIndex: menuOpen ? 100 : undefined }}
     >
       <div className="game-library-card-cover">
-        {cover ? (
-          <img src={cover} alt={game.title} loading="lazy" />
-        ) : (
-          <div className="game-card-cover-fallback">
-            <Icon name="gamepad" size={32} />
-          </div>
-        )}
+        <GameCover src={game.coverImage} title={game.title} />
         {game.playStatus && (
           <span className={`pill game-status-badge ${playStatusClass(game.playStatus)}`}>
             {gamePlayStatusLabel[game.playStatus] ?? game.playStatus}
@@ -97,37 +105,41 @@ export function GameCard({
           )}
         </div>
         <div className="game-library-card-platforms">
-          {game.summary.platforms.length > 0 ? (
-            game.summary.platforms.map((platform) => (
-              <span className="pill" key={platform}>{platform}</span>
+          {scoped.platforms.length > 0 ? (
+            scoped.platforms.map((platform) => (
+              <GamePlatformBadge key={platform} platform={platform} />
             ))
           ) : (
             <span className="pill gray">暂无持有版本</span>
           )}
-          {game.summary.allOwnershipCount > 1 && (
-            <span className="pill gray">共 {game.summary.allOwnershipCount} 个版本</span>
+          {scoped.allOwnershipCount > 1 && (
+            <span className="pill gray">共 {scoped.allOwnershipCount} 个版本</span>
+          )}
+          {hasOtherPlatformVersions && (
+            <span className="pill gray">另有其他平台版本</span>
           )}
         </div>
         <div className="game-library-card-stats">
           <div className="game-library-card-stat">
             <span>{showTotalInvested ? "当前持有投入" : "累计投入"}</span>
-            <strong>{currency(showTotalInvested ? game.summary.currentInvested : game.summary.totalInvested)}</strong>
+            <strong>{currency(showTotalInvested ? scoped.currentInvested : scoped.totalInvested)}</strong>
           </div>
           {showTotalInvested && (
             <div className="game-library-card-stat">
               <span>累计投入</span>
-              <strong>{currency(game.summary.totalInvested)}</strong>
+              <strong>{currency(scoped.totalInvested)}</strong>
             </div>
           )}
         </div>
         <div className="game-library-card-date">
-          {game.summary.allOwnershipCount > 0 ? `最近购入 ${dateText(latestDate)}` : `更新于 ${dateText(game.updatedAt)}`}
+          {scoped.allOwnershipCount > 0 ? `最近购入 ${dateText(latestDate)}` : `更新于 ${dateText(game.updatedAt)}`}
         </div>
       </div>
 
       {menuOpen && (
         <div
           className="asset-dropdown-menu"
+          ref={menu.menuRef}
           role="menu"
           aria-label={`${game.title} 操作`}
           onClick={(event) => event.stopPropagation()}
@@ -139,14 +151,14 @@ export function GameCard({
           }}
           style={{
             position: "absolute",
-            left: menu.position ? `${menu.position.alignRight ? menu.position.x - 176 : menu.position.x}px` : undefined,
-            top: menu.position ? `${menu.position.alignBottom ? menu.position.y - 150 : menu.position.y}px` : undefined,
+            left: menu.position ? `${menu.position.left}px` : undefined,
+            top: menu.position ? `${menu.position.top}px` : undefined,
             right: "auto",
             width: "176px",
             zIndex: 1000
           }}
         >
-          <Link href={`/games/${game.id}`} onClick={menu.close} className="asset-dropdown-item" role="menuitem" autoFocus>
+          <Link href={href} onClick={menu.close} className="asset-dropdown-item" role="menuitem" autoFocus>
             <Icon name="eye" size={13} />
             <span>查看详情</span>
           </Link>
@@ -160,10 +172,20 @@ export function GameCard({
               <span>编辑游戏</span>
             </button>
           )}
+          {onManageCover && (
+            <button
+              className="asset-dropdown-item"
+              role="menuitem"
+              onClick={(event) => { event.preventDefault(); event.stopPropagation(); onManageCover(game); menu.close(); }}
+            >
+              <Icon name="image-line" size={13} />
+              <span>{game.coverImage ? "更换封面" : "设置封面"}</span>
+            </button>
+          )}
         </div>
       )}
 
-      <Link className="game-card-hit-area" href={`/games/${game.id}`} aria-label={`查看「${game.title}」详情`} />
+      <Link className="game-card-hit-area" href={href} aria-label={`查看「${game.title}」详情`} />
     </article>
   );
 }

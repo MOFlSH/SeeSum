@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { DatePicker, todayDate } from "@/components/date-picker";
 import { Icon } from "@/components/icon";
+import { platformDisplayLabel } from "@/lib/games/platforms";
 import type { GameOwnershipDTO } from "@/lib/games/types";
 
 export type OwnershipActionMode = "sell" | "return" | "end_access";
@@ -71,17 +72,17 @@ export function GameOwnershipActions({
 
   return (
     <div className="record-drawer-backdrop">
-      <aside className="record-drawer-panel" role="dialog" aria-modal="true" aria-label={title}>
+      <aside className="record-drawer-panel game-record-drawer-panel" role="dialog" aria-modal="true" aria-label={title}>
         <header className="record-drawer-head">
           <div>
             <h2>{title}</h2>
-            <p>{ownership.platform}{ownership.editionName ? ` · ${ownership.editionName}` : ""}</p>
+            <p>{platformDisplayLabel(ownership.platform)}{ownership.editionName ? ` · ${ownership.editionName}` : ""}</p>
           </div>
           <button className="record-icon-btn" type="button" aria-label="关闭" onClick={onClose}>
             <Icon name="close" size="card" />
           </button>
         </header>
-        <div className="asset-drawer-form" style={{ flex: 1, overflowY: "auto", minHeight: 0, padding: "20px 24px" }}>
+        <div className="asset-drawer-form">
           {mode === "sell" ? (
             <div className="form-section">
               <h3 className="section-title">卖出信息</h3>
@@ -109,7 +110,7 @@ export function GameOwnershipActions({
           {errors.submit && <p className="form-error">{errors.submit}</p>}
         </div>
         <footer className="record-drawer-footer">
-          <button className="btn" type="button" onClick={onClose}>取消</button>
+          <button className="btn secondary" type="button" onClick={onClose}>取消</button>
           <button className="btn primary" type="button" disabled={saving} onClick={submit}>
             {saving ? "处理中…" : mode === "sell" ? "确认卖出" : "确认"}
           </button>

@@ -1,3 +1,4 @@
+import { loadGameAddOnExpiryFacts } from "@/lib/games/add-on-expiry";
 import { prisma } from "@/lib/prisma";
 import { buildDashboardRecentItems } from "@/lib/dashboard-recent-items";
 import { createRequestStatisticsRepository, prismaStatisticsRepository, type StatisticsRepository } from "@/lib/statistics/repository";
@@ -93,12 +94,12 @@ async function loadHighValueAssets() {
   });
 }
 
-const dashboardLoaders = { loadRecentAssets, loadHighValueAssets, loadDashboardAssets, loadDashboardSubscriptions, loadDashboardReminders };
+const dashboardLoaders = { loadRecentAssets, loadHighValueAssets, loadDashboardAssets, loadDashboardSubscriptions, loadDashboardReminders, loadGameAddOns: (now: Date) => loadGameAddOnExpiryFacts(prisma, now) };
 
 type DashboardDependencies = {
   repository?: StatisticsRepository;
   now?: Date;
-  loaders?: typeof dashboardLoaders;
+  loaders?: Omit<typeof dashboardLoaders, "loadGameAddOns"> & Partial<Pick<typeof dashboardLoaders, "loadGameAddOns">>;
 };
 
 export async function getDashboard(deps: DashboardDependencies = {}) {
@@ -114,7 +115,8 @@ export async function getDashboard(deps: DashboardDependencies = {}) {
     return { scope, preset: "all", from, to: toUTC, comparison: "none" };
   };
 
-  const [overview, allReport, subscriptionRows, recentAssets, highValueAssets, dashboardAssets, dashboardSubscriptions, dashboardReminders] = await Promise.all([
+  const [gameAddOns, overview, allReport, subscriptionRows, recentAssets, highValueAssets, dashboardAssets, dashboardSubscriptions, dashboardReminders] = await Promise.all([
+    loaders.loadGameAddOns?.(now) ?? Promise.resolve([]),
     getDashboardStatistics({ repository, now }),
     getStatisticsReport(allFilters("overview"), { repository, now, trendsOnly: true }),
     repository.loadSubscriptionRows().catch(() => null),
@@ -185,7 +187,7 @@ export async function getDashboard(deps: DashboardDependencies = {}) {
   };
 
   const dashboardRecentItems = buildDashboardRecentItems({
-    assets: dashboardAssets, subscriptions: dashboardSubscriptions, reminders: dashboardReminders, now
+    assets: dashboardAssets, subscriptions: dashboardSubscriptions, reminders: dashboardReminders, gameAddOns, now
   });
   const reminderAssets = [...dashboardAssets, ...dashboardSubscriptions].map(({ id, name }) => ({ id, name }));
 

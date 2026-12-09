@@ -438,6 +438,7 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
                 {contextMenu.activeId === asset.id && (
                   <div 
                     className="asset-dropdown-menu"
+                    ref={contextMenu.menuRef}
                     role="menu"
                     aria-label={`${asset.name} 操作`}
                     onClick={(e) => e.stopPropagation()}
@@ -449,8 +450,8 @@ export function AssetManager({ subscription = false, deleted = false }: { subscr
                     }}
                     style={{
                       position: "absolute",
-                      left: contextMenu.position ? `${contextMenu.position.alignRight ? contextMenu.position.x - 176 : contextMenu.position.x}px` : undefined,
-                      top: contextMenu.position ? `${contextMenu.position.alignBottom ? contextMenu.position.y - 190 : contextMenu.position.y}px` : undefined,
+                      left: contextMenu.position ? `${contextMenu.position.left}px` : undefined,
+                      top: contextMenu.position ? `${contextMenu.position.top}px` : undefined,
                       right: "auto",
                       width: "176px",
                       zIndex: 1000

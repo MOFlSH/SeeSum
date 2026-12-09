@@ -9,6 +9,7 @@
  */
 import { isRecurringSubscriptionActive, subscriptionPaymentForecast } from "@/lib/subscription-state";
 import { estimateSubscriptionCosts } from "@/lib/subscription-cost";
+import { billingCycleLabel, subscriptionSourceLabel } from "@/lib/format";
 import type { SubscriptionBillStatisticRow, SubscriptionStatisticRow } from "./test-fixtures";
 import type { DomainStatistics, MetricValue, RankingItem, SeriesPoint, StatisticsBucket, StatisticsFilters } from "./types";
 
@@ -236,6 +237,7 @@ export function buildSubscriptionStatistics(input: SubscriptionInput): DomainSta
     ...[...cycleCounts.entries()].map(([key, count]) => ({
       key: `cycle-${key}`,
       name: key,
+      label: billingCycleLabel[key] ?? (key === "UNKNOWN" ? "未填写" : key),
       value: count,
       count,
       href: `/subscriptions?billingCycle=${key}`,
@@ -243,6 +245,7 @@ export function buildSubscriptionStatistics(input: SubscriptionInput): DomainSta
     ...[...sourceCounts.entries()].map(([key, count]) => ({
       key: `source-${key}`,
       name: key,
+      label: subscriptionSourceLabel[key] ?? (key === "unknown" ? "未填写" : key),
       value: count,
       count,
       href: `/subscriptions?subscriptionSource=${key}`,
@@ -250,6 +253,7 @@ export function buildSubscriptionStatistics(input: SubscriptionInput): DomainSta
     ...[...paymentCounts.entries()].map(([key, count]) => ({
       key: `payment-${key}`,
       name: key,
+      label: key === "unknown" ? "未填写" : key,
       value: count,
       count,
       href: `/subscriptions?paymentMethod=${key}`,

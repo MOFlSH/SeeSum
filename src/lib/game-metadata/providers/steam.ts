@@ -42,7 +42,10 @@ type SteamAppDetailsSuccess = {
     name: string;
     steam_appid: number;
     header_image?: string;
+    capsule_image?: string;
     background?: string;
+    background_raw?: string;
+    screenshots?: { id: number; path_thumbnail?: string; path_full?: string }[];
     developers?: string[];
     publishers?: string[];
     release_date?: { date: string; coming_soon: boolean };
@@ -96,6 +99,7 @@ function mapSteamItemToCandidate(item: SteamStoreSearchItem): NormalizedGameCand
     publishers: [],
     coverUrl: steamImageUrl(item.id, item.tiny_image),
     heroUrl: item.header_image ? item.header_image : null,
+    images: item.header_image ? [{ url: item.header_image, kind: "backdrop" }] : undefined,
     storeUrl: `https://store.steampowered.com/app/${item.id}`,
     description: null,
     score: 0,
@@ -163,6 +167,15 @@ export const steamProvider: GameMetadataProvider = {
         if (!Number.isNaN(parsed.getTime())) releaseDate = parsed.toISOString();
       }
 
+      const detailImages: NonNullable<NormalizedGameCandidate["images"]> = [];
+      const pushImage = (url: string | undefined | null, kind: NonNullable<NormalizedGameCandidate["images"]>[number]["kind"]) => {
+        if (url && !detailImages.some((image) => image.url === url)) detailImages.push({ url, kind });
+      };
+      pushImage(d.capsule_image, "cover");
+      pushImage(d.header_image, "backdrop");
+      pushImage(d.background_raw ?? d.background, "backdrop");
+      for (const shot of d.screenshots ?? []) pushImage(shot.path_full, "screenshot");
+
       return {
         source: "steam",
         externalId: String(d.steam_appid),
@@ -174,6 +187,7 @@ export const steamProvider: GameMetadataProvider = {
         publishers: d.publishers ?? [],
         coverUrl: d.header_image ?? null,
         heroUrl: d.background ?? null,
+        images: detailImages.length > 0 ? detailImages : undefined,
         storeUrl: d.website ?? `https://store.steampowered.com/app/${d.steam_appid}`,
         description: d.short_description ?? null,
         score: 0,

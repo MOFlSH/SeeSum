@@ -10,9 +10,12 @@ import { GameLibraryList } from "@/components/games/game-library-list";
 import { GameWishList } from "@/components/games/game-wish-list";
 import {
   parseGameListState,
+  parseGameListPage,
   serializeGameListState,
   hasNewGameIntent,
   removeNewGameIntent,
+  withCategory,
+  withPlatform,
   type GameListState,
   type GameListView
 } from "@/components/games/game-list-state";
@@ -24,10 +27,12 @@ import {
   currency
 } from "@/lib/format";
 import { abortRequest, isAbortError } from "@/lib/request-abort";
+import { normalizeSelectablePlatform, platformDisplayLabel, platformSelectOptions } from "@/lib/games/platforms";
 import { summarizeGameList, type GameListPage } from "@/lib/games/list-summary";
-import type { GameDTO } from "@/lib/games/types";
+import type { GameDTO, GamePlatformCategory } from "@/lib/games/types";
 
 const GameCatalogDrawer = dynamic(() => import("@/components/games/game-catalog-drawer").then((m) => m.GameCatalogDrawer), { loading: () => null });
+const GameCoverDrawer = dynamic(() => import("@/components/games/game-cover-drawer").then((m) => m.GameCoverDrawer), { loading: () => null });
 const GameManualCreateDrawer = dynamic(() => import("@/components/games/game-manual-create-drawer").then((m) => m.GameManualCreateDrawer), { loading: () => null });
 const GameImportDrawer = dynamic(() => import("@/components/games/game-import-drawer").then((m) => m.GameImportDrawer), { loading: () => null });
 const GameOwnershipDrawer = dynamic(() => import("@/components/games/game-ownership-drawer").then((m) => m.GameOwnershipDrawer), { loading: () => null });
@@ -39,9 +44,12 @@ const TABS: { key: GameListView; label: string }[] = [
   { key: "wishlist", label: "愿望单" }
 ];
 
-const PLATFORM_OPTIONS = ["Steam", "Switch", "PS5", "PS4", "Xbox", "Epic", "GOG", "AppStore", "Other"].map(
-  (v) => ({ value: v, label: v })
-);
+const CATEGORY_TABS: { key: GamePlatformCategory | ""; label: string }[] = [
+  { key: "", label: "全部游戏" },
+  { key: "console", label: "主机游戏" },
+  { key: "pc", label: "PC 游戏" }
+];
+
 const OWNERSHIP_STATUS_OPTIONS = ["ACTIVE", "SOLD", "RETURNED", "ACCESS_ENDED"].map((v) => ({
   value: v,
   label: gameOwnershipStatusLabel[v] ?? v
@@ -82,6 +90,19 @@ function optionLabel(options: { value: string; label: string }[], value: string)
 
 type ClearableGameFilterKey = "search" | "platform" | "ownershipStatus" | "playStatus" | "acquisitionType" | "mediaFormat" | "wishPriority" | "wishPlatform";
 
+function buildGameLibraryQuery(state: GameListState, page: number) {
+  const params = new URLSearchParams(serializeGameListState(state));
+  if (page > 1) params.set("page", String(page));
+  return params.toString();
+}
+
+function buildGameLibraryUrl(state: GameListState, page: number) {
+  const query = buildGameLibraryQuery(state, page);
+  return query ? `${window.location.pathname}?${query}` : window.location.pathname;
+}
+
+class GameListLoadError extends Error {}
+
 export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string }) {
   const [state, setState] = useState<GameListState>(() =>
     parseGameListState(new URLSearchParams(initialQuery))
@@ -89,7 +110,7 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
   const [games, setGames] = useState<GameDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(() => parseGameListPage(new URLSearchParams(initialQuery)));
   const [total, setTotal] = useState(0);
   const [summary, setSummary] = useState(() => summarizeGameList([]));
   const [debouncedSearch, setDebouncedSearch] = useState(state.search);
@@ -97,6 +118,7 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
   const [manualCreateOpen, setManualCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [editingGame, setEditingGame] = useState<GameDTO | null>(null);
+  const [coverGame, setCoverGame] = useState<GameDTO | null>(null);
   const [ownershipGame, setOwnershipGame] = useState<GameDTO | null>(null);
   const [ownershipAcquire, setOwnershipAcquire] = useState(false);
   const [wishGame, setWishGame] = useState<GameDTO | null>(null);
@@ -108,17 +130,50 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
     window.setTimeout(() => setToast(""), 2600);
   }
 
-  function patchState(patch: Partial<GameListState>) {
-    if (Object.keys(patch).some(key => key !== "mode")) setPage(1);
-    setState((current) => ({ ...current, ...patch }));
+  /** 统一提交状态：默认回到第 1 页；离散筛选写入历史以支持前进后退。 */
+  function applyState(next: GameListState, options: { history?: boolean; page?: number } = {}) {
+    const nextPage = options.page ?? 1;
+    setState(next);
+    setPage(nextPage);
+    if (options.history) {
+      window.history.pushState(null, "", buildGameLibraryUrl(next, nextPage));
+    }
+  }
+
+  function patchState(
+    patch: Partial<GameListState>,
+    options: { history?: boolean; keepPage?: boolean } = {}
+  ) {
+    applyState(
+      { ...state, ...patch },
+      { history: options.history, page: options.keepPage ? page : 1 }
+    );
+  }
+
+  function changePage(nextPage: number) {
+    setPage(nextPage);
+    window.history.pushState(null, "", buildGameLibraryUrl(state, nextPage));
+  }
+
+  function changeCategory(category: GamePlatformCategory | "") {
+    applyState(withCategory(state, category), { history: true });
   }
 
   function clearGameFilter(key: ClearableGameFilterKey) {
-    patchState({ [key]: "" } as Partial<GameListState>);
+    if (key === "platform") {
+      applyState(withPlatform(state, "", "library"), { history: true });
+      return;
+    }
+    if (key === "wishPlatform") {
+      applyState(withPlatform(state, "", "wishlist"), { history: true });
+      return;
+    }
+    patchState({ [key]: "" } as Partial<GameListState>, { history: true });
   }
 
   function clearAllGameFilters() {
-    patchState({
+    applyState({
+      ...state,
       search: "",
       platform: "",
       ownershipStatus: "",
@@ -131,7 +186,7 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
       ratingMax: "",
       wishPriority: "",
       wishPlatform: ""
-    });
+    }, { history: true });
   }
 
   const isWishlist = state.view === "wishlist";
@@ -140,9 +195,9 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
     if (state.search.trim()) filters.push({ key: "search", label: "名称", value: state.search.trim() });
     if (isWishlist) {
       if (state.wishPriority) filters.push({ key: "wishPriority", label: "优先级", value: optionLabel([{ value: "HIGH", label: "高" }, { value: "MEDIUM", label: "中" }, { value: "LOW", label: "低" }], state.wishPriority) });
-      if (state.wishPlatform) filters.push({ key: "wishPlatform", label: "期望平台", value: state.wishPlatform });
+      if (state.wishPlatform) filters.push({ key: "wishPlatform", label: "期望平台", value: platformDisplayLabel(state.wishPlatform) });
     } else {
-      if (state.platform) filters.push({ key: "platform", label: "平台", value: state.platform });
+      if (state.platform) filters.push({ key: "platform", label: "平台", value: platformDisplayLabel(state.platform) });
       if (state.ownershipStatus) filters.push({ key: "ownershipStatus", label: "持有状态", value: optionLabel(OWNERSHIP_STATUS_OPTIONS, state.ownershipStatus) });
       if (state.playStatus) filters.push({ key: "playStatus", label: "游玩状态", value: optionLabel(PLAY_STATUS_OPTIONS, state.playStatus) });
       if (state.acquisitionType) filters.push({ key: "acquisitionType", label: "获得方式", value: optionLabel(ACQUISITION_OPTIONS, state.acquisitionType) });
@@ -159,11 +214,23 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
   }, [initialQuery]);
 
   useEffect(() => {
-    const query = serializeGameListState(state);
-    const url = query ? `${window.location.pathname}?${query}` : window.location.pathname;
+    const url = buildGameLibraryUrl(state, page);
     const currentUrl = `${window.location.pathname}${window.location.search}`;
     if (currentUrl !== url) window.history.replaceState(null, "", url);
-  }, [state]);
+  }, [state, page]);
+
+  // 前进 / 后退恢复分类、筛选与分页，粘贴链接与刷新走同一套解析。
+  useEffect(() => {
+    function handlePopState() {
+      const params = new URLSearchParams(window.location.search);
+      const next = parseGameListState(params);
+      setState(next);
+      setPage(parseGameListPage(params));
+      setDebouncedSearch(next.search);
+    }
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(state.search), 220);
@@ -177,6 +244,7 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
     async function load() {
       try {
         const params = new URLSearchParams({ view: state.view, page: String(page), pageSize: "48", sort: state.sort });
+        if (state.category) params.set("category", state.category);
         if (state.view !== "wishlist") {
           if (debouncedSearch) params.set("search", debouncedSearch);
           if (state.platform) params.set("platform", state.platform);
@@ -195,23 +263,51 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
           if (state.wishPlatform) params.set("wishPlatform", state.wishPlatform);
         }
         const res = await fetch(`/api/games?${params.toString()}`, { signal: controller.signal });
-        if (!res.ok) throw new Error("游戏库数据加载失败");
+        if (!res.ok) {
+          const body = await res.json().catch(() => null);
+          // 仅校验类错误展示服务端说明；服务不可用等错误保持统一中文提示。
+          throw new GameListLoadError(
+            res.status === 400 && typeof body?.error === "string"
+              ? body.error
+              : "游戏库暂时无法加载，请重试。"
+          );
+        }
         const result: GameListPage = await res.json();
-        if (!Array.isArray(result.items)) throw new Error("游戏库数据格式无效");
+        if (!Array.isArray(result.items)) throw new GameListLoadError("游戏库数据格式无效");
         if (controller.signal.aborted) return;
         setGames(result.items); setTotal(result.total); setSummary(result.summary); setPage(result.page);
       } catch (error) {
         if (isAbortError(error, controller.signal)) return;
-        setLoadError("游戏库暂时无法加载，请重试。");
+        setLoadError(
+          error instanceof GameListLoadError ? error.message : "游戏库暂时无法加载，请重试。"
+        );
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
     }
     load();
     return () => abortRequest(controller);
-  }, [state.view, debouncedSearch, state.platform, state.ownershipStatus, state.playStatus, state.acquisitionType, state.mediaFormat, state.store, state.genre, state.ratingMin, state.ratingMax, state.sort, state.wishPriority, state.wishPlatform, reloadToken, page]);
+  }, [state.view, state.category, debouncedSearch, state.platform, state.ownershipStatus, state.playStatus, state.acquisitionType, state.mediaFormat, state.store, state.genre, state.ratingMin, state.ratingMax, state.sort, state.wishPriority, state.wishPlatform, reloadToken, page]);
 
   const sortOptions = isWishlist ? WISH_SORT_OPTIONS : LIBRARY_SORT_OPTIONS;
+  const platformOptions = platformSelectOptions({
+    category: state.category,
+    currentValue: isWishlist ? state.wishPlatform : state.platform,
+    includeEmpty: true,
+    includeOtherFilter: true,
+    emptyLabel: isWishlist ? "全部期望平台" : "全部平台"
+  });
+  const scopeLabel = state.platform
+    ? platformDisplayLabel(state.platform)
+    : state.category === "console"
+      ? "主机游戏"
+      : state.category === "pc"
+        ? "PC 游戏"
+        : "全部游戏";
+  const createPlatformContext = normalizeSelectablePlatform(
+    isWishlist ? state.wishPlatform : state.platform
+  );
+  const listQuery = buildGameLibraryQuery(state, page);
 
   return (
     <section className="game-library-shell">
@@ -270,6 +366,29 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
       )}
 
       <div className="toolbar game-library-toolbar">
+        <div className="game-library-category-row">
+          <SlidingPills className="segmented-control game-library-category-pills" role="group" aria-label="游戏分类">
+            {CATEGORY_TABS.map((tab) => (
+              <button
+                key={tab.key || "all"}
+                type="button"
+                aria-pressed={state.category === tab.key}
+                className={`segmented-btn ${state.category === tab.key ? "active" : ""}`}
+                onClick={() => changeCategory(tab.key)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </SlidingPills>
+          {!isWishlist && (state.category || state.platform) && (
+            <span className="game-library-scope-hint">当前范围：{scopeLabel}</span>
+          )}
+          {isWishlist && (state.category || state.wishPlatform) && (
+            <span className="game-library-scope-hint">
+              当前范围：{state.wishPlatform ? platformDisplayLabel(state.wishPlatform) : scopeLabel}
+            </span>
+          )}
+        </div>
         <div className="game-library-filter-row">
           <div className="game-library-search">
             <Icon name="search-line" size="tag" />
@@ -283,16 +402,16 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
           </div>
           {!isWishlist ? (
             <>
-              <CustomSelect name="platform" value={state.platform} onChange={(v) => patchState({ platform: v })} options={emptyOptions(PLATFORM_OPTIONS)} placeholder="全部平台" selectedLabelPrefix="平台：" />
-              <CustomSelect name="ownershipStatus" value={state.ownershipStatus} onChange={(v) => patchState({ ownershipStatus: v })} options={emptyOptions(OWNERSHIP_STATUS_OPTIONS)} placeholder="全部持有状态" selectedLabelPrefix="持有状态：" />
-              <CustomSelect name="playStatus" value={state.playStatus} onChange={(v) => patchState({ playStatus: v })} options={emptyOptions(PLAY_STATUS_OPTIONS)} placeholder="全部游玩状态" selectedLabelPrefix="游玩状态：" />
-              <CustomSelect name="acquisitionType" value={state.acquisitionType} onChange={(v) => patchState({ acquisitionType: v })} options={emptyOptions(ACQUISITION_OPTIONS)} placeholder="全部获得方式" selectedLabelPrefix="获得方式：" />
-              <CustomSelect name="mediaFormat" value={state.mediaFormat} onChange={(v) => patchState({ mediaFormat: v })} options={emptyOptions(MEDIA_OPTIONS)} placeholder="全部载体" selectedLabelPrefix="载体：" />
+              <CustomSelect name="platform" value={state.platform} onChange={(v) => applyState(withPlatform(state, v, "library"), { history: true })} options={platformOptions} placeholder="全部平台" selectedLabelPrefix="平台：" />
+              <CustomSelect name="ownershipStatus" value={state.ownershipStatus} onChange={(v) => patchState({ ownershipStatus: v }, { history: true })} options={emptyOptions(OWNERSHIP_STATUS_OPTIONS)} placeholder="全部持有状态" selectedLabelPrefix="持有状态：" />
+              <CustomSelect name="playStatus" value={state.playStatus} onChange={(v) => patchState({ playStatus: v }, { history: true })} options={emptyOptions(PLAY_STATUS_OPTIONS)} placeholder="全部游玩状态" selectedLabelPrefix="游玩状态：" />
+              <CustomSelect name="acquisitionType" value={state.acquisitionType} onChange={(v) => patchState({ acquisitionType: v }, { history: true })} options={emptyOptions(ACQUISITION_OPTIONS)} placeholder="全部获得方式" selectedLabelPrefix="获得方式：" />
+              <CustomSelect name="mediaFormat" value={state.mediaFormat} onChange={(v) => patchState({ mediaFormat: v }, { history: true })} options={emptyOptions(MEDIA_OPTIONS)} placeholder="全部载体" selectedLabelPrefix="载体：" />
             </>
           ) : (
             <>
-              <CustomSelect name="wishPriority" value={state.wishPriority} onChange={(v) => patchState({ wishPriority: v as GameListState["wishPriority"] })} options={[{ value: "", label: "全部优先级" }, { value: "HIGH", label: "高" }, { value: "MEDIUM", label: "中" }, { value: "LOW", label: "低" }]} placeholder="全部优先级" selectedLabelPrefix="优先级：" />
-              <CustomSelect name="wishPlatform" value={state.wishPlatform} onChange={(v) => patchState({ wishPlatform: v })} options={emptyOptions(PLATFORM_OPTIONS)} placeholder="全部期望平台" selectedLabelPrefix="期望平台：" />
+              <CustomSelect name="wishPriority" value={state.wishPriority} onChange={(v) => patchState({ wishPriority: v as GameListState["wishPriority"] }, { history: true })} options={[{ value: "", label: "全部优先级" }, { value: "HIGH", label: "高" }, { value: "MEDIUM", label: "中" }, { value: "LOW", label: "低" }]} placeholder="全部优先级" selectedLabelPrefix="优先级：" />
+              <CustomSelect name="wishPlatform" value={state.wishPlatform} onChange={(v) => applyState(withPlatform(state, v, "wishlist"), { history: true })} options={platformOptions} placeholder="全部期望平台" selectedLabelPrefix="期望平台：" />
             </>
           )}
         </div>
@@ -324,19 +443,19 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
                 role="tab"
                 aria-selected={state.view === tab.key}
                 className={`segmented-btn ${state.view === tab.key ? "active" : ""}`}
-                onClick={() => patchState({ view: tab.key, sort: tab.key === "wishlist" ? "priority" : "recent_purchase" })}
+                onClick={() => patchState({ view: tab.key, sort: tab.key === "wishlist" ? "priority" : "recent_purchase" }, { history: true })}
               >
                 {tab.label}
               </button>
             ))}
           </SlidingPills>
           <div className="game-library-secondary-actions">
-            <CustomSelect name="sort" value={state.sort} onChange={(v) => patchState({ sort: v as GameListState["sort"] })} options={sortOptions} selectedLabelPrefix="排序：" />
+            <CustomSelect name="sort" value={state.sort} onChange={(v) => patchState({ sort: v as GameListState["sort"] }, { history: true })} options={sortOptions} selectedLabelPrefix="排序：" />
             <SlidingPills className="segmented-control game-library-view-toggle" role="group" aria-label="视图切换">
-              <button type="button" aria-label="封面视图" aria-pressed={state.mode === "grid"} className={`segmented-btn ${state.mode === "grid" ? "active" : ""}`} onClick={() => patchState({ mode: "grid" })}>
+              <button type="button" aria-label="封面视图" aria-pressed={state.mode === "grid"} className={`segmented-btn ${state.mode === "grid" ? "active" : ""}`} onClick={() => patchState({ mode: "grid" }, { keepPage: true })}>
                 <Icon name="layout-grid-line" size="tag" /><span>卡片</span>
               </button>
-              <button type="button" aria-label="表格视图" aria-pressed={state.mode === "table"} className={`segmented-btn ${state.mode === "table" ? "active" : ""}`} onClick={() => patchState({ mode: "table" })}>
+              <button type="button" aria-label="表格视图" aria-pressed={state.mode === "table"} className={`segmented-btn ${state.mode === "table" ? "active" : ""}`} onClick={() => patchState({ mode: "table" }, { keepPage: true })}>
                 <Icon name="table-line" size="tag" /><span>列表</span>
               </button>
             </SlidingPills>
@@ -350,19 +469,22 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
       ) : loadError && games.length === 0 ? null : isWishlist ? (
         <GameWishList
           games={games}
+          listQuery={listQuery}
           onAcquire={(game) => { setOwnershipGame(game); setOwnershipAcquire(true); }}
         />
       ) : (
         <GameLibraryList
           games={games}
           mode={state.mode}
+          listQuery={listQuery}
           onEdit={(game) => { setEditingGame(game); setCatalogOpen(true); }}
+          onManageCover={(game) => setCoverGame(game)}
           onImport={() => setImportOpen(true)}
           onCreate={() => setManualCreateOpen(true)}
         />
       )}
 
-      <ListPagination page={page} pageSize={48} total={total} loading={loading} onChange={setPage} />
+      <ListPagination page={page} pageSize={48} total={total} loading={loading} onChange={changePage} />
       {catalogOpen && (
         <GameCatalogDrawer
           game={editingGame}
@@ -370,8 +492,17 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
           onSaved={(message) => { showToast(message); setReloadToken((value) => value + 1); }}
         />
       )}
+      {coverGame && (
+        <GameCoverDrawer
+          game={coverGame}
+          onClose={() => setCoverGame(null)}
+          onSaved={(message) => { showToast(message); setReloadToken((value) => value + 1); }}
+        />
+      )}
       {manualCreateOpen && (
         <GameManualCreateDrawer
+          initialPlatform={createPlatformContext}
+          initialCategory={state.category}
           onClose={() => setManualCreateOpen(false)}
           onSaved={(_game, message) => {
             showToast(message);
@@ -381,12 +512,19 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
         />
       )}
       {importOpen && (
-        <GameImportDrawer onClose={() => setImportOpen(false)} onSaved={(message) => { showToast(message); setReloadToken((value) => value + 1); }} />
+        <GameImportDrawer
+          initialPlatform={createPlatformContext}
+          initialCategory={state.category}
+          onClose={() => setImportOpen(false)}
+          onSaved={(message) => { showToast(message); setReloadToken((value) => value + 1); }}
+        />
       )}
       {ownershipGame && (
         <GameOwnershipDrawer
           game={ownershipGame}
           acquireMode={ownershipAcquire}
+          initialPlatform={ownershipAcquire ? ownershipGame.wish?.desiredPlatform ?? "" : createPlatformContext}
+          initialCategory={ownershipAcquire ? "" : state.category}
           onClose={() => { setOwnershipGame(null); setOwnershipAcquire(false); }}
           onSaved={(message) => {
             showToast(message);
@@ -396,7 +534,13 @@ export function GameLibraryShell({ initialQuery = "" }: { initialQuery?: string 
         />
       )}
       {wishGame && (
-        <GameWishDrawer game={wishGame} onClose={() => setWishGame(null)} onSaved={(message) => { showToast(message); setReloadToken((value) => value + 1); }} />
+        <GameWishDrawer
+          game={wishGame}
+          initialPlatform={state.wishPlatform}
+          initialCategory={state.category}
+          onClose={() => setWishGame(null)}
+          onSaved={(message) => { showToast(message); setReloadToken((value) => value + 1); }}
+        />
       )}
       {toast && <div className="game-library-toast" role="status">{toast}</div>}
     </section>

@@ -14,8 +14,10 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const view = searchParams.get("view");
+    const categoryValue = searchParams.get("category");
     const filters: GameListFilters = {
       view: view === "history" || view === "wishlist" ? view : "library",
+      category: categoryValue === "console" || categoryValue === "pc" ? categoryValue : undefined,
       search: searchParams.get("search") ?? undefined,
       platform: searchParams.get("platform") ?? undefined,
       ownershipStatus: (searchParams.get("ownershipStatus") ?? undefined) as

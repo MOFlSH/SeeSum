@@ -5,38 +5,55 @@ import { FormEvent, useState } from "react";
 import { DatePicker, isoDate, todayDate } from "@/components/date-picker";
 import { CustomSelect } from "@/components/custom-select";
 import { Icon } from "@/components/icon";
-import { gameAcquisitionTypeLabel, gameMediaFormatV2Label } from "@/lib/format";
+import { gameAcquisitionTypeLabel } from "@/lib/format";
+import {
+  defaultMediaFormatForPlatform,
+  isPlatformMediaCombinationValid,
+  isReservedPlatformValue,
+  normalizeSelectablePlatform,
+  platformGroupOf
+} from "@/lib/games/platforms";
+import { GamePlatformPicker } from "@/components/games/game-platform-picker";
 import { useDialogFocus } from "@/components/use-dialog-focus";
-import type { GameDTO, GameOwnershipDTO } from "@/lib/games/types";
+import type { GameDTO, GameOwnershipDTO, GamePlatformCategory, GamePlatformGroup } from "@/lib/games/types";
 
-const MEDIA_OPTIONS = ["DIGITAL", "CARTRIDGE", "DISC"].map((value) => ({
-  value,
-  label: gameMediaFormatV2Label[value] ?? value
-}));
 const ACQUISITION_OPTIONS = ["PURCHASED", "FREE_CLAIM", "GIFT", "SUBSCRIPTION", "BORROWED"].map(
   (value) => ({ value, label: gameAcquisitionTypeLabel[value] ?? value })
-);
-const PLATFORM_OPTIONS = ["Steam", "Switch", "PS5", "PS4", "Xbox", "Epic", "GOG", "AppStore", "Other"].map(
-  (v) => ({ value: v, label: v })
 );
 
 export function GameOwnershipDrawer({
   game,
   ownership,
   acquireMode = false,
+  initialPlatform = "",
+  initialCategory = "",
   onClose,
   onSaved
 }: {
   game: GameDTO;
   ownership?: GameOwnershipDTO | null;
   acquireMode?: boolean;
+  initialPlatform?: string;
+  initialCategory?: GamePlatformCategory | "";
   onClose: () => void;
   onSaved?: (message: string) => void;
 }) {
   const isEdit = Boolean(ownership);
-  const [mediaFormat, setMediaFormat] = useState<string>(ownership?.mediaFormat ?? "DIGITAL");
+  const originalPlatform = ownership?.platform ?? "";
+  const originalMediaFormat = ownership?.mediaFormat ?? "";
+  const startingPlatform = normalizeSelectablePlatform(
+    ownership?.platform
+    ?? ((acquireMode ? game.wish?.desiredPlatform ?? "" : "") || initialPlatform)
+  );
+  const startingCategory: GamePlatformGroup | "" = startingPlatform
+    ? platformGroupOf(startingPlatform)
+    : initialCategory ?? "";
+  const [category, setCategory] = useState<GamePlatformGroup | "">(startingCategory);
+  const [platform, setPlatform] = useState(startingPlatform);
+  const [mediaFormat, setMediaFormat] = useState<string>(
+    ownership?.mediaFormat ?? (startingPlatform ? defaultMediaFormatForPlatform(startingPlatform) : "")
+  );
   const [acquisitionType, setAcquisitionType] = useState<string>(ownership?.acquisitionType ?? (acquireMode ? "PURCHASED" : "FREE_CLAIM"));
-  const [platform, setPlatform] = useState(ownership?.platform ?? "Steam");
   const [purchaseDate, setPurchaseDate] = useState(ownership ? (ownership.purchaseDate ? isoDate(ownership.purchaseDate) : "") : todayDate());
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -56,7 +73,19 @@ export function GameOwnershipDrawer({
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const nextErrors: Record<string, string> = {};
-    if (!platform) nextErrors.platform = "请选择平台。";
+    if (!platform || isReservedPlatformValue(platform)) nextErrors.platform = "请选择具体平台。";
+    if (!mediaFormat) nextErrors.mediaFormat = "请选择载体。";
+    else if (
+      platform &&
+      !isPlatformMediaCombinationValid({
+        platform,
+        mediaFormat,
+        originalPlatform,
+        originalMediaFormat
+      })
+    ) {
+      nextErrors.mediaFormat = "该载体与所选平台不兼容，请重新选择。";
+    }
     const paidAmountText = String(data.get("paidAmountCny") ?? "").trim();
     const paidAmountCny = paidAmountText ? Number(paidAmountText) : null;
     if (paidAmountText && (paidAmountCny === null || !Number.isFinite(paidAmountCny) || paidAmountCny < 0)) {
@@ -110,7 +139,7 @@ export function GameOwnershipDrawer({
 
   return <ViewportPortal>
     <div className="record-drawer-backdrop">
-      <aside ref={dialogRef} className="record-drawer-panel" role="dialog" aria-modal="true" aria-label={title}>
+      <aside ref={dialogRef} className="record-drawer-panel game-record-drawer-panel" role="dialog" aria-modal="true" aria-label={title}>
         <header className="record-drawer-head">
           <div>
             <h2>{title}</h2>
@@ -120,76 +149,89 @@ export function GameOwnershipDrawer({
             <Icon name="close" size="card" />
           </button>
         </header>
-        <form className="asset-drawer-form" id="game-ownership-form" onSubmit={submit} style={{ flex: 1, overflowY: "auto", minHeight: 0, padding: "20px 24px" }}>
+        <form className="asset-drawer-form" id="game-ownership-form" onSubmit={submit}>
           <div className="form-section">
             <h3 className="section-title">版本信息</h3>
+            <GamePlatformPicker
+              platform={platform}
+              mediaFormat={mediaFormat}
+              category={category}
+              isEditing={isEdit}
+              originalPlatform={originalPlatform}
+              originalMediaFormat={originalMediaFormat}
+              onChange={(next) => {
+                setPlatform(next.platform);
+                setMediaFormat(next.mediaFormat);
+                setCategory(next.category);
+              }}
+              platformError={errors.platform}
+              mediaError={errors.mediaFormat}
+            />
             <div className="form-grid two">
-              <div className="field">
-                <span>平台 *</span>
-                <CustomSelect name="platform" value={platform} onChange={setPlatform} options={PLATFORM_OPTIONS} />
-                {errors.platform && <em className="field-error">{errors.platform}</em>}
-              </div>
               <label className="field">
-                <span>版本名（标准版 / 豪华版…）</span>
-                <input className="input" name="editionName" defaultValue={ownership?.editionName ?? ""} placeholder="标准版" data-dialog-autofocus />
+                <span>版本名</span>
+                <input className="input" name="editionName" defaultValue={ownership?.editionName ?? ""} placeholder="标准版 / 豪华版…" />
               </label>
-            </div>
-            <div className="form-grid three">
-              <div className="field">
-                <span>载体</span>
-                <CustomSelect name="mediaFormat" value={mediaFormat} onChange={setMediaFormat} options={MEDIA_OPTIONS} />
-              </div>
-              <div className="field">
-                <span>获得方式</span>
-                <CustomSelect name="acquisitionType" value={acquisitionType} onChange={setAcquisitionType} options={ACQUISITION_OPTIONS} />
-              </div>
               <label className="field">
                 <span>区服</span>
                 <input className="input" name="region" defaultValue={ownership?.region ?? ""} placeholder="CN / HK / JP / US" />
               </label>
             </div>
+          </div>
+
+          <div className="form-section">
+            <h3 className="section-title">获取与来源</h3>
             <div className="form-grid two">
+              <div className="field">
+                <span>获得方式</span>
+                <CustomSelect name="acquisitionType" value={acquisitionType} onChange={setAcquisitionType} options={ACQUISITION_OPTIONS} />
+              </div>
               <label className="field">
                 <span>商店</span>
                 <input className="input" name="store" defaultValue={ownership?.store ?? ""} placeholder="Steam / Nintendo eShop…" />
               </label>
+            </div>
+            <div className="form-grid two">
               <label className="field">
                 <span>购买渠道</span>
                 <input className="input" name="purchaseChannel" defaultValue={ownership?.purchaseChannel ?? ""} placeholder="淘宝 / 京东 / 线下…" />
               </label>
+              <label className="field">
+                <span>订单号</span>
+                <input className="input" name="orderNumber" defaultValue={ownership?.orderNumber ?? ""} />
+              </label>
             </div>
-            <label className="field">
-              <span>订单号</span>
-              <input className="input" name="orderNumber" defaultValue={ownership?.orderNumber ?? ""} />
-            </label>
           </div>
 
           <div className="form-section">
             <h3 className="section-title">金额与日期</h3>
             <div className="form-grid two">
               <label className="field">
+                <span>人民币实际支付金额 {acquisitionType === "PURCHASED" ? "*" : ""}</span>
+                <input className="input" name="paidAmountCny" defaultValue={ownership?.paidAmountCny != null ? String(ownership.paidAmountCny) : ""} inputMode="decimal" placeholder={acquisitionType === "PURCHASED" ? "填写实际支付金额" : "免费 / 赠送 / 借用可留空"} aria-invalid={Boolean(errors.paidAmountCny)} aria-describedby={errors.paidAmountCny ? "game-ownership-paid-error" : undefined} />
+                {errors.paidAmountCny && <em id="game-ownership-paid-error" className="field-error">{errors.paidAmountCny}</em>}
+              </label>
+              <div className="field">
+                <span>购入 / 获得日期</span>
+                <DatePicker name="purchaseDate" value={purchaseDate} onChange={setPurchaseDate} />
+              </div>
+            </div>
+            <div className="form-grid two">
+              <label className="field">
                 <span>原币金额</span>
-                <input className="input" name="originalPrice" defaultValue={ownership?.originalPrice != null ? String(ownership.originalPrice) : ""} inputMode="decimal" />
+                <input className="input" name="originalPrice" defaultValue={ownership?.originalPrice != null ? String(ownership.originalPrice) : ""} inputMode="decimal" aria-invalid={Boolean(errors.originalPrice)} aria-describedby={errors.originalPrice ? "game-ownership-original-error" : undefined} />
+                {errors.originalPrice && <em id="game-ownership-original-error" className="field-error">{errors.originalPrice}</em>}
               </label>
               <label className="field">
                 <span>原币币种</span>
                 <input className="input" name="originalCurrency" defaultValue={ownership?.originalCurrency ?? ""} placeholder="CNY / USD / JPY" maxLength={3} />
               </label>
             </div>
-            <label className="field">
-              <span>人民币实际支付金额 {acquisitionType === "PURCHASED" ? "*" : ""}</span>
-              <input className="input" name="paidAmountCny" defaultValue={ownership?.paidAmountCny != null ? String(ownership.paidAmountCny) : ""} inputMode="decimal" placeholder={acquisitionType === "PURCHASED" ? "填写实际支付金额" : "免费 / 赠送 / 借用可留空"} />
-              {errors.paidAmountCny && <em className="field-error">{errors.paidAmountCny}</em>}
-            </label>
-            <div className="field">
-              <span>购入 / 获得日期</span>
-              <DatePicker name="purchaseDate" value={purchaseDate} onChange={setPurchaseDate} />
-            </div>
           </div>
-          {errors.submit && <p className="form-error">{errors.submit}</p>}
+          {errors.submit && <p className="form-error" role="alert">{errors.submit}</p>}
         </form>
         <footer className="record-drawer-footer">
-              <button className="btn" type="button" disabled={saving} onClick={closeDrawer}>取消</button>
+          <button className="btn secondary" type="button" disabled={saving} onClick={closeDrawer}>取消</button>
           <button className="btn primary" type="submit" form="game-ownership-form" disabled={saving}>
             {saving ? "保存中…" : isEdit ? "保存修改" : acquireMode ? "确认已购入" : "新增版本"}
           </button>

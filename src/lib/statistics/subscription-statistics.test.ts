@@ -102,6 +102,24 @@ test("30 天内待续费排除过期、取消、终身、一次性", () => {
   assert.equal(metric(stats, "renewals-unknown-amount-count").value, 1);
 });
 
+test("分布项使用中文展示标签，同时保留原始筛选值", () => {
+  const stats = build();
+  const yearly = stats.distributions.find((d) => d.key === "cycle-YEARLY");
+  assert.ok(yearly);
+  assert.equal(yearly.name, "YEARLY");
+  assert.equal(yearly.label, "每年");
+
+  const official = stats.distributions.find((d) => d.key === "source-official");
+  assert.ok(official);
+  assert.equal(official.label, "官网自购");
+
+  const missingSource = build({
+    subscriptions: fixtureSubscriptions.map((s) => (s.id === "sub-s1" ? { ...s, subscriptionSource: null } : s)),
+  }).distributions.find((d) => d.key === "source-unknown");
+  assert.ok(missingSource);
+  assert.equal(missingSource.label, "未填写");
+});
+
 test("paid 账单恰好位于边界计入，failed 在边界内不计入", () => {
   const stats = build({ filters: monthFilters("2026-02-05", "2026-02-05") });
   // 02-05 当天：S1 paid 30 计入；S1 03-05 failed 不在范围

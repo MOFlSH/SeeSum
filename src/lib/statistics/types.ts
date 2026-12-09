@@ -47,6 +47,8 @@ export type DataQualityIssue = {
 export type DistributionItem = {
   key: string;
   name: string;
+  /** 图表展示名；枚举值优先使用中文标签，保留 name 作为原始筛选值。 */
+  label?: string;
   value: number;
   count?: number;
   color?: string;

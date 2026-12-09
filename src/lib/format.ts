@@ -24,6 +24,16 @@ export const billingCycleLabel: Record<string, string> = {
   CUSTOM: "自定义周期"
 };
 
+export const subscriptionSourceLabel: Record<string, string> = {
+  official: "官网自购",
+  app_store: "Apple App Store",
+  google_play: "Google Play",
+  third_party: "第三方平台",
+  bundled: "随设备 / 套餐权益",
+  gift: "赠送 / 兑换",
+  other: "其他来源"
+};
+
 export const gameAddOnTypeLabel: Record<string, string> = {
   DLC: "DLC",
   SeasonPass: "季票",
@@ -63,6 +73,12 @@ export const gameMediaFormatV2Label: Record<string, string> = {
   DIGITAL: "数字版",
   CARTRIDGE: "卡带",
   DISC: "光盘"
+};
+
+export const gameWishPriorityLabel: Record<string, string> = {
+  HIGH: "高",
+  MEDIUM: "中",
+  LOW: "低"
 };
 
 let serverCookies: (() => any) | undefined;

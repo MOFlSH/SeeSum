@@ -135,6 +135,32 @@ test("import: ownership destination creates catalog, external link, and ownershi
   assert.equal(link?.externalId, "1245620");
 });
 
+test("import: description from the candidate snapshot is stored on the new catalog", async () => {
+  const result = await service.importCandidate({
+    destination: "ownership",
+    candidateSnapshot: { ...candidate, description: "A silent knight descends into Hallownest." },
+    ownershipInput: { platform: "Steam", mediaFormat: "DIGITAL", acquisitionType: "PURCHASED", paidAmountCny: 36 }
+  });
+
+  const stored = await prisma.game.findUniqueOrThrow({ where: { id: result.game.id } });
+  assert.equal(stored.description, "A silent knight descends into Hallownest.");
+  assert.equal(result.game.description, "A silent knight descends into Hallownest.");
+});
+
+test("import: reusing a catalog keeps its description when the snapshot has none", async () => {
+  const game = await prisma.game.create({ data: { title: "Hollow Knight", description: "已有简介" } });
+  await prisma.gameExternalLink.create({ data: { gameId: game.id, source: "steam", externalId: "1245620" } });
+
+  await service.importCandidate({
+    destination: "ownership",
+    candidateSnapshot: candidate,
+    ownershipInput: { platform: "Steam", mediaFormat: "DIGITAL", acquisitionType: "FREE_CLAIM" }
+  });
+
+  const after = await prisma.game.findUniqueOrThrow({ where: { id: game.id } });
+  assert.equal(after.description, "已有简介");
+});
+
 test("import: metadata sync updates title but never overwrites rating, play status, or notes", async () => {
   const game = await prisma.game.create({
     data: { title: "Old Title", playStatus: "FINISHED", rating: 8.5, notes: "keep" }
@@ -280,4 +306,258 @@ test("批量预览只读取一次匹配字段，分类结果与逐项分类一�
   const result = await batchService.classifyMany(snapshots);
   assert.equal(reads, 1);
   assert.deepEqual(result, await Promise.all(snapshots.map(snapshot => service.classify(snapshot))));
+});
+
+test("import: ownership destination rejects incompatible platform and carrier", async () => {
+  await assert.rejects(
+    service.importCandidate({
+      destination: "ownership",
+      candidateSnapshot: candidate,
+      ownershipInput: {
+        platform: "Steam",
+        mediaFormat: "DISC",
+        acquisitionType: "FREE_CLAIM"
+      }
+    }),
+    /不兼容/
+  );
+  assert.equal(await prisma.game.count(), 0, "事务回滚后不能留下档案");
+  assert.equal(await prisma.gameOwnership.count(), 0);
+  assert.equal(await prisma.gameExternalLink.count(), 0);
+});
+
+test("import rejects the internal collection sentinel as a platform", async () => {
+  await assert.rejects(
+    service.importCandidate({
+      destination: "ownership",
+      candidateSnapshot: candidate,
+      ownershipInput: {
+        platform: "__other__",
+        mediaFormat: "DIGITAL",
+        acquisitionType: "FREE_CLAIM"
+      }
+    }),
+    /内部筛选标识/
+  );
+  assert.equal(await prisma.game.count(), 0);
+});
+
+// ===== 搜索导入愿望单校验（复审遗漏） =====
+
+test("import wishlist rejects reserved platform before creating any data", async () => {
+  await assert.rejects(
+    service.importCandidate({
+      destination: "wishlist",
+      candidateSnapshot: { ...candidate, externalId: "wish-reserved" },
+      wishInput: { desiredPlatform: "__other__", priority: "HIGH" }
+    }),
+    /内部筛选标识/
+  );
+  await assert.rejects(
+    service.importCandidate({
+      destination: "wishlist",
+      candidateSnapshot: { ...candidate, externalId: "wish-reserved-spaces" },
+      wishInput: { desiredPlatform: " __other__ ", priority: "HIGH" }
+    }),
+    /内部筛选标识/
+  );
+  assert.equal(await prisma.game.count(), 0);
+  assert.equal(await prisma.gameExternalLink.count(), 0);
+  assert.equal(await prisma.gameWish.count(), 0);
+});
+
+test("import wishlist rejects reserved platform when updating an existing wish without changing data", async () => {
+  const game = await prisma.game.create({ data: { title: "Existing Wish Game" } });
+  await prisma.gameExternalLink.create({
+    data: { gameId: game.id, source: "steam", externalId: "wish-existing" }
+  });
+  await prisma.gameWish.create({
+    data: {
+      gameId: game.id,
+      desiredPlatform: "Switch",
+      priority: "HIGH",
+      targetPrice: 200,
+      targetCurrency: "CNY",
+      notes: "保持原样"
+    }
+  });
+
+  await assert.rejects(
+    service.importCandidate({
+      destination: "wishlist",
+      candidateSnapshot: { ...candidate, externalId: "wish-existing", title: "Existing Wish Game" },
+      wishInput: { desiredPlatform: " __other__ ", priority: "LOW" }
+    }),
+    /内部筛选标识/
+  );
+
+  const wish = await prisma.gameWish.findUniqueOrThrow({ where: { gameId: game.id } });
+  assert.equal(wish.desiredPlatform, "Switch");
+  assert.equal(wish.priority, "HIGH");
+  assert.equal(wish.targetPrice, 200);
+  assert.equal(wish.targetCurrency, "CNY");
+  assert.equal(wish.notes, "保持原样");
+  assert.equal(await prisma.game.count(), 1);
+  assert.equal(await prisma.gameExternalLink.count(), 1);
+});
+
+test("import wishlist keeps legal, custom, and unspecified platform semantics", async () => {
+  const legal = await service.importCandidate({
+    destination: "wishlist",
+    candidateSnapshot: { ...candidate, externalId: "wish-legal", title: "Legal Wish Game" },
+    wishInput: { desiredPlatform: "Switch", priority: "HIGH", targetPrice: 200, targetCurrency: "CNY" }
+  });
+  assert.equal(legal.wish?.desiredPlatform, "Switch");
+  assert.equal(legal.wish?.priority, "HIGH");
+
+  const custom = await service.importCandidate({
+    destination: "wishlist",
+    candidateSnapshot: { ...candidate, externalId: "wish-custom", title: "Custom Wish Game" },
+    wishInput: { desiredPlatform: "某平台", priority: "LOW" }
+  });
+  assert.equal(custom.wish?.desiredPlatform, "某平台");
+
+  const unspecified = await service.importCandidate({
+    destination: "wishlist",
+    candidateSnapshot: { ...candidate, externalId: "wish-unspecified", title: "Unspecified Wish Game" }
+  });
+  assert.equal(unspecified.wish?.desiredPlatform, null);
+  assert.equal(unspecified.wish?.priority, "MEDIUM", "新建愿望仍保留默认优先级");
+});
+
+test("import wishlist partial update does not overwrite omitted wish fields", async () => {
+  const game = await prisma.game.create({ data: { title: "Partial Wish Game" } });
+  await prisma.gameExternalLink.create({
+    data: { gameId: game.id, source: "steam", externalId: "wish-partial" }
+  });
+  await prisma.gameWish.create({
+    data: {
+      gameId: game.id,
+      desiredPlatform: "PS5",
+      priority: "HIGH",
+      targetPrice: 300,
+      targetCurrency: "CNY",
+      notes: "不要覆盖"
+    }
+  });
+
+  const updated = await service.importCandidate({
+    destination: "wishlist",
+    candidateSnapshot: { ...candidate, externalId: "wish-partial", title: "Partial Wish Game" },
+    wishInput: { priority: "LOW" }
+  });
+  assert.equal(updated.wish?.priority, "LOW");
+  assert.equal(updated.wish?.desiredPlatform, "PS5");
+  assert.equal(updated.wish?.targetPrice, 300);
+  assert.equal(updated.wish?.targetCurrency, "CNY");
+  assert.equal(updated.wish?.notes, "不要覆盖");
+});
+
+// ===== 搜索导入愿望价格 / 币种部分更新 =====
+
+async function seedWishBaseline(label: string) {
+  const game = await prisma.game.create({ data: { title: `价格币种 ${label}` } });
+  await prisma.gameExternalLink.create({
+    data: { gameId: game.id, source: "steam", externalId: `wish-price-${label}` }
+  });
+  await prisma.gameWish.create({
+    data: {
+      gameId: game.id,
+      desiredPlatform: "PS5",
+      priority: "HIGH",
+      targetPrice: 200,
+      targetCurrency: "CNY",
+      notes: "基准备注"
+    }
+  });
+  return {
+    game,
+    snapshot: {
+      ...candidate,
+      externalId: `wish-price-${label}`,
+      title: `价格币种 ${label}`
+    }
+  };
+}
+
+test("import wishlist price/currency partial updates merge with the existing wish", async () => {
+  const priceOnly = await seedWishBaseline("price");
+  const priceResult = await service.importCandidate({
+    destination: "wishlist",
+    candidateSnapshot: priceOnly.snapshot,
+    wishInput: { targetPrice: 150 }
+  });
+  assert.equal(priceResult.wish?.targetPrice, 150);
+  assert.equal(priceResult.wish?.targetCurrency, "CNY");
+
+  const currencyOnly = await seedWishBaseline("currency");
+  const currencyResult = await service.importCandidate({
+    destination: "wishlist",
+    candidateSnapshot: currencyOnly.snapshot,
+    wishInput: { targetCurrency: "USD" }
+  });
+  assert.equal(currencyResult.wish?.targetPrice, 200);
+  assert.equal(currencyResult.wish?.targetCurrency, "USD");
+
+  const bothCleared = await seedWishBaseline("both-null");
+  const clearedResult = await service.importCandidate({
+    destination: "wishlist",
+    candidateSnapshot: bothCleared.snapshot,
+    wishInput: { targetPrice: null, targetCurrency: null }
+  });
+  assert.equal(clearedResult.wish?.targetPrice, null);
+  assert.equal(clearedResult.wish?.targetCurrency, null);
+});
+
+test("import wishlist rejects clearing only one side of the price/currency pair", async () => {
+  const priceNull = await seedWishBaseline("null-price");
+  await assert.rejects(
+    service.importCandidate({
+      destination: "wishlist",
+      candidateSnapshot: priceNull.snapshot,
+      wishInput: { targetPrice: null }
+    }),
+    /同时填写或同时清空/
+  );
+  const priceNullWish = await prisma.gameWish.findUniqueOrThrow({ where: { gameId: priceNull.game.id } });
+  assert.equal(priceNullWish.targetPrice, 200);
+  assert.equal(priceNullWish.targetCurrency, "CNY");
+  assert.equal(priceNullWish.priority, "HIGH");
+  assert.equal(priceNullWish.notes, "基准备注");
+  assert.equal(priceNullWish.desiredPlatform, "PS5");
+
+  const currencyNull = await seedWishBaseline("null-currency");
+  await assert.rejects(
+    service.importCandidate({
+      destination: "wishlist",
+      candidateSnapshot: currencyNull.snapshot,
+      wishInput: { targetCurrency: null }
+    }),
+    /同时填写或同时清空/
+  );
+  const currencyNullWish = await prisma.gameWish.findUniqueOrThrow({ where: { gameId: currencyNull.game.id } });
+  assert.equal(currencyNullWish.targetPrice, 200);
+  assert.equal(currencyNullWish.targetCurrency, "CNY");
+});
+
+test("new import wish still requires price and currency together", async () => {
+  await assert.rejects(
+    service.importCandidate({
+      destination: "wishlist",
+      candidateSnapshot: { ...candidate, externalId: "wish-new-price", title: "新愿望仅价格" },
+      wishInput: { targetPrice: 150 }
+    }),
+    /同时填写或同时清空/
+  );
+  await assert.rejects(
+    service.importCandidate({
+      destination: "wishlist",
+      candidateSnapshot: { ...candidate, externalId: "wish-new-currency", title: "新愿望仅币种" },
+      wishInput: { targetCurrency: "USD" }
+    }),
+    /同时填写或同时清空/
+  );
+  assert.equal(await prisma.game.count(), 0);
+  assert.equal(await prisma.gameExternalLink.count(), 0);
+  assert.equal(await prisma.gameWish.count(), 0);
 });

@@ -41,6 +41,9 @@ test("versioned business backup round-trips all business tables without secrets 
     ] });
     await source.prisma.gameWish.create({ data: { id: "wish-1", gameId: "game-1", priority: "HIGH", targetPrice: 99, targetCurrency: "CNY" } });
     await source.prisma.gameAddOn.create({ data: { id: "game-addon-1", ownershipId: "own-1", name: "DLC", paidAmountCny: 20 } });
+    await source.prisma.gameAddOn.create({ data: { id: "zz-season-pass", ownershipId: "own-1", name: "季票", type: "SeasonPass", paidAmountCny: 0, accessExpiresAt: new Date("2027-02-01T00:00:00Z") } });
+    await source.prisma.gameAddOn.create({ data: { id: "00-child", ownershipId: "own-1", name: "季票内容", paidAmountCny: 0, acquisitionType: "PASS_INCLUDED", parentAddOnId: "zz-season-pass" } });
+    await source.prisma.gameAddOnRefund.create({ data: { id: "refund-1", addOnId: "game-addon-1", amountCny: 5, refundedAt: new Date("2026-01-01T00:00:00Z"), endsAccess: true } });
     await source.prisma.gameExternalLink.create({ data: { id: "link-1", gameId: "game-1", source: "steam", externalId: "123" } });
     await source.prisma.gameMetadataCache.create({ data: { source: "steam", cacheKey: "x", payload: "secret-cache", expiresAt: new Date("2027-01-01T00:00:00Z") } });
     await source.prisma.integrationSetting.create({ data: { provider: "steam", key: "api", valueEncrypted: "top-secret" } });
@@ -50,6 +53,7 @@ test("versioned business backup round-trips all business tables without secrets 
     assert.equal(backup.reminders.length, 2);
     assert.equal(backup.subscriptionBills.length, 1);
     assert.equal(backup.gameOwnerships.length, 2);
+    assert.equal(backup.gameAddOnRefunds.length, 1);
     assert.ok(!JSON.stringify(backup).includes("top-secret"));
     assert.ok(!JSON.stringify(backup).includes("secret-cache"));
 
@@ -59,6 +63,9 @@ test("versioned business backup round-trips all business tables without secrets 
     assert.equal((await target.prisma.subscriptionBill.aggregate({ _sum: { amount: true } }))._sum.amount, 120);
     assert.equal((await target.prisma.gameOwnership.aggregate({ _sum: { paidAmountCny: true } }))._sum.paidAmountCny, 350);
     assert.equal((await target.prisma.gameAddOn.aggregate({ _sum: { paidAmountCny: true } }))._sum.paidAmountCny, 20);
+    assert.equal((await target.prisma.gameAddOnRefund.findUniqueOrThrow({ where: { id: "refund-1" } })).amountCny, 5);
+    assert.equal((await target.prisma.gameAddOn.findUniqueOrThrow({ where: { id: "00-child" } })).parentAddOnId, "zz-season-pass");
+    assert.equal((await target.prisma.gameAddOn.findUniqueOrThrow({ where: { id: "zz-season-pass" } })).accessExpiresAt?.toISOString(), "2027-02-01T00:00:00.000Z");
     assert.equal((await target.prisma.asset.findUniqueOrThrow({ where: { id: "asset-1" } })).deletedAt?.toISOString(), "2026-01-01T00:00:00.000Z");
     assert.equal((await target.prisma.gameOwnership.findUniqueOrThrow({ where: { id: "own-2" } })).deletedAt?.toISOString(), "2026-01-03T00:00:00.000Z");
   } finally {

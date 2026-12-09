@@ -1,9 +1,11 @@
+import { loadGameAddOnExpiryFacts } from "@/lib/games/add-on-expiry";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { buildReminderCenterItems } from "@/lib/reminder-center";
 
 export async function GET() {
-  const [assets, reminders] = await Promise.all([
+  const [gameAddOns, assets, reminders] = await Promise.all([
+    loadGameAddOnExpiryFacts(),
     prisma.asset.findMany({
       where: { deletedAt: null },
       select: {
@@ -33,5 +35,5 @@ export async function GET() {
     })
   ]);
 
-  return NextResponse.json({ items: buildReminderCenterItems({ assets, reminders }) });
+  return NextResponse.json({ items: buildReminderCenterItems({ assets, reminders, gameAddOns }) });
 }
