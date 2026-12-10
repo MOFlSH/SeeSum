@@ -2,12 +2,25 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
 export async function GET() {
-  const [categories, tags, locations] = await Promise.all([
+  const [categories, tags, locations, paymentMethods] = await Promise.all([
     prisma.category.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
     prisma.tag.findMany({ orderBy: [{ group: "asc" }, { sortOrder: "asc" }, { name: "asc" }] }),
-    prisma.location.findMany({ where: { isArchived: false }, include: { parent: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] })
+    prisma.location.findMany({ where: { isArchived: false }, include: { parent: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
+    // 订阅列表的付款方式筛选需要真实存在的取值，按独立元数据加载，不跟随列表请求。
+    prisma.asset.findMany({
+      where: { isSubscription: true, deletedAt: null, paymentMethod: { not: null } },
+      select: { paymentMethod: true },
+      distinct: ["paymentMethod"],
+      orderBy: { paymentMethod: "asc" }
+    })
   ]);
-  return NextResponse.json({ categories, tags, locations });
+  return NextResponse.json({
+    categories, tags, locations,
+    // 保留数据库原文：列表筛选按原值精确匹配，裁剪后的选项会筛不到带空格的历史记录。
+    paymentMethods: paymentMethods
+      .map((row) => row.paymentMethod)
+      .filter((value): value is string => Boolean(value && value.trim()))
+  });
 }
 
 export async function POST(request: Request) {

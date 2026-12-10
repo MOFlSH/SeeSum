@@ -19,6 +19,7 @@ export default async function RemindersPage() {
         price: true,
         billingCycle: true,
         nextRenewalDate: true,
+        serviceExpiresAt: true,
         renewalMode: true,
         renewalPrice: true,
         subscriptionBills: { where: { status: "upcoming" }, orderBy: { billDate: "asc" }, take: 1, select: { billDate: true, amount: true, status: true } },

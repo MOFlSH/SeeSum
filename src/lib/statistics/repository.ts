@@ -97,11 +97,17 @@ async function loadAssetRows(): Promise<AssetRows> {
   };
 }
 
-/** 订阅窄字段查询：isSubscription=true，并携带统计所需账单 */
+/**
+ * 订阅窄字段查询：isSubscription=true，并携带统计所需账单。
+ *
+ * 软删除的订阅也在这里返回：删除服务不等于退款，真实付款历史仍要进入
+ * 期间付款、累计付款、趋势和排行。当前服务状态（活跃数量、周期折算、
+ * 未来付款预算）由统计纯函数按 deletedAt 排除，查询层不再提前丢弃行。
+ */
 async function loadSubscriptionRows(): Promise<SubscriptionRows> {
   const [subscriptions, bills] = await Promise.all([
     prisma.asset.findMany({
-      where: { isSubscription: true, deletedAt: null },
+      where: { isSubscription: true },
       select: {
         id: true,
         name: true,
@@ -122,7 +128,7 @@ async function loadSubscriptionRows(): Promise<SubscriptionRows> {
       },
     }),
     prisma.subscriptionBill.findMany({
-      where: { asset: { isSubscription: true, deletedAt: null } },
+      where: { asset: { isSubscription: true } },
       select: {
         id: true,
         assetId: true,
@@ -211,13 +217,17 @@ async function loadGameRows(): Promise<GameRows> {
   return { games, ownerships, addOns, wishes };
 }
 
-/** 最早业务事件日期：用于「全部」范围自动对齐粒度（含游戏持有版本购买/追加/卖出） */
+/**
+ * 最早业务事件日期：用于「全部」范围自动对齐粒度（含游戏持有版本购买/追加/卖出）。
+ * 订阅账单包含已软删除的订阅，否则最早期的一笔付款会落在「全部」范围之外。
+ */
 async function earliestEventDate(): Promise<Date | null> {
   const [assetMin, addOnMin, maintenanceMin, subBillMin, ownershipMin, ownershipSoldMin, gameAddOnMin, refundMin] = await Promise.all([
     prisma.asset.aggregate({ where: { deletedAt: null }, _min: { purchaseDate: true } }),
     prisma.addOn.aggregate({ where: { asset: { deletedAt: null, isSubscription: false } }, _min: { purchaseDate: true } }),
     prisma.maintenanceRecord.aggregate({ where: { asset: { deletedAt: null, isSubscription: false } }, _min: { date: true } }),
-    prisma.subscriptionBill.aggregate({ where: { asset: { deletedAt: null, isSubscription: true } }, _min: { billDate: true } }),
+    // 只按真实付款对齐范围：失败/待付账单不代表资金流，不应拉长时间轴。
+    prisma.subscriptionBill.aggregate({ where: { asset: { isSubscription: true }, status: "paid" }, _min: { billDate: true } }),
     prisma.gameOwnership.aggregate({ where: { deletedAt: null, game: { deletedAt: null } }, _min: { purchaseDate: true } }),
     prisma.gameOwnership.aggregate({ where: { deletedAt: null, game: { deletedAt: null } }, _min: { soldDate: true } }),
     prisma.gameAddOn.aggregate({ where: { deletedAt: null, ownership: { deletedAt: null, game: { deletedAt: null } } }, _min: { purchaseDate: true } }),

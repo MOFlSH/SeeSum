@@ -1,7 +1,14 @@
 import type { SubscriptionBill } from "@prisma/client";
 import { z } from "zod";
 import { daysBetween } from "./date";
-import { renewalModeOf, nextSubscriptionPayment, hasRenewalPlan, type SubscriptionStateInput, type RenewalMode } from "./subscription-state";
+import {
+  assetStatusForSubscriptionStatus,
+  renewalModeOf,
+  nextSubscriptionPayment,
+  hasRenewalPlan,
+  type SubscriptionStateInput,
+  type RenewalMode
+} from "./subscription-state";
 import { prisma } from "./prisma";
 import { estimateSubscriptionCosts, type SubscriptionCostInput } from "./subscription-cost";
 import {
@@ -41,6 +48,10 @@ export type SubscriptionDTO = {
   name: string;
   description?: string | null;
   status: SubscriptionStatus;
+  /** 资产侧的粗粒度状态，用于与列表共用「服务在用/已停用」判定。 */
+  assetStatus: "ACTIVE" | "RETIRED" | "SOLD" | "LOST";
+  /** 数据库中的原始业务状态；旧记录可能为空，标签与菜单据此兜底。 */
+  subStatus: string | null;
   price: number;
   currency: string;
   billingCycle: string;
@@ -474,6 +485,8 @@ export function mapToDTO(asset: any): SubscriptionDTO {
     name: asset.name,
     description: asset.description,
     status: statusVal,
+    assetStatus: asset.status,
+    subStatus: asset.subStatus ?? null,
     price: asset.price,
     currency: asset.currency ?? "CNY",
     billingCycle: asset.billingCycle ?? "MONTHLY",
@@ -529,13 +542,15 @@ export const SubscriptionService = {
         purchaseDate: parsed.startDate, isSubscription: true,
         billingCycle: parsed.billingCycle ?? "MONTHLY",
         subStatus: parsed.status ?? "active",
-        status: parsed.status === "expired" || parsed.status === "cancelled" ? "RETIRED" : "ACTIVE",
+        // 资产状态由订阅业务状态推导，两处写入共用同一映射，避免暂停后仍显示为在用。
+        status: assetStatusForSubscriptionStatus(parsed.status ?? "active"),
         nextRenewalDate: parsed.nextRenewalDate, renewalDateSource: parsed.nextRenewalDate ? "manual" : null,
         renewalMode: mode, autoRenew: mode === "auto", renewalPrice: parsed.renewalPrice,
         serviceExpiresAt: parsed.serviceExpiresAt, serviceExpiryManualDate: parsed.serviceExpiresAt,
         serviceExpirySource: "manual", categoryId: parsed.categoryId,
         purchaseChannel: parsed.provider ?? data.purchaseChannel, subscriptionSource: parsed.subscriptionSource,
-        paymentMethod: parsed.paymentMethod, serviceUrl: parsed.serviceUrl, manageUrl: parsed.manageUrl,
+        // 付款方式会作为列表筛选取值，写入时去掉首尾空白，避免产生看起来相同却匹配不到的分类。
+        paymentMethod: parsed.paymentMethod?.trim() || null, serviceUrl: parsed.serviceUrl, manageUrl: parsed.manageUrl,
         usageFrequency: parsed.usageFrequency, valueRating: parsed.valueRating, worthKeeping: parsed.worthKeeping,
         notes: parsed.notes,
         tags: { create: (parsed.tagIds ?? []).map(tagId => ({ tagId })) },
@@ -600,12 +615,14 @@ export const SubscriptionService = {
     }
     if (parsed.provider !== undefined) updateData.purchaseChannel = parsed.provider;
     if (parsed.subscriptionSource !== undefined) updateData.subscriptionSource = parsed.subscriptionSource;
-    if (parsed.paymentMethod !== undefined) updateData.paymentMethod = parsed.paymentMethod;
+    // 付款方式会作为列表筛选取值，写入时去掉首尾空白，避免产生看起来相同却匹配不到的分类。
+    if (parsed.paymentMethod !== undefined) updateData.paymentMethod = parsed.paymentMethod?.trim() || null;
     if (parsed.serviceUrl !== undefined) updateData.serviceUrl = parsed.serviceUrl;
     if (parsed.manageUrl !== undefined) updateData.manageUrl = parsed.manageUrl;
     if (parsed.status !== undefined) {
+      // 服务状态变更只同步业务状态与资产状态：不生成账单、不延长权益、不改续费安排与自动续费。
       updateData.subStatus = parsed.status;
-      updateData.status = (parsed.status === "cancelled" || parsed.status === "expired") ? "RETIRED" : "ACTIVE";
+      updateData.status = assetStatusForSubscriptionStatus(parsed.status);
     }
     if (parsed.usageFrequency !== undefined) updateData.usageFrequency = parsed.usageFrequency;
     if (parsed.valueRating !== undefined) updateData.valueRating = parsed.valueRating;

@@ -3,6 +3,8 @@
  *
  * 口径：
  * - 实际支付仅来自 billDate 在范围内且 status === "paid" 的账单；
+ * - 已软删除的订阅（deletedAt 非空）仍计入期间/本年/累计付款、趋势与排行，
+ *   删除服务不等于退款；当前服务数量、周期折算和未来付款预算则按 deletedAt 排除；
  * - 周期估算复用 estimateSubscriptionCosts（最近完整 paid 周期优先）；
  * - ONE_TIME / lifetime / cancelled / expired 不进入周期估算；
  * - 30 天内待续费仅统计未来 30 天内到期的有效周期订阅。
@@ -25,6 +27,19 @@ type SubscriptionInput = {
 
 const DAY_MS = 86400000;
 const round2 = (value: number) => Math.round(value * 100) / 100;
+
+/**
+ * 分组键：null 与空字符串归到「未填写」，其它值保留原文。
+ * 保留原文才能保证「分组 → 链接 → 列表」回到同一批记录，裁剪会与数据库取值对不上。
+ */
+function groupValue(value: string | null | undefined, fallback: string) {
+  return value ? value : fallback;
+}
+
+/** 分布链接必须编码，付款方式可能是中文或包含空格，否则列表读到的是截断值。 */
+function subscriptionListHref(params: Record<string, string>) {
+  return `/subscriptions?${new URLSearchParams(params).toString()}`;
+}
 
 function startOfDay(d: Date) {
   const x = new Date(d);
@@ -226,11 +241,11 @@ export function buildSubscriptionStatistics(input: SubscriptionInput): DomainSta
   const sourceCounts = new Map<string, number>();
   const paymentCounts = new Map<string, number>();
   for (const sub of recurring) {
-    const cycle = sub.billingCycle ?? "UNKNOWN";
+    const cycle = groupValue(sub.billingCycle, "UNKNOWN");
     cycleCounts.set(cycle, (cycleCounts.get(cycle) ?? 0) + 1);
-    const source = sub.subscriptionSource ?? "unknown";
+    const source = groupValue(sub.subscriptionSource, "unknown");
     sourceCounts.set(source, (sourceCounts.get(source) ?? 0) + 1);
-    const payment = sub.paymentMethod ?? "unknown";
+    const payment = groupValue(sub.paymentMethod, "unknown");
     paymentCounts.set(payment, (paymentCounts.get(payment) ?? 0) + 1);
   }
   const distributions = [
@@ -240,7 +255,8 @@ export function buildSubscriptionStatistics(input: SubscriptionInput): DomainSta
       label: billingCycleLabel[key] ?? (key === "UNKNOWN" ? "未填写" : key),
       value: count,
       count,
-      href: `/subscriptions?billingCycle=${key}`,
+      // 分布只统计活跃周期订阅，链接必须带上同样的状态限制，否则点开后混入暂停/买断/未开始。
+      href: subscriptionListHref({ status: "ACTIVE", billingCycle: key }),
     })),
     ...[...sourceCounts.entries()].map(([key, count]) => ({
       key: `source-${key}`,
@@ -248,7 +264,7 @@ export function buildSubscriptionStatistics(input: SubscriptionInput): DomainSta
       label: subscriptionSourceLabel[key] ?? (key === "unknown" ? "未填写" : key),
       value: count,
       count,
-      href: `/subscriptions?subscriptionSource=${key}`,
+      href: subscriptionListHref({ status: "ACTIVE", subscriptionSource: key }),
     })),
     ...[...paymentCounts.entries()].map(([key, count]) => ({
       key: `payment-${key}`,
@@ -256,7 +272,7 @@ export function buildSubscriptionStatistics(input: SubscriptionInput): DomainSta
       label: key === "unknown" ? "未填写" : key,
       value: count,
       count,
-      href: `/subscriptions?paymentMethod=${key}`,
+      href: subscriptionListHref({ status: "ACTIVE", paymentMethod: key }),
     })),
   ];
 
@@ -298,7 +314,7 @@ export function buildSubscriptionStatistics(input: SubscriptionInput): DomainSta
     .sort((x, y) => y.annual - x.annual)
     .slice(0, 5);
   if (estimatedSubs.length > 0) {
-    rankings.push({ key: "top-estimated", title: "年度估算最高", value: 0, unit: "currency", href: "/subscriptions", subtitle: "当前活跃周期订阅，按现有账单或参考金额折算" });
+    rankings.push({ key: "top-estimated", title: "年度估算最高", value: 0, unit: "currency", href: "/subscriptions?status=ACTIVE", subtitle: "当前活跃周期订阅，按现有账单或参考金额折算" });
     for (const item of estimatedSubs) {
       rankings.push({
         key: `top-estimated-${item.sub.id}`,
@@ -312,7 +328,7 @@ export function buildSubscriptionStatistics(input: SubscriptionInput): DomainSta
   }
 
   if (soonRenewals.length > 0) {
-    rankings.push({ key: "upcoming-renewals", title: "即将续费", value: 0, unit: "currency", href: "/subscriptions", subtitle: "未来 30 天内" });
+    rankings.push({ key: "upcoming-renewals", title: "即将续费", value: 0, unit: "currency", href: "/subscriptions?status=UPCOMING", subtitle: "未来 30 天内" });
     for (const { sub, forecast } of forecasts) {
       rankings.push({
         key: `upcoming-renewals-${sub.id}`,

@@ -1,10 +1,15 @@
 import type { GameAddOnExpiryFact } from "@/lib/games/add-on-expiry";
 import { signedDaysBetween } from "@/lib/date";
 import { compareDashboardInsightItems, type DashboardInsightItem } from "@/lib/dashboard-insight-dismissal";
-import { hasRenewalPlan, nextSubscriptionPayment, type ForecastBill, type SubscriptionStateInput } from "@/lib/subscription-state";
+import type { ForecastBill, SubscriptionStateInput } from "@/lib/subscription-state";
+import {
+  buildSubscriptionReminderFacts,
+  SUBSCRIPTION_COVERAGE_RETENTION_DAYS,
+  SUBSCRIPTION_UPCOMING_DAYS,
+} from "@/lib/subscription-reminders";
 
-export const DASHBOARD_UPCOMING_DAYS = 30;
-export const DASHBOARD_RECENT_EXPIRY_DAYS = 7;
+export const DASHBOARD_UPCOMING_DAYS = SUBSCRIPTION_UPCOMING_DAYS;
+export const DASHBOARD_RECENT_EXPIRY_DAYS = SUBSCRIPTION_COVERAGE_RETENTION_DAYS;
 
 type WarrantySource = {
   id: string; name: string; status: string;
@@ -58,24 +63,24 @@ export function buildDashboardRecentItems({ assets, subscriptions, reminders = [
   }
 
   for (const sub of subscriptions) {
-    const payment = nextSubscriptionPayment(sub, sub.subscriptionBills);
-    const hasPayment = hasRenewalPlan(sub, now) && payment.date;
-    if (hasPayment && payment.date) {
-      const daysRemaining = signedDaysBetween(now, payment.date);
+    // 付款与权益到期分开判断；同一天只表达一次，规则与提醒中心共用。
+    const facts = buildSubscriptionReminderFacts(sub, now);
+    if (facts.payment) {
+      const daysRemaining = signedDaysBetween(now, facts.payment.date);
       if (daysRemaining !== null) candidates.push({
         id: `${daysRemaining < 0 ? "overdue-renewal" : "renewal"}-${sub.id}`,
         assetId: sub.id, title: sub.name, type: daysRemaining < 0 ? "续费逾期" : "即将续费",
-        date: dateKey(payment.date), daysRemaining, amount: payment.amount ?? undefined, href: `/assets/${sub.id}`
+        date: dateKey(facts.payment.date), daysRemaining, amount: facts.payment.amount ?? undefined, href: `/assets/${sub.id}`
       });
     }
-    // Coverage remains meaningful when renewal is stopped. A payment on the same date already represents it.
-    if (sub.deletedAt || sub.status !== "ACTIVE" || sub.subStatus === "expired" || sub.subStatus === "lifetime"
-      || sub.billingCycle === "ONE_TIME" || !sub.serviceExpiresAt) continue;
-    if (hasPayment && payment.date && dateKey(payment.date) === dateKey(sub.serviceExpiresAt)) continue;
-    const daysRemaining = signedDaysBetween(now, sub.serviceExpiresAt);
-    if (daysRemaining === null || daysRemaining < -DASHBOARD_RECENT_EXPIRY_DAYS) continue;
-    candidates.push({ id: `coverage-${sub.id}`, assetId: sub.id, title: sub.name,
-      type: daysRemaining < 0 ? "权益已到期" : "权益到期", date: dateKey(sub.serviceExpiresAt), daysRemaining, href: `/assets/${sub.id}` });
+    if (facts.coverage) {
+      const daysRemaining = signedDaysBetween(now, facts.coverage.date);
+      if (daysRemaining !== null && daysRemaining >= -DASHBOARD_RECENT_EXPIRY_DAYS) candidates.push({
+        id: `coverage-${sub.id}`, assetId: sub.id, title: sub.name,
+        type: daysRemaining < 0 ? "权益已到期" : "权益到期",
+        date: dateKey(facts.coverage.date), daysRemaining, href: `/assets/${sub.id}`
+      });
+    }
   }
 
   for (const reminder of reminders) {

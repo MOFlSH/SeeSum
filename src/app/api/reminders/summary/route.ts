@@ -16,6 +16,8 @@ export async function GET() {
         price: true,
         billingCycle: true,
         nextRenewalDate: true,
+        // 权益到期事项与提醒中心共用同一套规则，缺这一列会让侧栏数量偏少。
+        serviceExpiresAt: true,
         renewalMode: true,
         renewalPrice: true,
         subscriptionBills: { where: { status: "upcoming" }, orderBy: { billDate: "asc" }, take: 1, select: { billDate: true, amount: true, status: true } },

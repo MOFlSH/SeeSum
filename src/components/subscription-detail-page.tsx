@@ -11,7 +11,13 @@ import { SubscriptionBillDrawer } from "@/components/subscription-bill-drawer";
 import { SubscriptionDrawer } from "@/components/subscription-drawer";
 import { useSubscriptionDetailActions } from "@/components/use-subscription-detail-actions";
 import { billingCycleLabel, currency, dateText } from "@/lib/format";
-import { renewalModeLabels, nextSubscriptionPayment } from "@/lib/subscription-state";
+import {
+  renewalModeLabels,
+  nextSubscriptionPayment,
+  subscriptionServiceActions,
+  subscriptionStatusLabel,
+  subscriptionStatusTone
+} from "@/lib/subscription-state";
 import { daysBetween } from "@/lib/date";
 import type { Asset, Category, Location, Tag } from "@/lib/types";
 import type { SubscriptionDTO } from "@/lib/subscription-service";
@@ -105,6 +111,22 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
 
   // Renewal text evaluation
   const isLifetime = subscription.status === "lifetime";
+  // 与列表共用同一套有效状态判定：旧记录（资产状态已停用、业务状态为空）也直接提供恢复。
+  // 状态标签与语气都与列表共用同一函数：旧记录（业务状态为空、资产状态已停用）显示「已停用」。
+  const statusInput = {
+    status: subscription.assetStatus,
+    subStatus: subscription.subStatus,
+    billingCycle: subscription.billingCycle,
+    purchaseDate: subscription.startDate
+  };
+  const currentStatusLabel = subscriptionStatusLabel(statusInput);
+  const currentStatusTone = subscriptionStatusTone(statusInput);
+  const { canPause: canPauseService, canResume: canResumeService } = subscriptionServiceActions({
+    status: subscription.assetStatus,
+    subStatus: subscription.status,
+    billingCycle: subscription.billingCycle,
+    purchaseDate: subscription.startDate
+  });
   const isExpired = subscription.status === "expired";
   const payment = nextSubscriptionPayment(subscription, subscription.bills);
   const nextRenewalDateText = payment.date ? dateText(payment.date) : null;
@@ -117,7 +139,7 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
   const renewalReminder = asset.reminders?.find((r) => r.type === "SUBSCRIPTION_RENEWAL");
   const renewalReminderText = renewalReminder ? `已开启 (提前 ${daysBetween(renewalReminder.date, payment.date) ?? 0} 天提醒)` : "未设置提醒";
   const subscriptionInfoItems: Array<{ label: string; value: ReactNode }> = [
-    { label: "当前状态", value: statusLabelMap[subscription.status] || subscription.status },
+    { label: "当前状态", value: currentStatusLabel },
     { label: "计费周期", value: billingCycleLabel[subscription.billingCycle] || subscription.billingCycle },
     { label: "续费方式", value: renewalModeLabels[subscription.renewalMode] },
     { label: "首次启用日期", value: subscription.startDate ? dateText(subscription.startDate) : "-" },
@@ -167,17 +189,16 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
                 <p>{subscription.description}</p>
               )}
               <div className="subscription-hero-badges">
-                <span className={`sub-status-badge ${subscription.status}`}>
+                <span className={`sub-status-badge ${currentStatusTone === "permanent" ? "lifetime" : currentStatusTone === "muted" ? "paused" : currentStatusTone}`}>
                   <span className="status-dot" style={{
                     width: 6,
                     height: 6,
                     borderRadius: "50%",
-                    background: subscription.status === "active" ? "var(--status-active)" :
-                                subscription.status === "trialing" ? "#faad14" :
-                                subscription.status === "lifetime" ? "#1890ff" :
-                                subscription.status === "expired" ? "var(--danger)" : "var(--status-retired)"
+                    background: currentStatusTone === "expired" ? "var(--danger)" :
+                                currentStatusTone === "permanent" ? "var(--chart-primary)" :
+                                currentStatusTone === "muted" ? "var(--status-retired)" : "var(--status-active)"
                   }} />
-                  {statusLabelMap[subscription.status] || subscription.status}
+                  {currentStatusLabel}
                 </span>
 
                 <span className="status-badge-capsule">
@@ -216,13 +237,13 @@ export function SubscriptionDetailPage({ subscription, asset, meta }: Props) {
                   <Icon name="notification-badge" size="card" />
                   管理续费提醒
                 </button>
-                {subscription.status !== "paused" && (
+                {canPauseService && (
                   <button className="asset-dropdown-item" onClick={() => updateStatus("paused")} role="menuitem" type="button">
                     <Icon name="pause" size="card" />
                     标记已暂停
                   </button>
                 )}
-                {subscription.status === "paused" && (
+                {canResumeService && (
                   <button className="asset-dropdown-item" onClick={() => updateStatus("active")} role="menuitem" type="button">
                     <Icon name="play" size="card" />
                     恢复为订阅中

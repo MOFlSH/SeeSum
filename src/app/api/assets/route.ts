@@ -38,6 +38,21 @@ function assetListInclude(includeReminders = false) {
 }
 
 /**
+ * 订阅分布链接里的「未填写」分组对应数据库 NULL 或空字符串；其它值按原文精确匹配。
+ * 返回独立条件，多个条件时由调用方放进 AND，避免 OR 互相覆盖。
+ */
+function optionalTextCondition(
+  field: "subscriptionSource" | "paymentMethod",
+  raw: string
+): Prisma.AssetWhereInput | null {
+  // 只有在完全没有提供该参数时才跳过筛选；纯空白也是一个真实存在的分组。
+  if (raw === "") return null;
+  if (raw === "unknown") return { OR: [{ [field]: null }, { [field]: "" }] } as Prisma.AssetWhereInput;
+  // 原样匹配：统计分组使用数据库中的原始值，擅自裁剪会让链接与分组对不上。
+  return { [field]: raw } as Prisma.AssetWhereInput;
+}
+
+/**
  * 列表卡展示日均成本时需要与详情页一致的成本口径。
  * 只取计算所需的两个字段，避免把持续增长的完整记录带进列表。
  */
@@ -60,12 +75,18 @@ export async function GET(request: Request) {
   const includeLocationChildren = searchParams.get("includeLocationChildren") !== "false";
   const billingCycle = searchParams.get("billingCycle") ?? "";
   const autoRenew = searchParams.get("autoRenew") ?? "";
+  const subscriptionSource = searchParams.get("subscriptionSource") ?? "";
+  const paymentMethod = searchParams.get("paymentMethod") ?? "";
   const locationIds = locationId
     ? includeLocationChildren
       ? descendantLocationIds(await prisma.location.findMany({ where: { isArchived: false } }), locationId)
       : [locationId]
     : [];
   
+  const subscriptionConditions = [
+    optionalTextCondition("subscriptionSource", subscriptionSource),
+    optionalTextCondition("paymentMethod", paymentMethod)
+  ].filter((condition): condition is Prisma.AssetWhereInput => condition !== null);
   const where: Prisma.AssetWhereInput = {
     deletedAt: deleted ? { not: null } : null,
     isSubscription: subscription === null ? undefined : subscription === "true",
@@ -74,8 +95,10 @@ export async function GET(request: Request) {
     locationId: locationIds.length > 0 ? { in: locationIds } : undefined,
     name: search ? { contains: search } : undefined,
     tags: tagId ? { some: { tagId } } : undefined,
-    billingCycle: billingCycle ? (billingCycle as never) : undefined,
-    autoRenew: autoRenew === "true" ? true : autoRenew === "false" ? false : undefined
+    // UNKNOWN 是统计分布里的「未填写」分组，对应数据库中的 NULL。
+    billingCycle: billingCycle ? (billingCycle === "UNKNOWN" ? null : (billingCycle as never)) : undefined,
+    autoRenew: autoRenew === "true" ? true : autoRenew === "false" ? false : undefined,
+    AND: subscriptionConditions.length > 0 ? subscriptionConditions : undefined
   };
   const pagination = parsePagination(searchParams);
   if (pagination && subscription === "false") {

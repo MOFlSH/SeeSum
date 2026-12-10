@@ -190,9 +190,13 @@ export function createAssetService(db: PrismaClient = prisma) {
         let update: Prisma.AssetUpdateManyMutationInput;
         if (data.action === "status") {
           const current = await tx.asset.findFirst({ where: { id, deletedAt: null }, select: {
-            status: true, purchaseDate: true, soldDate: true, retiredDate: true, lostDate: true, soldPrice: true
+            status: true, purchaseDate: true, soldDate: true, retiredDate: true, lostDate: true, soldPrice: true,
+            isSubscription: true
           } });
           if (!current) throw new AssetWriteError("资产不存在或已移入回收站");
+          // 订阅的停用、暂停、恢复是业务状态变更，必须走 SubscriptionService，
+          // 否则会绕过 subStatus 并套用实物的生命周期日期校验。
+          if (current.isSubscription) throw new AssetWriteError("订阅状态请通过订阅服务接口修改", 400);
           update = { status: data.status };
           const field = lifecycleDateField(data.status);
           if (field) {

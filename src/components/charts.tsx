@@ -34,7 +34,7 @@ const axisTick = { fill: "var(--weak)", fontSize: 12 };
 const primaryChartColor = "var(--chart-primary)";
 const strongChartColor = "var(--chart-primary-strong)";
 
-type LegendEntry = { value?: string; color?: string; dataKey?: string };
+type LegendEntry = { value?: string; color?: string; dataKey?: string; payload?: { href?: string } };
 
 /**
  * Recharts 默认把 series 颜色内联到图例文字上，主题分类色当字色会低于 AA。
@@ -44,12 +44,23 @@ function MutedLegend({ payload, vertical = false }: { payload?: LegendEntry[]; v
   if (!payload?.length) return null;
   return (
     <ul className={`seesum-chart-legend${vertical ? " is-vertical" : ""}`}>
-      {payload.map((entry, index) => (
-        <li key={`${entry.dataKey ?? entry.value}-${index}`}>
-          <span className="seesum-chart-legend-swatch" style={{ background: entry.color }} />
-          <span className="seesum-chart-legend-text">{entry.value}</span>
-        </li>
-      ))}
+      {payload.map((entry, index) => {
+        // 分布数据带 href 时，图例就是跳转到对应列表筛选的入口。
+        const href = entry.payload?.href;
+        const content = (
+          <>
+            <span className="seesum-chart-legend-swatch" style={{ background: entry.color }} />
+            <span className="seesum-chart-legend-text">{entry.value}</span>
+          </>
+        );
+        return (
+          <li key={`${entry.dataKey ?? entry.value}-${index}`}>
+            {href
+              ? <a className="seesum-chart-legend-link" href={href} title="在列表中查看对应记录">{content}</a>
+              : content}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -316,7 +327,7 @@ export function StatisticsPieChart({
   height = 248,
   unit = "currency",
 }: {
-  data: { name: string; value: number; color?: string }[];
+  data: { name: string; value: number; color?: string; href?: string }[];
   height?: number;
   unit?: StatisticsUnit;
 }) {

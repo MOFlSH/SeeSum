@@ -1,11 +1,15 @@
-import { hasRenewalPlan, nextSubscriptionPayment, type ForecastBill } from "@/lib/subscription-state";
+import { type ForecastBill } from "@/lib/subscription-state";
 import { reminderTypeLabel } from "@/lib/format";
 
 import { signedDaysBetween } from "@/lib/date";
 import type { GameAddOnExpiryFact } from "@/lib/games/add-on-expiry";
+import {
+  buildSubscriptionReminderFacts,
+  SUBSCRIPTION_COVERAGE_RETENTION_DAYS,
+  SUBSCRIPTION_UPCOMING_DAYS,
+} from "@/lib/subscription-reminders";
 
-const DAY = 86400000;
-const UPCOMING_WINDOW_DAYS = 30;
+const UPCOMING_WINDOW_DAYS = SUBSCRIPTION_UPCOMING_DAYS;
 
 type ReminderAsset = {
   id: string;
@@ -41,6 +45,7 @@ type ReminderSourceAsset = {
   renewalMode?: string | null;
   autoRenew?: boolean | null;
   purchaseDate?: Date | string | null;
+  serviceExpiresAt?: Date | string | null;
   subscriptionBills?: ForecastBill[];
 };
 
@@ -65,8 +70,9 @@ function startOfDay(value: Date | string) {
   return date;
 }
 
+/** 统一按自然日粒度计算剩余天数，避免时分秒与夏令时造成的偏差。 */
 function daysUntil(value: Date | string, today: Date) {
-  return Math.ceil((startOfDay(value).getTime() - today.getTime()) / DAY);
+  return signedDaysBetween(today, value);
 }
 
 function urgencyFromDays(days: number) {
@@ -95,30 +101,52 @@ export function buildReminderCenterItems({
   const todayStart = startOfDay(today);
   const systemItems = assets.flatMap((asset): ReminderCenterItem[] => {
     if (asset.isSubscription) {
-      const payment = nextSubscriptionPayment(asset, asset.subscriptionBills);
-      if (!payment.date || !hasRenewalPlan(asset, todayStart)) {
-        return [];
+      const facts = buildSubscriptionReminderFacts(asset, todayStart);
+      const items: ReminderCenterItem[] = [];
+
+      if (facts.payment) {
+        const paymentDate = startOfDay(facts.payment.date).toISOString();
+        const days = daysUntil(facts.payment.date, todayStart);
+        if (days !== null && days <= UPCOMING_WINDOW_DAYS) items.push({
+          id: `system-renewal-${asset.id}-${paymentDate}`,
+          dismissKey: `system-renewal:${asset.id}:${paymentDate}`,
+          title: days < 0 ? `${asset.name} 续费已逾期` : `${asset.name} 即将续费`,
+          assetName: asset.name,
+          typeLabel: "订阅续费",
+          date: startOfDay(facts.payment.date),
+          statusLabel: statusText(days),
+          href: `/assets/${asset.id}`,
+          daysRemaining: days,
+          urgency: urgencyFromDays(days),
+          source: "system"
+        });
       }
-      const days = daysUntil(payment.date, todayStart);
-      if (days > UPCOMING_WINDOW_DAYS) return [];
-      return [{
-        id: `system-renewal-${asset.id}-${startOfDay(payment.date).toISOString()}`,
-        dismissKey: `system-renewal:${asset.id}:${startOfDay(payment.date).toISOString()}`,
-        title: days < 0 ? `${asset.name} 续费已逾期` : `${asset.name} 即将续费`,
-        assetName: asset.name,
-        typeLabel: "订阅续费",
-        date: startOfDay(payment.date),
-        statusLabel: statusText(days),
-        href: `/assets/${asset.id}`,
-        daysRemaining: days,
-        urgency: urgencyFromDays(days),
-        source: "system"
-      }];
+
+      // 停止续费不等于权益结束：已有权益的到期日仍要进入提醒中心。
+      if (facts.coverage) {
+        const coverageDate = startOfDay(facts.coverage.date).toISOString();
+        const days = daysUntil(facts.coverage.date, todayStart);
+        if (days !== null && days <= UPCOMING_WINDOW_DAYS && days >= -SUBSCRIPTION_COVERAGE_RETENTION_DAYS) items.push({
+          id: `system-coverage-${asset.id}-${coverageDate}`,
+          dismissKey: `system-coverage:${asset.id}:${coverageDate}`,
+          title: days < 0 ? `${asset.name} 权益已到期` : `${asset.name} 权益到期`,
+          assetName: asset.name,
+          typeLabel: "权益到期",
+          date: startOfDay(facts.coverage.date),
+          statusLabel: days < 0 ? `已到期 ${Math.abs(days)} 天` : statusText(days),
+          href: `/assets/${asset.id}`,
+          daysRemaining: days,
+          urgency: urgencyFromDays(days),
+          source: "system"
+        });
+      }
+
+      return items;
     }
 
     if (asset.status !== "ACTIVE" || !asset.warrantyExpireDate) return [];
     const days = daysUntil(asset.warrantyExpireDate, todayStart);
-    if (days > UPCOMING_WINDOW_DAYS) return [];
+    if (days === null || days > UPCOMING_WINDOW_DAYS) return [];
     return [{
       id: `system-warranty-${asset.id}-${startOfDay(asset.warrantyExpireDate).toISOString()}`,
       dismissKey: `system-warranty:${asset.id}:${startOfDay(asset.warrantyExpireDate).toISOString()}`,
@@ -137,7 +165,7 @@ export function buildReminderCenterItems({
   const manualItems = reminders
     .filter((reminder) => reminder.status === "OPEN" && !systemReminderTypes.has(reminder.type))
     .map((reminder): ReminderCenterItem => {
-      const days = daysUntil(reminder.date, todayStart);
+      const days = daysUntil(reminder.date, todayStart) ?? 0;
       return {
         id: `manual-${reminder.id}`,
         recordId: reminder.id,

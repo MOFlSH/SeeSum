@@ -4,18 +4,72 @@ import { SlidingPills } from "@/components/sliding-pills";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { AssetCover } from "@/components/asset-cover";
 import { Icon } from "@/components/icon";
 import { CustomSelect } from "@/components/custom-select";
 import { Skeleton } from "@/components/skeleton";
-import { billingCycleLabel, currency, dateText } from "@/lib/format";
+import { billingCycleLabel, currency, dateText, subscriptionSourceLabel } from "@/lib/format";
 import { abortRequest, isAbortError } from "@/lib/request-abort";
 import { estimateSubscriptionCosts, subscriptionCycleDays } from "@/lib/subscription-cost";
-import { isRecurringSubscriptionActive, hasRenewalPlan, renewalModeOf, renewalModeLabels, subscriptionStatusLabel, nextSubscriptionPayment } from "@/lib/subscription-state";
+import {
+  hasRenewalPlan,
+  isAutoRenewPlan,
+  matchesSubscriptionStatusFilter,
+  renewalModeOf,
+  subscriptionServiceActions,
+  renewalModeLabels,
+  subscriptionStatusLabel,
+  nextSubscriptionPayment
+} from "@/lib/subscription-state";
+import { matchesSubscriptionListBaseFilters } from "@/lib/subscription-list-filter";
 import { useContextMenu } from "@/lib/use-context-menu";
 import type { Asset, Category, Location, Tag } from "@/lib/types";
 
 const SubscriptionDrawer = dynamic(() => import("@/components/subscription-drawer").then((mod) => mod.SubscriptionDrawer), { loading: () => null });
+
+/**
+ * 地址栏可以携带、也需要回写的筛选键。
+ * 搜索同样通过地址栏恢复，但只在防抖结束后回写，避免逐键改写地址与触发服务端渲染。
+ */
+const URL_FILTER_KEYS = ["search", "status", "billingCycle", "autoRenew", "tagId", "subscriptionSource", "paymentMethod"] as const;
+
+export type SubscriptionListQuery = Record<(typeof URL_FILTER_KEYS)[number], string>;
+
+type SubscriptionFilters = SubscriptionListQuery;
+
+const emptyFilters: SubscriptionFilters = {
+  search: "",
+  status: "",
+  billingCycle: "",
+  autoRenew: "",
+  tagId: "",
+  subscriptionSource: "",
+  paymentMethod: ""
+};
+
+function startOfToday() {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return today;
+}
+
+/** 原样读取地址栏取值：付款方式可能包含空格，裁剪会与数据库中的值对不上。 */
+function pickUrlFilters(source: Partial<Record<string, string | null | undefined>>): SubscriptionListQuery {
+  const picked = { ...emptyFilters } as SubscriptionListQuery;
+  for (const key of URL_FILTER_KEYS) picked[key] = source[key] ?? "";
+  return picked;
+}
+
+function urlFilterKey(filters: SubscriptionListQuery) {
+  return URL_FILTER_KEYS.map((key) => `${key}=${encodeURIComponent(filters[key])}`).join("&");
+}
+
+function isBuyout(asset: Asset) {
+  return asset.billingCycle === "ONE_TIME" || asset.subStatus === "lifetime";
+}
+
+
 
 function getSubscriptionProgress(asset: Asset) {
   if (asset.billingCycle === "ONE_TIME" || !asset.serviceExpiresAt || !asset.purchaseDate) return null;
@@ -41,7 +95,8 @@ function getSubscriptionProgress(asset: Asset) {
   };
 }
 
-export function SubscriptionManager() {
+export function SubscriptionManager({ initialFilters }: { initialFilters?: Partial<SubscriptionListQuery> } = {}) {
+  const router = useRouter();
   const [assets, setAssets] = useState<Asset[]>([]);
   const [overview, setOverview] = useState<{ metrics: Record<string, number>; quality: { code: string; count: number; message: string }[] } | null>(null);
   const [overviewError, setOverviewError] = useState<string | null>(null);
@@ -50,15 +105,22 @@ export function SubscriptionManager() {
   const [metaError, setMetaError] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [meta, setMeta] = useState<{ categories: Category[]; tags: Tag[]; locations: Location[] }>({ categories: [], tags: [], locations: [] });
+  const [meta, setMeta] = useState<{ categories: Category[]; tags: Tag[]; locations: Location[]; paymentMethods?: string[] }>({ categories: [], tags: [], locations: [] });
   const [view, setView] = useState<"card" | "list">("card");
   const [editing, setEditing] = useState<Asset | null>(null);
   const [open, setOpen] = useState(false);
-  const [filters, setFilters] = useState({ search: "", status: "", billingCycle: "", autoRenew: "", tagId: "" });
-  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [filters, setFilters] = useState<SubscriptionFilters>(() => pickUrlFilters(initialFilters ?? {}));
+  // 初始搜索词也要就位：否则首屏会把地址栏里的 search 立刻回写成空值。
+  const [debouncedSearch, setDebouncedSearch] = useState(() => pickUrlFilters(initialFilters ?? {}).search);
   const [toast, setToast] = useState<{ message: string; undo?: () => void } | null>(null);
   const toastTimer = useRef(0);
   const contextMenu = useContextMenu();
+
+  const incomingFilterKey = urlFilterKey(pickUrlFilters(initialFilters ?? {}));
+  // 回写使用防抖后的搜索词：地址栏只在停止输入后变化，结果仍实时跟随本地状态。
+  const localFilterKey = urlFilterKey({ ...pickUrlFilters(filters), search: debouncedSearch });
+  // 记住「地址栏当前代表的筛选」，用于区分外部导航（前进/后退、链接跳转）与本地操作。
+  const urlKeyRef = useRef(incomingFilterKey);
 
   useEffect(() => () => { window.clearTimeout(toastTimer.current); listVersion.current++; overviewVersion.current++; }, []);
 
@@ -70,15 +132,6 @@ export function SubscriptionManager() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    // URL 只负责首屏初始化，不覆盖后续用户操作
-    setFilters((current) => ({
-      ...current,
-      status: params.get("status") ?? current.status,
-      billingCycle: params.get("billingCycle") ?? current.billingCycle,
-      autoRenew: params.get("autoRenew") ?? current.autoRenew,
-      tagId: params.get("tagId") ?? current.tagId,
-      search: params.get("search") ?? current.search
-    }));
     if (params.get("new") === "1") {
       setEditing(null);
       setOpen(true);
@@ -87,6 +140,31 @@ export function SubscriptionManager() {
       window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
     }
   }, []);
+
+  // 外部导航（统计图表链接、浏览器前进后退）改变了地址栏：同步回筛选状态。
+  useEffect(() => {
+    if (incomingFilterKey === urlKeyRef.current) return;
+    urlKeyRef.current = incomingFilterKey;
+    const incoming = pickUrlFilters(initialFilters ?? {});
+    setFilters((current) => ({ ...current, ...incoming }));
+    // 外部导航带来的搜索词立即生效，不等待防抖，也不会被回写成空值。
+    setDebouncedSearch(incoming.search);
+  }, [incomingFilterKey, initialFilters]);
+
+  // 本地筛选变化：写回地址栏，让分享链接、刷新与前进后退都能恢复到同一视图。
+  useEffect(() => {
+    if (localFilterKey === urlKeyRef.current) return;
+    urlKeyRef.current = localFilterKey;
+    const params = new URLSearchParams(window.location.search);
+    const next = { ...pickUrlFilters(filters), search: debouncedSearch };
+    for (const key of URL_FILTER_KEYS) {
+      if (next[key]) params.set(key, next[key]);
+      else params.delete(key);
+    }
+    params.delete("new");
+    const query = params.toString();
+    router.replace(`${window.location.pathname}${query ? `?${query}` : ""}`, { scroll: false });
+  }, [localFilterKey, filters, debouncedSearch, router]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(filters.search), 220);
@@ -98,6 +176,8 @@ export function SubscriptionManager() {
     setLoadError(null);
     try {
       const query = new URLSearchParams({ subscription: "true", search: debouncedSearch, tagId: filters.tagId });
+      if (filters.subscriptionSource) query.set("subscriptionSource", filters.subscriptionSource);
+      if (filters.paymentMethod) query.set("paymentMethod", filters.paymentMethod);
       const res = await fetch(`/api/assets?${query}`, { signal });
       if (!res.ok) throw new Error("订阅列表加载失败");
       const nextAssets = await res.json();
@@ -149,7 +229,7 @@ export function SubscriptionManager() {
     return () => {
       abortRequest(controller); listVersion.current++;
     };
-  }, [debouncedSearch, filters.tagId]);
+  }, [debouncedSearch, filters.tagId, filters.subscriptionSource, filters.paymentMethod]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -157,40 +237,36 @@ export function SubscriptionManager() {
     return () => { abortRequest(controller); overviewVersion.current++; };
   }, []);
 
+  /**
+   * 本地筛选里除状态以外的条件。搜索、标签、来源、付款方式已由服务端筛选，
+   * 这里补上计费周期与续费模式，顶部数量与列表结果都基于同一个集合。
+   */
+  const countableAssets = useMemo(() => {
+    const now = startOfToday();
+    return assets.filter((asset) => matchesSubscriptionListBaseFilters(asset, filters, now));
+  }, [assets, filters.billingCycle, filters.autoRenew]);
+
   // Dynamic statistics calculations
   const stats = useMemo(() => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
+    const now = startOfToday();
     let activeCount = 0;
     let upcomingCount = 0;
     let autoRenewCount = 0;
     let retiredCount = 0;
 
-    assets.forEach(asset => {
-      if (isRecurringSubscriptionActive(asset)) {
-        if (asset.billingCycle !== "ONE_TIME") {
-          activeCount++;
+    countableAssets.forEach((asset) => {
+      // 与筛选用同一个判定函数，保证顶部数量等于点击该项后看到的条数。
+      if (matchesSubscriptionStatusFilter(asset, "ACTIVE", now, asset.upcomingBills)) activeCount++;
+      if (matchesSubscriptionStatusFilter(asset, "UPCOMING", now, asset.upcomingBills)) upcomingCount++;
+      if (matchesSubscriptionStatusFilter(asset, "RETIRED", now, asset.upcomingBills)) retiredCount++;
+    });
 
-          if (hasRenewalPlan(asset) && renewalModeOf(asset) === "auto") {
-            autoRenewCount++;
-          }
-
-          // Upcoming in next 30 days check
-          const payment = nextSubscriptionPayment(asset);
-          if (hasRenewalPlan(asset) && payment.date) {
-            const renewal = new Date(payment.date);
-            renewal.setHours(0, 0, 0, 0);
-            const diffTime = renewal.getTime() - today.getTime();
-            const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-            if (diffDays >= 0 && diffDays <= 30) {
-              upcomingCount++;
-            }
-          }
-        }
-      } else if (asset.status === "RETIRED") {
-        retiredCount++;
-      }
+    // 「自动续费」本身是一个开关：数量按其它条件（周期、状态）计算，
+    // 否则点击后得到的条数与标签上的数字对不上。
+    assets.forEach((asset) => {
+      if (filters.billingCycle && (asset.billingCycle || "UNKNOWN") !== filters.billingCycle) return;
+      if (filters.status && !matchesSubscriptionStatusFilter(asset, filters.status, now, asset.upcomingBills)) return;
+      if (isAutoRenewPlan(asset, now)) autoRenewCount++;
     });
 
     return {
@@ -201,75 +277,54 @@ export function SubscriptionManager() {
       autoRenewCount,
       retiredCount
     };
-  }, [assets, overview]);
+  }, [assets, countableAssets, filters.billingCycle, filters.status, overview]);
 
   // Client-side filtering
   const filteredAssets = useMemo(() => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const now = startOfToday();
+    return countableAssets.filter((asset) =>
+      // 状态筛选：订阅中 / 即将续费 / 付款逾期 / 已过期 / 已停用 / 未开始
+      !filters.status || matchesSubscriptionStatusFilter(asset, filters.status, now, asset.upcomingBills)
+    );
+  }, [countableAssets, filters.status]);
 
-    return assets.filter(asset => {
-      // Status filter
-      if (filters.status) {
-        if (filters.status === "ACTIVE") {
-          if (!isRecurringSubscriptionActive(asset)) return false;
-        } else if (filters.status === "RETIRED") {
-          if (asset.status !== "RETIRED") return false;
-        } else if (filters.status === "UPCOMING") {
-          const payment = nextSubscriptionPayment(asset);
-          if (!hasRenewalPlan(asset) || !payment.date) return false;
-          const diffTime = new Date(payment.date).getTime() - today.getTime();
-          const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-          if (diffDays < 0 || diffDays > 30) return false;
-        } else if (filters.status === "EXPIRED") {
-          const payment = nextSubscriptionPayment(asset);
-          if (!hasRenewalPlan(asset) || !payment.date) return false;
-          const diffTime = new Date(payment.date).getTime() - today.getTime();
-          if (diffTime >= 0) return false;
-        }
-      }
-
-      // Billing Cycle filter
-      if (filters.billingCycle && asset.billingCycle !== filters.billingCycle) return false;
-
-      // Auto Renew filter
-      if (filters.autoRenew) {
-        const auto = filters.autoRenew === "true";
-        if (asset.billingCycle === "ONE_TIME") return false;
-        if (auto ? !hasRenewalPlan(asset) || renewalModeOf(asset) !== "auto" : renewalModeOf(asset) === "auto") return false;
-      }
-
-      return true;
-    });
-  }, [assets, filters]);
+  const paymentMethodOptions = useMemo(() => {
+    const values = new Set(meta.paymentMethods ?? []);
+    if (filters.paymentMethod && filters.paymentMethod !== "unknown") values.add(filters.paymentMethod);
+    return [...values].sort((a, b) => a.localeCompare(b, "zh-CN"));
+  }, [meta.paymentMethods, filters.paymentMethod]);
 
   const hasActiveFilters = Boolean(
     filters.search || filters.status || filters.billingCycle || filters.autoRenew || filters.tagId
+    || filters.subscriptionSource || filters.paymentMethod
   );
   function clearFilters() {
-    setFilters({ search: "", status: "", billingCycle: "", autoRenew: "", tagId: "" });
+    setFilters({ ...emptyFilters });
   }
 
-  async function toggleStatus(asset: Asset) {
-    const newStatus = asset.status === "ACTIVE" ? "RETIRED" : "ACTIVE";
-    setAssets((items) => items.map((item) => item.id === asset.id ? { ...item, status: newStatus } : item));
+  /** 订阅状态与续费安排统一走 SubscriptionService：不生成账单、不延长权益、不猜测付款日期。 */
+  async function updateSubscription(asset: Asset, body: Record<string, string>, message: string) {
     try {
-      const response = await fetch(`/api/assets/${asset.id}`, {
-        method: "PATCH",
+      const response = await fetch(`/api/subscriptions/${asset.id}`, {
+        method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: "status", status: newStatus })
+        body: JSON.stringify(body)
       });
       if (!response.ok) {
         const result = await response.json().catch(() => null);
-        throw new Error(result?.error ?? "状态更新失败，请重试");
+        throw new Error(result?.error ?? "操作失败，请重试");
       }
       await refresh();
-      showToast(`「${asset.name}」已${newStatus === "ACTIVE" ? "恢复订阅" : "停用"}`);
+      showToast(`「${asset.name}」${message}`);
     } catch (error) {
       await refresh();
-      showToast(error instanceof Error ? error.message : "状态更新失败，请重试");
+      showToast(error instanceof Error ? error.message : "操作失败，请重试");
     }
   }
+
+  const stopRenewal = (asset: Asset) => updateSubscription(asset, { renewalMode: "stop" }, "已停止续费，现有权益与付款记录保留");
+  const resumeService = (asset: Asset) => updateSubscription(asset, { status: "active" }, "已恢复为订阅中");
+  const pauseService = (asset: Asset) => updateSubscription(asset, { status: "paused" }, "已暂停服务");
 
   async function patchAsset(asset: Asset, action: string) {
     if (action === "trash") {
@@ -375,8 +430,10 @@ export function SubscriptionManager() {
             { value: "", label: "全部状态" },
             { value: "ACTIVE", label: "订阅中" },
             { value: "UPCOMING", label: "即将续费" },
+            { value: "OVERDUE", label: "付款逾期" },
             { value: "EXPIRED", label: "已过期" },
-            { value: "RETIRED", label: "已停用" }
+            { value: "RETIRED", label: "已停用" },
+            { value: "NOT_STARTED", label: "未开始" }
           ]}
         />
         <CustomSelect
@@ -389,7 +446,8 @@ export function SubscriptionManager() {
             { value: "HALF_YEARLY", label: "每半年" },
             { value: "YEARLY", label: "每年" },
             { value: "ONE_TIME", label: "一次性买断" },
-            { value: "CUSTOM", label: "自定义周期" }
+            { value: "CUSTOM", label: "自定义周期" },
+            { value: "UNKNOWN", label: "未填写" }
           ]}
         />
         <CustomSelect
@@ -402,6 +460,24 @@ export function SubscriptionManager() {
           ]}
         />
         <CustomSelect
+          value={filters.subscriptionSource}
+          onChange={(val) => setFilters({ ...filters, subscriptionSource: val })}
+          options={[
+            { value: "", label: "全部来源" },
+            ...Object.entries(subscriptionSourceLabel).map(([value, label]) => ({ value, label })),
+            { value: "unknown", label: "未填写" }
+          ]}
+        />
+        <CustomSelect
+          value={filters.paymentMethod}
+          onChange={(val) => setFilters({ ...filters, paymentMethod: val })}
+          options={[
+            { value: "", label: "全部付款方式" },
+            ...paymentMethodOptions.map((value) => ({ value, label: value })),
+            { value: "unknown", label: "未填写" }
+          ]}
+        />
+        <CustomSelect
           value={filters.tagId}
           onChange={(val) => setFilters({ ...filters, tagId: val })}
           options={[
@@ -409,6 +485,11 @@ export function SubscriptionManager() {
             ...meta.tags.map((item) => ({ value: item.id, label: item.name }))
           ]}
         />
+        {hasActiveFilters && (
+          <button className="btn secondary btn-compact" type="button" onClick={clearFilters}>
+            <Icon name="close" size="tag" />清空筛选
+          </button>
+        )}
       </div>
 
       <div className="toolbar-view-row">
@@ -437,14 +518,15 @@ export function SubscriptionManager() {
         <div className="asset-grid">
           <h2 className="visually-hidden">订阅列表</h2>
           {filteredAssets.map((asset) => {
-            const isBuyout = asset.billingCycle === "ONE_TIME" || asset.subStatus === "lifetime";
+            const buyout = isBuyout(asset);
+            const { canPause, canResume } = subscriptionServiceActions(asset);
             const subProgress = getSubscriptionProgress(asset);
 
             // Calculate remaining days for renewal
             let remainingDaysText = "";
             let isUrgent = false;
 
-            if (!isBuyout && asset.serviceExpiresAt) {
+            if (!buyout && asset.serviceExpiresAt) {
               const renewal = new Date(asset.serviceExpiresAt!);
               renewal.setHours(0, 0, 0, 0);
               const diffTime = renewal.getTime() - today.getTime();
@@ -465,7 +547,7 @@ export function SubscriptionManager() {
             }
 
             const estimatedCosts = estimateSubscriptionCosts(asset);
-            const monthlyValue = !isBuyout ? estimatedCosts.monthly : null;
+            const monthlyValue = !buyout ? estimatedCosts.monthly : null;
 
             return (
               <article
@@ -542,13 +624,33 @@ export function SubscriptionManager() {
                       <Icon name="pencil" size={13} />
                       <span>编辑订阅</span>
                     </button>
-                    <button
-                      className="asset-dropdown-item" role="menuitem"
-                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleStatus(asset); contextMenu.close(); }}
-                    >
-                      <Icon name={asset.status === "ACTIVE" ? "pause" : "play"} size={13} />
-                      <span>{asset.status === "ACTIVE" ? "停用该服务" : "重新订阅服务"}</span>
-                    </button>
+                    {!buyout && hasRenewalPlan(asset) && (
+                      <button
+                        className="asset-dropdown-item" role="menuitem"
+                        onClick={(e) => { e.preventDefault(); e.stopPropagation(); void stopRenewal(asset); contextMenu.close(); }}
+                      >
+                        <Icon name="close-circle" size={13} />
+                        <span>停止续费</span>
+                      </button>
+                    )}
+                    {canPause && (
+                      <button
+                        className="asset-dropdown-item" role="menuitem"
+                        onClick={(e) => { e.preventDefault(); e.stopPropagation(); void pauseService(asset); contextMenu.close(); }}
+                      >
+                        <Icon name="pause" size={13} />
+                        <span>{buyout ? "停用服务" : "暂停服务"}</span>
+                      </button>
+                    )}
+                    {canResume && (
+                      <button
+                        className="asset-dropdown-item" role="menuitem"
+                        onClick={(e) => { e.preventDefault(); e.stopPropagation(); void resumeService(asset); contextMenu.close(); }}
+                      >
+                        <Icon name="play" size={13} />
+                        <span>{buyout ? "恢复使用" : "恢复服务"}</span>
+                      </button>
+                    )}
                     <button
                       className="asset-dropdown-item delete" role="menuitem"
                       onClick={(e) => { e.preventDefault(); e.stopPropagation(); patchAsset(asset, "trash"); contextMenu.close(); }}
@@ -565,9 +667,9 @@ export function SubscriptionManager() {
 
                   <div className="asset-card-meta-row">
                     <span className="asset-card-purchase-info">
-                      {isBuyout ? "一次性买断" : renewalModeLabels[renewalModeOf(asset)]}
-                      {!isBuyout && estimatedCosts.annual !== null && ` · 年化 ${currency(estimatedCosts.annual)}`}
-                      {!isBuyout && ` · 参考金额 ${currency(asset.price)} / ${billingCycleLabel[asset.billingCycle ?? ""] ?? "周期"}`}
+                      {buyout ? "一次性买断" : renewalModeLabels[renewalModeOf(asset)]}
+                      {!buyout && estimatedCosts.annual !== null && ` · 年化 ${currency(estimatedCosts.annual)}`}
+                      {!buyout && ` · 参考金额 ${currency(asset.price)} / ${billingCycleLabel[asset.billingCycle ?? ""] ?? "周期"}`}
                     </span>
                   </div>
 
@@ -575,13 +677,13 @@ export function SubscriptionManager() {
                     <span className="asset-card-cost-value">
                       {currency(monthlyValue ?? asset.price)}
                       <span className="asset-card-cost-unit">
-                        {monthlyValue !== null ? " / 月" : isBuyout ? " / 一次性" : ` / ${billingCycleLabel[asset.billingCycle ?? ""] ?? "周期"}`}
+                        {monthlyValue !== null ? " / 月" : buyout ? " / 一次性" : ` / ${billingCycleLabel[asset.billingCycle ?? ""] ?? "周期"}`}
                       </span>
                     </span>
                   </div>
 
                   {/* 续费到期进度条（买断制隐藏） */}
-                  {!isBuyout && subProgress && asset.status === "ACTIVE" ? (
+                  {!buyout && subProgress && asset.status === "ACTIVE" ? (
                     <div className="asset-card-progress-area">
                       <div className="asset-card-progress-track">
                         <div className="asset-card-progress-bar" style={{ width: `${subProgress.percentage}%`, background: isUrgent ? "var(--danger)" : "var(--chart-primary)" }}></div>
@@ -594,7 +696,7 @@ export function SubscriptionManager() {
                       </div>
                     </div>
                   ) : (
-                    isBuyout && (
+                    buyout && (
                       <div className="asset-card-progress-area" style={{ height: 26, display: "flex", alignItems: "center", justifyContent: "center" }}>
                         <span style={{ fontSize: 12, color: "var(--muted)" }}>购买于 {dateText(asset.purchaseDate)}</span>
                       </div>
@@ -640,7 +742,8 @@ export function SubscriptionManager() {
             </thead>
             <tbody>
               {filteredAssets.map((asset) => {
-                const isBuyout = asset.billingCycle === "ONE_TIME" || asset.subStatus === "lifetime";
+                const buyout = isBuyout(asset);
+                const { canPause, canResume } = subscriptionServiceActions(asset);
                 return (
                   <tr key={asset.id}>
                     <td>
@@ -661,9 +764,9 @@ export function SubscriptionManager() {
                     </td>
                     <td style={{ fontWeight: 500 }}>{currency(asset.price)}</td>
                     <td>{billingCycleLabel[asset.billingCycle ?? ""] ?? "-"}</td>
-                    <td>{isBuyout ? "永久权益" : dateText(asset.serviceExpiresAt)}</td>
-                    <td>{isBuyout || renewalModeOf(asset) === "stop" ? "无续费安排" : dateText(nextSubscriptionPayment(asset).date)}</td>
-                    <td>{isBuyout ? "无" : renewalModeLabels[renewalModeOf(asset)]}</td>
+                    <td>{buyout ? "永久权益" : dateText(asset.serviceExpiresAt)}</td>
+                    <td>{buyout || renewalModeOf(asset) === "stop" ? "无续费安排" : dateText(nextSubscriptionPayment(asset).date)}</td>
+                    <td>{buyout ? "无" : renewalModeLabels[renewalModeOf(asset)]}</td>
                     <td>
                       <div className="button-row">
                         {asset.tags.slice(0, 2).map((tag) => (
@@ -673,13 +776,16 @@ export function SubscriptionManager() {
                     </td>
                     <td>
                       <div className="button-row" style={{ gap: 6 }}>
-                        <button
-                          className="btn secondary btn-compact"
-                          onClick={() => toggleStatus(asset)}
-                          aria-label={asset.status === "ACTIVE" ? "停用" : "启用"}
-                        >
-                          <Icon name={asset.status === "ACTIVE" ? "pause" : "play"} size="card" />
-                        </button>
+                        {(canPause || canResume) && (
+                          <button
+                            className="btn secondary btn-compact"
+                            onClick={() => void (canResume ? resumeService(asset) : pauseService(asset))}
+                            aria-label={canResume ? "恢复服务" : "暂停服务"}
+                            title={canResume ? "恢复服务" : "暂停服务"}
+                          >
+                            <Icon name={canResume ? "play" : "pause"} size="card" />
+                          </button>
+                        )}
                         <button
                           className="btn secondary btn-compact"
                           onClick={() => { setEditing(asset); setOpen(true); }}
